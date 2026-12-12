@@ -6,8 +6,18 @@ from ..domain import DEPENDS, Edge, EntryPoint
 from ..facts import Attr, Call, ModuleFacts, Name, Str, Subscript
 from ..resolver import Resolver
 
-_ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "options", "head", "trace",
-                  "api_route", "websocket"}
+_ROUTE_METHODS = {
+    "get",
+    "post",
+    "put",
+    "delete",
+    "patch",
+    "options",
+    "head",
+    "trace",
+    "api_route",
+    "websocket",
+}
 _APP_TYPES = ("FastAPI", "APIRouter")
 _DEPENDS = ("Depends", "Security")
 
@@ -53,8 +63,9 @@ class FastAPIAdapter:
                 return p.value
         return ""
 
-    def _calls_in_annotation(self, r: Resolver, ann, scope: str, depth: int = 0
-                             ) -> list[tuple[Call, str]]:
+    def _calls_in_annotation(
+        self, r: Resolver, ann, scope: str, depth: int = 0
+    ) -> list[tuple[Call, str]]:
         """`Annotated[X, Depends(f)]` と、その別名（`XDep = Annotated[...]`）の中の呼び出し。"""
         if depth > 5:
             return []
@@ -88,20 +99,28 @@ class FastAPIAdapter:
                 if d.kind != "function":
                     continue
                 for dec in d.decorators:
-                    if not (isinstance(dec, Call) and isinstance(dec.func, Attr)
-                            and dec.func.attr in _ROUTE_METHODS):
+                    if not (
+                        isinstance(dec, Call)
+                        and isinstance(dec.func, Attr)
+                        and dec.func.attr in _ROUTE_METHODS
+                    ):
                         continue
                     base = r.resolve_expr(dec.func.base, d.parent)
                     if base.kind != "ext_instance" or not _is_fastapi(base.id, _APP_TYPES):
                         continue
-                    path = dec.args[0].value if dec.args and isinstance(dec.args[0], Str) else (
-                        _kw(dec, "path").value if isinstance(_kw(dec, "path"), Str) else "?")
+                    path = (
+                        dec.args[0].value
+                        if dec.args and isinstance(dec.args[0], Str)
+                        else (_kw(dec, "path").value if isinstance(_kw(dec, "path"), Str) else "?")
+                    )
                     key = self._router_key(r, dec.func.base, d.parent) or ""
                     prefix = include_prefix.get(key, "") + self._own_prefix(r, key)
                     method = {"api_route": "ANY", "websocket": "WS"}.get(
-                        dec.func.attr, dec.func.attr.upper())
-                    entries.append(EntryPoint(d.qualname, self.name, "route", method,
-                                              prefix + path))
+                        dec.func.attr, dec.func.attr.upper()
+                    )
+                    entries.append(
+                        EntryPoint(d.qualname, self.name, "route", method, prefix + path)
+                    )
                 calls = [(c, d.parent) for c in d.signature_calls]
                 for ann in d.param_types.values():
                     calls += self._calls_in_annotation(r, ann, d.parent)
@@ -113,12 +132,22 @@ class FastAPIAdapter:
                         continue
                     dep = c.args[0] if c.args else _kw(c, "dependency")
                     if dep is None:
-                        edges.append(Edge(d.qualname, None, DEPENDS, "unresolved",
-                                          "depends_implicit", "Depends()", d.line_start))
+                        edges.append(
+                            Edge(
+                                d.qualname,
+                                None,
+                                DEPENDS,
+                                "unresolved",
+                                "depends_implicit",
+                                "Depends()",
+                                d.line_start,
+                            )
+                        )
                         continue
                     rd = r.resolve_expr(dep, cscope)
-                    edges += r.edges_for(d.qualname, rd, DEPENDS, f"Depends({_text(dep)})",
-                                         d.line_start)
+                    edges += r.edges_for(
+                        d.qualname, rd, DEPENDS, f"Depends({_text(dep)})", d.line_start
+                    )
         return entries, edges
 
 
@@ -135,3 +164,84 @@ class ScriptAdapter:
 
     def detect(self, facts: list[ModuleFacts], r: Resolver):
         return [EntryPoint(m.module, self.name, "main") for m in facts if m.has_main_guard], []
+
+
+class PytestAdapter:
+    """テスト関数を入口にし、fixture を引数の名前で結ぶ（pytest の DI）。"""
+
+    name = "pytest"
+
+    @staticmethod
+    def _is_test_module(m: ModuleFacts) -> bool:
+        base = m.path.rsplit("/", 1)[-1]
+        return base.startswith("test_") or base.endswith("_test.py")
+
+    @staticmethod
+    def _fixture_name(r: Resolver, d) -> str | None:
+        for dec in d.decorators:
+            target = dec.func if isinstance(dec, Call) else dec
+            rt = r.resolve_expr(target, d.parent)
+            if rt.kind in ("external", "ext_instance") and rt.id in (
+                "pytest.fixture",
+                "pytest.yield_fixture",
+            ):
+                name = _kw(dec, "name") if isinstance(dec, Call) else None
+                return name.value if isinstance(name, Str) else d.name
+        return None
+
+    @staticmethod
+    def _conftests(module: str, is_package: bool) -> list[str]:
+        parts = module.split(".") if is_package else module.split(".")[:-1]
+        out = []
+        while True:
+            out.append(".".join([*parts, "conftest"]))
+            if not parts:
+                return out
+            parts = parts[:-1]
+
+    def detect(self, facts: list[ModuleFacts], r: Resolver):
+        fixtures: dict[str, dict[str, str]] = {}  # モジュール → {fixture の名前: 関数}
+        for m in facts:
+            for d in m.defs:
+                if d.kind == "function":
+                    n = self._fixture_name(r, d)
+                    if n:
+                        fixtures.setdefault(m.module, {})[n] = d.qualname
+        entries, edges = [], []
+        for m in facts:
+            visible: dict[str, str] = {}
+            for c in reversed(self._conftests(m.module, m.is_package)):
+                visible |= fixtures.get(c, {})
+            visible |= fixtures.get(m.module, {})
+            is_test = self._is_test_module(m)
+            for d in m.defs:
+                if d.kind != "function":
+                    continue
+                parent_is_class = r.is_class(d.parent)
+                is_entry = (
+                    is_test
+                    and d.name.startswith("test")
+                    and (
+                        d.parent == m.module
+                        or (
+                            parent_is_class
+                            and r.defs[d.parent].name.startswith("Test")
+                            and r.defs[d.parent].parent == m.module
+                        )
+                    )
+                )
+                is_fixture = self._fixture_name(r, d) is not None
+                if is_entry:
+                    entries.append(EntryPoint(d.qualname, self.name, "test"))
+                if not (is_entry or is_fixture):
+                    continue
+                params = d.params[1:] if parent_is_class else d.params
+                for p in params:
+                    target = visible.get(p)
+                    if target and target != d.qualname:
+                        edges.append(
+                            Edge(
+                                d.qualname, target, DEPENDS, "resolved", "fixture", p, d.line_start
+                            )
+                        )
+        return entries, edges

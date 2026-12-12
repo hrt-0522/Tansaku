@@ -68,8 +68,9 @@ def test_builtins_are_external(graph):
 
 
 def test_getattr_with_literal_prefix_gives_candidates(graph):
-    edges = [e for e in _edges(graph, f"{M}.services.orders.OrderService.place")
-             if e.reason == "getattr"]
+    edges = [
+        e for e in _edges(graph, f"{M}.services.orders.OrderService.place") if e.reason == "getattr"
+    ]
     assert {e.dst for e in edges} == {
         f"{M}.services.orders.OrderService.handle_express",
         f"{M}.services.orders.OrderService.handle_normal",
@@ -78,8 +79,11 @@ def test_getattr_with_literal_prefix_gives_candidates(graph):
 
 
 def test_dict_dispatch_gives_candidates(graph):
-    edges = [e for e in _edges(graph, f"{M}.services.orders.OrderService.place")
-             if e.reason == "dict_dispatch"]
+    edges = [
+        e
+        for e in _edges(graph, f"{M}.services.orders.OrderService.place")
+        if e.reason == "dict_dispatch"
+    ]
     assert {e.dst for e in edges} == {
         f"{M}.services.orders._ship_express",
         f"{M}.services.orders._ship_normal",
@@ -88,11 +92,12 @@ def test_dict_dispatch_gives_candidates(graph):
 
 
 def test_unknown_attribute_call_is_kept_unresolved(graph):
-    edges = [e for e in _edges(graph, f"{M}.services.orders.OrderService.place")
-             if e.status == "unresolved"]
-    assert [(e.raw, e.reason, e.dst) for e in edges] == [
-        ("self.db.save", "attribute", None)
+    edges = [
+        e
+        for e in _edges(graph, f"{M}.services.orders.OrderService.place")
+        if e.status == "unresolved"
     ]
+    assert [(e.raw, e.reason, e.dst) for e in edges] == [("self.db.save", "attribute", None)]
 
 
 def test_decorators_are_edges(graph):

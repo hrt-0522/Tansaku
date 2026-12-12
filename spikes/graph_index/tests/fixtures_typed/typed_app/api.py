@@ -1,5 +1,3 @@
-from typing import Optional
-
 from fastapi import APIRouter
 
 from .deps import RepoDep
@@ -14,7 +12,7 @@ def read_user(uid: int, repo: RepoDep):
     return user.display()
 
 
-def helper(repo: Repo | None = None, u: Optional[User] = None):
+def helper(repo: Repo | None = None, u: User | None = None):
     repo.get(1)
     u.display()
 

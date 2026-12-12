@@ -31,8 +31,11 @@ def test_trace_terminates_on_cycles():
     from graph_index_spike.domain import Edge, Graph, Node
 
     nodes = [Node(id=x, kind="function", name=x, path="m.py") for x in "abc"]
-    edges = [Edge("a", "b", "calls", "resolved"), Edge("b", "c", "calls", "resolved"),
-             Edge("c", "a", "calls", "resolved")]
+    edges = [
+        Edge("a", "b", "calls", "resolved"),
+        Edge("b", "c", "calls", "resolved"),
+        Edge("c", "a", "calls", "resolved"),
+    ]
     s = DuckDBGraphStore(":memory:")
     s.save(Graph(nodes=nodes, edges=edges, entry_points=[]))
     assert sorted((r.src, r.dst) for r in s.trace("a")) == [("a", "b"), ("b", "c"), ("c", "a")]

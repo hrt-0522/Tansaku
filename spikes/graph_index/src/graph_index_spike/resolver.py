@@ -40,13 +40,15 @@ from .facts import (
 
 _BUILTINS = set(dir(builtins))
 _MAX_DEPTH = 25
+# 中の型をそのまま表す包み（Annotated[X, ...] は X）
+_WRAPPERS = frozenset({"Annotated", "Optional", "ClassVar", "Final", "Required", "NotRequired"})
 
 
 @dataclass(frozen=True)
 class R:
     """式を結んだ結果。"""
 
-    kind: str  # node / instance / external / ext_instance / dict / candidates / unresolved
+    kind: str  # node / instance / super / external / ext_instance / dict / candidates / unresolved
     id: str | None = None
     ids: tuple[str, ...] = ()
     reason: str | None = None
@@ -115,8 +117,7 @@ class Resolver:
                 if a.target.startswith("self."):
                     owner = r.defs.get(a.scope)
                     if owner is not None and owner.parent in r.defs:
-                        r.class_attrs.setdefault(owner.parent, {}).setdefault(
-                            a.target[5:], a)
+                        r.class_attrs.setdefault(owner.parent, {}).setdefault(a.target[5:], a)
                 else:
                     r._bind(a.scope, a.target, _Binding("assign", a.line, a))
         return r
@@ -239,20 +240,21 @@ class Resolver:
     def _param_name(fn: DefFact, index: int) -> str:
         return fn.params[index]
 
-    _WRAPPERS = {"Annotated", "Optional", "ClassVar", "Final", "Required", "NotRequired"}
-
     def type_of(self, ann: Expr, scope: str, depth: int = 0) -> R:
         """型注釈の式を、その型の値（instance / ext_instance）にする。"""
         if depth > _MAX_DEPTH:
             return _unres("depth")
         match ann:
             case Str(value=v):  # 前方参照 "User"
-                return self.type_of(Name(v), scope, depth + 1) if v.isidentifier() else _unres(
-                    "annotation")
+                return (
+                    self.type_of(Name(v), scope, depth + 1)
+                    if v.isidentifier()
+                    else _unres("annotation")
+                )
             case Subscript(base=b, items=items):
                 rb = self.resolve_expr(b, scope, depth + 1)
                 last = expr_text(b).rsplit(".", 1)[-1]
-                if last in self._WRAPPERS and items:
+                if last in _WRAPPERS and items:
                     return self.type_of(items[0], scope, depth + 1)
                 if rb.kind in ("external", "ext_instance"):
                     return R("ext_instance", id=rb.id)
@@ -282,7 +284,7 @@ class Resolver:
             prefix = ".".join(parts[:i])
             if prefix in self.modules:
                 r = self.module_binding(prefix, parts[i], depth + 1)
-                for a in parts[i + 1:]:
+                for a in parts[i + 1 :]:
                     r = self.member(r, a, depth + 1)
                 return r
         return _unres("missing_module")
@@ -306,16 +308,28 @@ class Resolver:
             return _unres("depth")
         if r.kind == "node" and r.id in self.modules:
             return self.module_binding(r.id, attr, depth + 1)
+        if r.kind == "super":  # super().x は、継いだクラスから探す
+            ext = None
+            for rb in self._bases(r.id, depth):
+                if rb.kind == "node" and self.is_class(rb.id):
+                    m = self.class_member(rb.id, attr, depth + 1)
+                    if m is not None and m.kind == "node":
+                        return m
+                    ext = ext or m
+                elif rb.kind in ("external", "ext_instance"):
+                    ext = ext or R("external", id=f"{rb.id}.{attr}", reason="inherited")
+            return ext or _unres("attribute")
         if r.kind in ("node", "instance") and self.is_class(r.id):
             m = self.class_member(r.id, attr, depth + 1)
-            if m is not None:
+            if m is not None and m.kind == "node":
                 return m
             if r.kind == "instance":
+                # 外のクラスを継いでいても、self.<属性> = ... の代入を先に見る
                 a = self._class_attr(r.id, attr, depth + 1)
                 if a is not None:
                     v = self.resolve_expr(a.value, a.scope, depth + 1)
                     return v if v.kind != "unresolved" else _unres("attribute")
-            return _unres("attribute")
+            return m if m is not None else _unres("attribute")
         if r.kind in ("external", "ext_instance"):
             return R(r.kind, id=f"{r.id}.{attr}")
         if r.kind == "dict":
@@ -368,6 +382,10 @@ class Resolver:
             if rf.kind == "external" and rf.id == "builtins.getattr":
                 return self.getattr_candidates(c, scope, depth + 1)
         rf = self.resolve_expr(c.func, scope, depth + 1)
+        if rf.kind == "external" and rf.id == "builtins.super":
+            cls = self._enclosing_class(scope)
+            if cls is not None:
+                return R("super", id=cls)
         if rf.kind == "node" and self.is_class(rf.id):
             return R("instance", id=rf.id)
         if rf.kind in ("external", "ext_instance"):
@@ -380,6 +398,14 @@ class Resolver:
                     return t
         return _unres("return_value")
 
+    def _enclosing_class(self, scope: str) -> str | None:
+        while scope in self.defs:
+            parent = self.defs[scope].parent
+            if self.is_class(parent):
+                return parent
+            scope = parent
+        return None
+
     def _members(self, owner: R) -> list[str]:
         if owner.kind == "node" and owner.id in self.modules:
             return [q for q, d in self.defs.items() if d.parent == owner.id]
@@ -391,7 +417,9 @@ class Resolver:
                     continue
                 seen.add(c)
                 out += [q for q, d in self.defs.items() if d.parent == c]
-                todo += [b.id for b in self._bases(c, 0) if b.kind == "node" and self.is_class(b.id)]
+                todo += [
+                    b.id for b in self._bases(c, 0) if b.kind == "node" and self.is_class(b.id)
+                ]
             return out
         return []
 
@@ -424,8 +452,9 @@ class Resolver:
         return _unres("dict_dispatch")
 
     # --- edges ---
-    def callee_edges(self, src: str, call: Call, text: str, line: int, kind: str = CALLS
-                     ) -> list[Edge]:
+    def callee_edges(
+        self, src: str, call: Call, text: str, line: int, kind: str = CALLS
+    ) -> list[Edge]:
         func = call.func
         if isinstance(func, Subscript):
             rb = self.resolve_expr(func.base, src)
@@ -437,8 +466,10 @@ class Resolver:
                 r = _unres("dict_dispatch")
         else:
             r = self.resolve_expr(func, src)
-            if isinstance(func, Call) and r.kind == "unresolved" and not (
-                isinstance(func.func, Name) and func.func.id == "getattr"
+            if (
+                isinstance(func, Call)
+                and r.kind == "unresolved"
+                and not (isinstance(func.func, Name) and func.func.id == "getattr")
             ):
                 r = _unres("call_result")
         return self.edges_for(src, r, kind, text, line)
@@ -469,18 +500,22 @@ class Resolver:
     def build_graph(self) -> Graph:
         g = Graph()
         for m in self.modules.values():
-            g.nodes.append(Node(m.module, "module", m.module.rsplit(".", 1)[-1], m.path, 1,
-                                m.line_end))
+            g.nodes.append(
+                Node(m.module, "module", m.module.rsplit(".", 1)[-1], m.path, 1, m.line_end)
+            )
             for d in m.defs:
-                g.nodes.append(Node(d.qualname, d.kind, d.name, m.path, d.line_start,
-                                    d.line_end, d.parent))
-                g.edges.append(Edge(d.parent, d.qualname, CONTAINS, RESOLVED, None, None,
-                                    d.line_start))
+                g.nodes.append(
+                    Node(d.qualname, d.kind, d.name, m.path, d.line_start, d.line_end, d.parent)
+                )
+                g.edges.append(
+                    Edge(d.parent, d.qualname, CONTAINS, RESOLVED, None, None, d.line_start)
+                )
                 for dec in d.decorators:
                     target = dec.func if isinstance(dec, Call) else dec
                     r = self.resolve_expr(target, d.parent)
-                    g.edges += self.edges_for(d.qualname, r, DECORATED_BY, expr_text(target),
-                                              d.line_start)
+                    g.edges += self.edges_for(
+                        d.qualname, r, DECORATED_BY, expr_text(target), d.line_start
+                    )
             for imp in m.imports:
                 g.edges.append(self._import_edge(m.module, imp))
             for c in m.calls:
@@ -488,8 +523,17 @@ class Resolver:
             for ref in m.refs:
                 r = self.resolve_expr(ref.expr, ref.scope)
                 if r.kind == "node" and r.id in self.defs and not self.is_class(r.id):
-                    g.edges.append(Edge(ref.scope, r.id, REFERENCES, RESOLVED, None,
-                                        expr_text(ref.expr), ref.line))
+                    g.edges.append(
+                        Edge(
+                            ref.scope,
+                            r.id,
+                            REFERENCES,
+                            RESOLVED,
+                            None,
+                            expr_text(ref.expr),
+                            ref.line,
+                        )
+                    )
         return g
 
     def _import_edge(self, module: str, imp: ImportFact) -> Edge:
@@ -506,8 +550,15 @@ class Resolver:
             prefix = ".".join(parts[:i])
             if prefix in self.modules:
                 ok = self._binding(prefix, parts[i]) is not None
-                return Edge(module, prefix, IMPORTS, RESOLVED if ok else UNRESOLVED,
-                            "symbol" if ok else "missing_symbol", imp.raw, imp.line)
+                return Edge(
+                    module,
+                    prefix,
+                    IMPORTS,
+                    RESOLVED if ok else UNRESOLVED,
+                    "symbol" if ok else "missing_symbol",
+                    imp.raw,
+                    imp.line,
+                )
         return Edge(module, None, IMPORTS, UNRESOLVED, "missing_module", imp.raw, imp.line)
 
 

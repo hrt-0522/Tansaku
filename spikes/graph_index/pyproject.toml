@@ -17,6 +17,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "jedi>=0.20.2",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]

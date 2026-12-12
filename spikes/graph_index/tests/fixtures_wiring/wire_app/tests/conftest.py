@@ -1,11 +1,9 @@
 import pytest
 
-from ..naming import make_id
-
 
 @pytest.fixture
 def client():
-    return make_id
+    return "c"
 
 
 @pytest.fixture()

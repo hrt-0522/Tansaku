@@ -26,8 +26,19 @@ from ..facts import (
 )
 
 SKIP_DIRS = {
-    ".git", ".venv", "venv", "env", "node_modules", "__pycache__", "build", "dist",
-    "site-packages", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    ".git",
+    ".venv",
+    "venv",
+    "env",
+    "node_modules",
+    "__pycache__",
+    "build",
+    "dist",
+    "site-packages",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
 }
 
 _LANG = Language(tree_sitter_python.language())
@@ -54,22 +65,30 @@ def to_expr(node: Node | None) -> Expr:
     if t == "identifier":
         return Name(_text(node))
     if t == "attribute":
-        return Attr(to_expr(node.child_by_field_name("object")),
-                    _text(node.child_by_field_name("attribute")))
+        return Attr(
+            to_expr(node.child_by_field_name("object")),
+            _text(node.child_by_field_name("attribute")),
+        )
     if t == "call":
         args, kwargs = [], []
         arglist = node.child_by_field_name("arguments")
         if arglist is not None and arglist.type == "argument_list":
             for a in arglist.named_children:
                 if a.type == "keyword_argument":
-                    kwargs.append((_text(a.child_by_field_name("name")),
-                                   to_expr(a.child_by_field_name("value"))))
+                    kwargs.append(
+                        (
+                            _text(a.child_by_field_name("name")),
+                            to_expr(a.child_by_field_name("value")),
+                        )
+                    )
                 elif a.type not in ("comment",):
                     args.append(to_expr(a))
         return Call(to_expr(node.child_by_field_name("function")), tuple(args), tuple(kwargs))
     if t == "subscript":
-        return Subscript(to_expr(node.child_by_field_name("value")),
-                         tuple(to_expr(c) for c in node.children_by_field_name("subscript")))
+        return Subscript(
+            to_expr(node.child_by_field_name("value")),
+            tuple(to_expr(c) for c in node.children_by_field_name("subscript")),
+        )
     if t == "type" and node.named_child_count == 1:
         return to_expr(node.named_children[0])
     if t == "generic_type":
@@ -82,18 +101,29 @@ def to_expr(node: Node | None) -> Expr:
     if t == "binary_operator" and _text(node.child_by_field_name("operator")) == "|":
         # 型の `X | None` は X とみなす
         left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
-        return to_expr(left if right is not None and right.type == "none" else right
-                       if left is not None and left.type == "none" else left)
+        return to_expr(
+            left
+            if right is not None and right.type == "none"
+            else right
+            if left is not None and left.type == "none"
+            else left
+        )
     if t == "string":
         if any(c.type == "interpolation" for c in node.named_children):
             return Other(_text(node))
         return Str("".join(_text(c) for c in node.named_children if c.type == "string_content"))
     if t == "binary_operator" and _text(node.child_by_field_name("operator")) == "+":
-        return Concat(to_expr(node.child_by_field_name("left")),
-                      to_expr(node.child_by_field_name("right")))
+        return Concat(
+            to_expr(node.child_by_field_name("left")), to_expr(node.child_by_field_name("right"))
+        )
     if t == "dictionary":
-        return DictLit(tuple(to_expr(p.child_by_field_name("value"))
-                             for p in node.named_children if p.type == "pair"))
+        return DictLit(
+            tuple(
+                to_expr(p.child_by_field_name("value"))
+                for p in node.named_children
+                if p.type == "pair"
+            )
+        )
     if t == "parenthesized_expression" and node.named_child_count == 1:
         return to_expr(node.named_children[0])
     return Other(_text(node)[:80])
@@ -123,11 +153,15 @@ class _Visitor:
             if n.type == "aliased_import":
                 dotted = _text(n.child_by_field_name("name"))
                 alias = _text(n.child_by_field_name("alias"))
-                self.f.imports.append(ImportFact(alias, dotted, dotted, n.start_point[0] + 1, scope=scope))
+                self.f.imports.append(
+                    ImportFact(alias, dotted, dotted, n.start_point[0] + 1, scope=scope)
+                )
             else:
                 dotted = _text(n)
                 head = dotted.split(".")[0]
-                self.f.imports.append(ImportFact(head, head, dotted, n.start_point[0] + 1, scope=scope))
+                self.f.imports.append(
+                    ImportFact(head, head, dotted, n.start_point[0] + 1, scope=scope)
+                )
 
     def import_from(self, node: Node, scope: str) -> None:
         mod_node = node.child_by_field_name("module_name")
@@ -144,7 +178,9 @@ class _Visitor:
         base = self._abs(level, mod) if level else mod
         line = node.start_point[0] + 1
         if any(c.type == "wildcard_import" for c in node.children):
-            self.f.imports.append(ImportFact(None, base, prefix + ".*", line, star=True, scope=scope))
+            self.f.imports.append(
+                ImportFact(None, base, prefix + ".*", line, star=True, scope=scope)
+            )
             return
         for n in node.children_by_field_name("name"):
             if n.type == "aliased_import":
@@ -230,8 +266,10 @@ class _Visitor:
             return
         if t == "string" and not any(c.type == "interpolation" for c in node.named_children):
             return
-        if t == "if_statement" and scope == self.f.module and _is_main_guard(
-            node.child_by_field_name("condition")
+        if (
+            t == "if_statement"
+            and scope == self.f.module
+            and _is_main_guard(node.child_by_field_name("condition"))
         ):
             self.f.has_main_guard = True
         if t == "call":
@@ -253,9 +291,9 @@ class _Visitor:
             if t == "assignment" and right is not None and left is not None:
                 if left.type == "identifier":
                     self.f.assigns.append(AssignFact(scope, _text(left), to_expr(right), line))
-                elif left.type == "attribute" and _text(
-                    left.child_by_field_name("object")
-                ) == "self":
+                elif (
+                    left.type == "attribute" and _text(left.child_by_field_name("object")) == "self"
+                ):
                     target = "self." + _text(left.child_by_field_name("attribute"))
                     self.f.assigns.append(AssignFact(scope, target, to_expr(right), line))
             if right is not None:

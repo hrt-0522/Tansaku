@@ -42,3 +42,18 @@ def test_depends_through_annotated_alias(typed):
 
 def test_include_router_prefix(typed):
     assert {(e.method, e.path) for e in typed.entry_points} == {("GET", "/v1/users/{uid}")}
+
+
+I = f"{T}.inherit"
+
+
+def test_self_attribute_before_external_base(typed):
+    # 外のクラスを継いでいても、self.router = Router() を先に見る
+    assert _resolved(typed, f"{I}.App.go") == {f"{I}.Router.put"}
+
+
+def test_super_calls(typed):
+    assert _resolved(typed, f"{I}.Child.__init__") == {f"{I}.Base.__init__"}
+    assert _resolved(typed, f"{I}.Child.hello") == {f"{I}.Base.hello"}
+    ext = [e.raw for e in typed.edges if e.src == f"{I}.App.__init__" and e.status == "external"]
+    assert ext == ["super().__init__", "super"]  # super() そのものも外の呼び出し

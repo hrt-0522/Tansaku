@@ -5,14 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from .adapters.duckdb_store import DuckDBGraphStore
 from .application import index_repository
 
-_MARK = {"resolved": "", "candidate": " [候補]", "unresolved": " [結べない]",
-         "external": " [外]"}
+_MARK = {"resolved": "", "candidate": " [候補]", "unresolved": " [結べない]", "external": " [外]"}
 
 
 def _tree(rows, entry: str, show_external: bool) -> list[str]:
@@ -55,10 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     store = DuckDBGraphStore(a.db)
     store.save(graph)
     t2 = time.perf_counter()
-    unreachable = store.unreachable_functions()
+    unreachable = store.unreachable_report()
     t3 = time.perf_counter()
     stats = store.stats() | {
         "unreachable_functions": len(unreachable),
+        "unreachable_by_hint": dict(Counter(h for _, h in unreachable)),
         "seconds_index": round(t1 - t0, 3),
         "seconds_save": round(t2 - t1, 3),
         "seconds_coverage": round(t3 - t2, 3),
@@ -83,8 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n# 流れ：{t}（{len(rows)} 本、{ms:.1f} ms）")
         print("\n".join(_tree(rows, t, a.show_external)))
     print(f"\n# どの入口からも届かない関数（{len(unreachable)}）")
-    for u in unreachable:
-        print(f"- {u}")
+    for u, hint in unreachable:
+        print(f"- {u}  （{hint}）")
     store.close()
     return 0
 
