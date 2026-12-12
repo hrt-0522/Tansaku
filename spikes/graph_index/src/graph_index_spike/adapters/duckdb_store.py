@@ -45,6 +45,9 @@ cover_edges(src, dst) AS (
     UNION ALL
     SELECT id, module FROM nodes WHERE kind <> 'module'
     UNION ALL
+    -- __init__ が動けば、そのクラスの値ができている（__eq__ などはクラスからたどる）
+    SELECT id, parent FROM nodes WHERE kind = 'function' AND name IN ('__init__', '__new__')
+    UNION ALL
     SELECT e.src, n.module FROM edges e JOIN nodes n ON n.id = e.dst
     WHERE e.kind = 'imports' AND e.status = 'resolved'
 )

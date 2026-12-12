@@ -26,6 +26,12 @@ def _is_fastapi(dotted: str | None, names: tuple[str, ...]) -> bool:
     return bool(dotted) and dotted.startswith("fastapi") and dotted.rsplit(".", 1)[-1] in names
 
 
+def _fastapi_obj(r: R, names: tuple[str, ...], instance: bool) -> bool:
+    """外の FastAPI か、FastAPI のリポジトリ自身を読んだときの中の FastAPI か。"""
+    kinds = ("ext_instance", "instance") if instance else ("external", "ext_instance", "node")
+    return r.kind in kinds and _is_fastapi(r.id, names)
+
+
 def _kw(call: Call, key: str):
     return next((v for k, v in call.kwargs if k == key), None)
 
@@ -83,6 +89,13 @@ class FastAPIAdapter:
                 return self._calls_in_annotation(r, alias[0], alias[1], depth + 1)
         return []
 
+    def _has_depends(self, r: Resolver, ann, scope: str) -> bool:
+        for c, cscope in self._calls_in_annotation(r, ann, scope):
+            fr = r.resolve_expr(c.func, cscope)
+            if _fastapi_obj(fr, _DEPENDS, instance=False):
+                return True
+        return False
+
     def detect(self, facts: list[ModuleFacts], r: Resolver):
         include_prefix: dict[str, str] = {}
         for m in facts:
@@ -106,7 +119,7 @@ class FastAPIAdapter:
                     ):
                         continue
                     base = r.resolve_expr(dec.func.base, d.parent)
-                    if base.kind != "ext_instance" or not _is_fastapi(base.id, _APP_TYPES):
+                    if not _fastapi_obj(base, _APP_TYPES, instance=True):
                         continue
                     path = (
                         dec.args[0].value
@@ -121,14 +134,29 @@ class FastAPIAdapter:
                     entries.append(
                         EntryPoint(d.qualname, self.name, "route", method, prefix + path)
                     )
+                    # FastAPI は、引数の型の中のクラス（pydantic のモデルなど）を作って渡す
+                    for ann in d.param_types.values():
+                        if self._has_depends(r, ann, d.parent):
+                            continue  # Annotated[X, Depends(f)] は f が作る。X は作らない
+                        t = r.type_of(ann, d.parent)
+                        if t.kind == "instance":
+                            edges.append(
+                                Edge(
+                                    d.qualname,
+                                    t.id,
+                                    DEPENDS,
+                                    "resolved",
+                                    "body",
+                                    _text(ann),
+                                    d.line_start,
+                                )
+                            )
                 calls = [(c, d.parent) for c in d.signature_calls]
                 for ann in d.param_types.values():
                     calls += self._calls_in_annotation(r, ann, d.parent)
                 for c, cscope in dict.fromkeys(calls):  # 同じ呼び出しは 1 回
                     fr = r.resolve_expr(c.func, cscope)
-                    if fr.kind not in ("external", "ext_instance") or not _is_fastapi(
-                        fr.id, _DEPENDS
-                    ):
+                    if not _fastapi_obj(fr, _DEPENDS, instance=False):
                         continue
                     dep = c.args[0] if c.args else _kw(c, "dependency")
                     if dep is None:
@@ -286,3 +314,103 @@ class PytestAdapter:
                         Edge(d.qualname, target, DEPENDS, "resolved", "fixture", p, d.line_start)
                     )
         return entries, edges
+
+
+class AlembicAdapter:
+    """alembic の移行（versions/ の upgrade・downgrade）と env.py を入口にする。"""
+
+    name = "alembic"
+
+    def detect(self, facts: list[ModuleFacts], r: Resolver):
+        entries = []
+        env_dirs = set()
+        for m in facts:
+            parts = m.path.split("/")
+            if len(parts) < 2 or parts[-2] != "versions":
+                continue
+            if r._binding(m.module, "revision") is None:
+                continue
+            env_dirs.add("/".join(parts[:-2]))
+            for d in m.defs:
+                if d.parent == m.module and d.name in ("upgrade", "downgrade"):
+                    entries.append(EntryPoint(d.qualname, self.name, "migration"))
+        for m in facts:
+            if m.path.rsplit("/", 1)[-1] == "env.py" and m.path.rpartition("/")[0] in env_dirs:
+                entries.append(EntryPoint(m.module, self.name, "env"))
+        return entries, []
+
+
+_PYDANTIC_HOOKS = frozenset(
+    {
+        "field_validator",
+        "model_validator",
+        "validator",
+        "root_validator",
+        "computed_field",
+        "field_serializer",
+        "model_serializer",
+    }
+)
+
+
+class PydanticAdapter:
+    """pydantic の validator などは、モデルを作るときや出すときに pydantic が呼ぶ。"""
+
+    name = "pydantic"
+
+    def detect(self, facts: list[ModuleFacts], r: Resolver):
+        edges = []
+        for m in facts:
+            for d in m.defs:
+                if d.kind != "function" or not r.is_class(d.parent):
+                    continue
+                for dec in d.decorators:
+                    target = dec.func if isinstance(dec, Call) else dec
+                    rt = r.resolve_expr(target, r.defs[d.parent].parent)
+                    if (
+                        rt.kind in ("external", "ext_instance")
+                        and rt.id.startswith("pydantic")
+                        and rt.id.rsplit(".", 1)[-1] in _PYDANTIC_HOOKS
+                    ):
+                        edges.append(
+                            Edge(
+                                d.parent,
+                                d.qualname,
+                                DEPENDS,
+                                "resolved",
+                                "pydantic",
+                                _text(target),
+                                d.line_start,
+                            )
+                        )
+                        break
+        return [], edges
+
+
+class LibraryAdapter:
+    """ライブラリの公開の API（いちばん上のパッケージの __init__ が出す名前）を入口にする。"""
+
+    name = "library"
+
+    def detect(self, facts: list[ModuleFacts], r: Resolver):
+        entries, seen = [], set()
+        for m in facts:
+            if not m.is_package or "." in m.module:
+                continue
+            for imp in m.imports:
+                if not imp.raw.startswith(".") or imp.star:
+                    continue
+                t = r.resolve_target(imp.target)
+                if t.kind != "node" or t.id not in r.defs or t.id in seen:
+                    continue
+                seen.add(t.id)
+                entries.append(EntryPoint(t.id, self.name, "public_api"))
+                if r.is_class(t.id):
+                    for q, d in r.defs.items():
+                        if (
+                            d.parent == t.id
+                            and d.kind == "function"
+                            and (not d.name.startswith("_") or d.name in ("__init__", "__call__"))
+                        ):
+                            entries.append(EntryPoint(q, self.name, "public_api"))
+        return entries, []

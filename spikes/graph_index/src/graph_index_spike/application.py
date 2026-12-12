@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .adapters.frameworks import FastAPIAdapter, PytestAdapter, ScriptAdapter
+from .adapters.frameworks import (
+    AlembicAdapter,
+    FastAPIAdapter,
+    LibraryAdapter,
+    PydanticAdapter,
+    PytestAdapter,
+    ScriptAdapter,
+)
 from .adapters.treesitter_parser import TreeSitterParser
 from .domain import Graph
 from .ports import FrameworkAdapter, SourceParser
@@ -20,7 +27,14 @@ def index_repository(
     frameworks = (
         frameworks
         if frameworks is not None
-        else [FastAPIAdapter(), ScriptAdapter(), PytestAdapter()]
+        else [
+            FastAPIAdapter(),
+            ScriptAdapter(),
+            PytestAdapter(),
+            AlembicAdapter(),
+            PydanticAdapter(),
+            LibraryAdapter(),
+        ]
     )
     facts = parser.parse(Path(root))
     resolver = Resolver.build(facts)

@@ -14,6 +14,7 @@ from .domain import (
     CANDIDATE,
     CONTAINS,
     DECORATED_BY,
+    DEPENDS,
     EXTERNAL,
     IMPORTS,
     REFERENCES,
@@ -623,6 +624,19 @@ class Resolver:
                 g.edges.append(
                     Edge(d.parent, d.qualname, CONTAINS, RESOLVED, None, None, d.line_start)
                 )
+                if (
+                    d.kind == "function"
+                    and self.is_class(d.parent)
+                    and d.name.startswith("__")
+                    and d.name.endswith("__")
+                    and d.name not in ("__init__", "__new__")
+                ):
+                    # __eq__ や __call__ は、Python がそのクラスの値に対して呼ぶ
+                    g.edges.append(
+                        Edge(
+                            d.parent, d.qualname, DEPENDS, RESOLVED, "dunder", d.name, d.line_start
+                        )
+                    )
                 for dec in d.decorators:
                     target = dec.func if isinstance(dec, Call) else dec
                     r = self.resolve_expr(target, d.parent)

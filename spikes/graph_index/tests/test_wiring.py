@@ -49,8 +49,41 @@ def test_unreachable_with_hints(wired):
     assert dict(s.unreachable_report()) == {
         f"{W}.naming.never": "no_inbound",
         f"{W}.naming.only_from_never": "only_from_unreached",
-        f"{W}.naming.Item.check": "external_decorator",
     }
+
+
+def test_alembic_entries(wired):
+    g, s = wired
+    assert {(e.node_id, e.kind) for e in g.entry_points if e.framework == "alembic"} == {
+        (f"{W}.alembic.versions.abc123_init.upgrade", "migration"),
+        (f"{W}.alembic.versions.abc123_init.downgrade", "migration"),
+        (f"{W}.alembic.env", "env"),
+    }
+    unreachable = s.unreachable_functions()
+    assert f"{W}.alembic.versions.abc123_init._make_table" not in unreachable
+    assert f"{W}.alembic.env.run_migrations_online" not in unreachable
+
+
+def test_pydantic_validators_run_with_the_model(wired):
+    g, _ = wired
+    deps = {(e.src, e.dst, e.reason) for e in g.edges if e.kind == "depends"}
+    # FastAPI は本体の型（Item）を作る。pydantic は作るときに validator を呼ぶ
+    assert (f"{W}.main.create_item", f"{W}.naming.Item", "body") in deps
+    assert (f"{W}.naming.Item", f"{W}.naming.Item.check", "pydantic") in deps
+
+
+def test_library_public_api_entries():
+    from graph_index_spike.adapters.duckdb_store import DuckDBGraphStore
+
+    g = index_repository(Path(__file__).parent / "fixtures_lib")
+    assert {e.node_id for e in g.entry_points if e.framework == "library"} == {
+        "libpkg.core.Client",
+        "libpkg.core.Client.get",
+        "libpkg.core.helper",
+    }
+    s = DuckDBGraphStore(":memory:")
+    s.save(g)
+    assert s.unreachable_functions() == ["libpkg.core.Client._unused", "libpkg.core.internal"]
 
 
 def test_builtin_and_annotated_fixtures_give_param_types(wired):
@@ -61,3 +94,12 @@ def test_builtin_and_annotated_fixtures_give_param_types(wired):
         ("tmp_path.joinpath", "external"),
         ("token.upper", "external"),  # fixture の戻り値の型注釈（-> str）から
     }
+
+
+def test_fastapi_routes_when_fastapi_itself_is_indexed():
+    # FastAPI のリポジトリ自身を読むと、FastAPI は外ではなく中のクラスになる
+    g = index_repository(Path(__file__).parent / "fixtures_selfhost")
+    routes = {(e.node_id, e.path) for e in g.entry_points if e.framework == "fastapi"}
+    assert routes == {("example.read_x", "/x")}
+    deps = {(e.src, e.dst) for e in g.edges if e.kind == "depends" and e.status == "resolved"}
+    assert ("example.read_x", "example.get_token") in deps
