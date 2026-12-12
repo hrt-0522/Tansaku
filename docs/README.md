@@ -31,15 +31,15 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 | 製品と要件 | 品質の要件 | 品質特性ごとの目標と、確かめ方の場面 | arc42 10 節・ISO/IEC 25010 | [product/quality.md](product/quality.md)。数字の目標と品質シナリオ：まだ：基本設計 |
 | 製品と要件 | 制約 | 選べないことと、技術の前提 | arc42 2 節 | [product/constraints.md](product/constraints.md) |
 | 製品と要件 | ロードマップ | 時点の見通し | ― | [product/roadmap/](product/roadmap/README.md) |
-| アーキテクチャ | 文脈と範囲 | 外とのつながり（Git のホスト・Anthropic・MCP のクライアント・エディタ） | arc42 3 節 | まだ：基本設計（`architecture/context.md`） |
-| アーキテクチャ | 解決の方針 | 全体の考え方を 1 枚で（地図が正本・プログラムが先） | arc42 4 節 | まだ：基本設計（`architecture/solution-strategy.md`） |
-| アーキテクチャ | 構成要素 | 層・モジュールと、層をまたぐ約束（ポートとアダプター・GraphStore の口・フレームワークのアダプター） | arc42 5 節 | まだ：基本設計（`architecture/layers.md`・`folders.md`・`contracts.md`） |
-| アーキテクチャ | 実行時の振る舞い | 主な場面での動き（取り込み → 地図 → 機能 → 流れ → 段） | arc42 6 節 | まだ：基本設計（`design/overview.md`） |
-| アーキテクチャ | 配置 | どこで何が動くか（今の Mac と、将来のバックエンド） | arc42 7 節 | まだ：基本設計（`architecture/deployment.md`） |
-| アーキテクチャ | 横断の考え方 | 鍵・誤りの扱い・LLM の出力の確かめ方・記録 | arc42 8 節 | まだ：基本設計（`architecture/crosscutting.md`） |
+| アーキテクチャ | 文脈と範囲 | 外とのつながり（Git のホスト・Anthropic・MCP のクライアント・エディタ） | arc42 3 節 | ある（[context.md](architecture/context.md)） |
+| アーキテクチャ | 解決の方針 | 全体の考え方を 1 枚で（地図が正本・プログラムが先） | arc42 4 節 | ある（[solution-strategy.md](architecture/solution-strategy.md)） |
+| アーキテクチャ | 構成要素 | 層・モジュールと、層をまたぐ約束（ポートとアダプター・GraphStore の口・フレームワークのアダプター） | arc42 5 節 | ある（[layers.md](architecture/layers.md)・[folders.md](architecture/folders.md)・[contracts.md](architecture/contracts.md)） |
+| アーキテクチャ | 実行時の振る舞い | 主な場面での動き（取り込み → 地図 → 機能 → 流れ → 段） | arc42 6 節 | ある（[overview.md](design/overview.md)） |
+| アーキテクチャ | 配置 | どこで何が動くか（今の Mac と、将来のバックエンド） | arc42 7 節 | ある（[deployment.md](architecture/deployment.md)） |
+| アーキテクチャ | 横断の考え方 | 鍵・誤りの扱い・LLM の出力の確かめ方・記録 | arc42 8 節 | ある（[crosscutting.md](architecture/crosscutting.md)） |
 | アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（0001〜0017）。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
-| アーキテクチャ | リスクと技術的負債 | 分かっている問題と借り | arc42 11 節 | [企画書：リスク](product/proposal.md#リスク)。1 本に分ける：まだ：基本設計（`architecture/risks.md`） |
-| アーキテクチャ | 用語集 | この道具の言葉（地図・入口・機能・段・結べない呼び出し・候補など） | arc42 12 節 | [要件定義書：言葉](product/requirements.md#4-言葉)。1 本に分ける：まだ：基本設計（`architecture/glossary.md`） |
+| アーキテクチャ | リスクと技術的負債 | 分かっている問題と借り | arc42 11 節 | ある（[risks.md](architecture/risks.md)） |
+| アーキテクチャ | 用語集 | この道具の言葉（地図・入口・機能・段・結べない呼び出し・候補など） | arc42 12 節 | ある（[glossary.md](architecture/glossary.md)） |
 | 詳細設計 | データの形 | コードの地図の形（点とつながりの種類）・バージョン・残す期間 | ― | まだ：詳細設計（`design/data.md`） |
 | 詳細設計 | API | 資源と操作、誤りの形 | OpenAPI | まだ：詳細設計（`design/api.md`・`api/openapi.json`） |
 | 詳細設計 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ― | まだ：詳細設計（`design/clients/`。VS Code の拡張は段 4） |
