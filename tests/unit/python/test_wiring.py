@@ -42,7 +42,6 @@ def test_alembic_entries(wired: CodeMap) -> None:
         (f"{W}.alembic.versions.abc123_init.downgrade", "migration"),
         (f"{W}.alembic.env", "env"),
     }
-    # _make_table と run_migrations_online が届くことの確かめは #47 で移す
 
 
 def test_pydantic_validators_run_with_the_model(wired: CodeMap) -> None:
@@ -60,7 +59,6 @@ def test_library_public_api_entries() -> None:
         "libpkg.core.Client.get",
         "libpkg.core.helper",
     }
-    # 届かない関数（Client._unused と internal だけ）の確かめは #47 で移す
 
 
 def test_builtin_and_annotated_fixtures_give_param_types(wired: CodeMap) -> None:

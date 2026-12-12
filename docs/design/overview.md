@@ -37,7 +37,7 @@ meta:
 
 ## 4. 抜けの検査と層の違反（監査役）
 
-1. 置き場の口が、全部の入口から（読み込みの動きを含めて）たどり、届かない関数を手がかり付きで出す
+1. 全部の入口から（読み込みの動きを含めて）たどり、届かない関数を手がかり付きで出す（`application/usecases/audit.py`。読み込みの動きは Python の決まりなので `languages/python/coverage.py` に置く。手がかりは external_decorator・no_inbound・only_from_unreached）
 2. 層の決まりに逆らう呼び出しを、プログラムが出す
 3. 意味の説明を頼まれたら、LLM に渡して説明を受ける
 
