@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
+
 from ..domain import DEPENDS, Edge, EntryPoint
 from ..facts import Attr, Call, ModuleFacts, Name, Str, Subscript
 from ..resolver import R, Resolver
+from .treesitter_parser import SKIP_DIRS
 
 _ROUTE_METHODS = {
     "get",
@@ -413,4 +417,84 @@ class LibraryAdapter:
                             and (not d.name.startswith("_") or d.name in ("__init__", "__call__"))
                         ):
                             entries.append(EntryPoint(q, self.name, "public_api"))
+        return entries, []
+
+
+def _dec_target(dec):
+    return dec.func if isinstance(dec, Call) else dec
+
+
+class CliAdapter:
+    """typer の `@app.command()` と click の `@click.command()` などを入口にする。"""
+
+    name = "cli"
+
+    @staticmethod
+    def _click_decorated(r: Resolver, qual: str) -> bool:
+        d = r.defs.get(qual)
+        if d is None:
+            return False
+        for dec in d.decorators:
+            t = r.resolve_expr(_dec_target(dec), d.parent)
+            if t.kind in ("external", "ext_instance") and t.id.startswith("click."):
+                return True
+        return False
+
+    def detect(self, facts: list[ModuleFacts], r: Resolver):
+        entries = []
+        for m in facts:
+            for d in m.defs:
+                if d.kind != "function":
+                    continue
+                for dec in d.decorators:
+                    target = _dec_target(dec)
+                    framework = None
+                    rt = r.resolve_expr(target, d.parent)
+                    if rt.kind in ("external", "ext_instance") and rt.id in (
+                        "click.command",
+                        "click.group",
+                    ):
+                        framework = "click"
+                    elif isinstance(target, Attr) and target.attr in (
+                        "command",
+                        "callback",
+                        "group",
+                    ):
+                        base = r.resolve_expr(target.base, d.parent)
+                        if base.kind == "ext_instance" and base.id.startswith("typer"):
+                            framework = "typer"
+                        elif base.kind == "ext_instance" and base.id.startswith("click"):
+                            framework = "click"
+                        elif base.kind == "node" and self._click_decorated(r, base.id):
+                            framework = "click"  # @cli.command() の cli が click の group
+                    if framework:
+                        entries.append(EntryPoint(d.qualname, framework, "command"))
+                        break
+        return entries, []
+
+
+class ProjectScriptsAdapter:
+    """pyproject.toml の [project.scripts] に書かれた関数を入口にする。"""
+
+    name = "project_scripts"
+
+    def __init__(self, root: Path) -> None:
+        self.root = Path(root)
+
+    def detect(self, facts: list[ModuleFacts], r: Resolver):
+        entries = []
+        for p in sorted(self.root.rglob("pyproject.toml")):
+            rel = p.relative_to(self.root)
+            if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts[:-1]):
+                continue
+            try:
+                data = tomllib.loads(p.read_text())
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+                continue
+            scripts = data.get("project", {}).get("scripts", {})
+            for spec in scripts.values():
+                mod, _, attr = str(spec).partition(":")
+                t = r.resolve_target(f"{mod}.{attr.split('.')[0]}" if attr else mod)
+                if t.kind == "node" and t.id in r.defs:
+                    entries.append(EntryPoint(t.id, self.name, "script"))
         return entries, []

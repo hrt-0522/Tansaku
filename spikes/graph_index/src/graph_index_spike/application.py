@@ -6,8 +6,10 @@ from pathlib import Path
 
 from .adapters.frameworks import (
     AlembicAdapter,
+    CliAdapter,
     FastAPIAdapter,
     LibraryAdapter,
+    ProjectScriptsAdapter,
     PydanticAdapter,
     PytestAdapter,
     ScriptAdapter,
@@ -34,6 +36,8 @@ def index_repository(
             AlembicAdapter(),
             PydanticAdapter(),
             LibraryAdapter(),
+            CliAdapter(),
+            ProjectScriptsAdapter(Path(root)),
         ]
     )
     facts = parser.parse(Path(root))
