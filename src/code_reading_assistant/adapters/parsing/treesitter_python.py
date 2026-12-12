@@ -28,7 +28,11 @@ from code_reading_assistant.languages.python.facts import (
     Str,
     Subscript,
 )
-from code_reading_assistant.languages.python.layout import SKIP_DIRS
+from code_reading_assistant.languages.python.layout import (
+    PROJECT_MARKERS,
+    SKIP_DIRS,
+    project_prefix,
+)
 
 # 値の型が文法で決まるもの（`xs = []` の xs.append は組み込みの list）
 _LITERALS = {
@@ -45,7 +49,6 @@ _LITERALS = {
     "false": "bool",
 }
 
-_PROJECT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg")
 
 _LANG = Language(tree_sitter_python.language())
 
@@ -366,6 +369,17 @@ class _Visitor:
             self.visit(obj, scope, skip_ref=True)
 
 
+def _local_target(target: str, prefix: str, local: set[str]) -> str:
+    """同じプロジェクトにあるモジュールへの import を、前置きの付いた名前に直す。"""
+    if target.startswith(prefix):
+        return target
+    parts = target.split(".")
+    for i in range(len(parts), 0, -1):
+        if ".".join(parts[:i]) in local:
+            return prefix + target
+    return target
+
+
 class TreeSitterParser:
     def __init__(self) -> None:
         self._parser = Parser(_LANG)
@@ -378,7 +392,7 @@ class TreeSitterParser:
     def source_roots(self, root: Path) -> list[Path]:
         """名前の根。pyproject.toml などのあるフォルダと、その src/。深いものから並べる。"""
         roots = {root}
-        for marker in _PROJECT_MARKERS:
+        for marker in PROJECT_MARKERS:
             for m in root.rglob(marker):
                 if self._skipped(m.relative_to(root)):
                     continue
@@ -388,25 +402,55 @@ class TreeSitterParser:
         return sorted(roots, key=lambda p: len(p.parts), reverse=True)
 
     def iter_files(self, root: Path) -> Iterator[tuple[Path, Path, Path]]:
-        """(ファイル, いちばん近い名前の根からの相対パス) を返す。"""
+        """(ファイル, いちばん近い名前の根からの相対パス, 見せるパス) を返す。"""
+        for p, rel, shown, _ in self._files(root):
+            yield p, rel, shown
+
+    def _files(self, root: Path) -> Iterator[tuple[Path, Path, Path, Path]]:
+        """iter_files に、ファイルの属するプロジェクトのフォルダを足したもの。"""
         roots = self.source_roots(root)
         for p in sorted(root.rglob("*.py")):
             if self._skipped(p.relative_to(root)):
                 continue
             base = next(r for r in roots if p.is_relative_to(r))
-            yield p, p.relative_to(base), p.relative_to(root)
+            project = base.parent if base.name == "src" and base != root else base
+            yield p, p.relative_to(base), p.relative_to(root), project
 
-    def parse_file(self, path: Path, rel: Path, shown: Path | None = None) -> ModuleFacts:
-        """rel は名前の根からの相対パス（モジュールの名前になる）。shown は見せるパス。"""
+    def parse_file(
+        self, path: Path, rel: Path, shown: Path | None = None, prefix: str = ""
+    ) -> ModuleFacts:
+        """rel は名前の根からの相対パス（モジュールの名前になる）。shown は見せるパス。
+
+        prefix は、ほかのプロジェクトと名前がぶつかるときに付けるプロジェクトの場所（ADR 0025）。
+        """
         shown = shown or rel
         src = path.read_bytes()
         tree = self._parser.parse(src)
         if tree.root_node.has_error:
             self.errors.append(shown.as_posix())
         mod, is_pkg = module_name(rel)
+        mod = prefix + mod
         facts = ModuleFacts(mod, shown.as_posix(), is_pkg, tree.root_node.end_point[0] + 1)
         _Visitor(facts).visit(tree.root_node, mod)
         return facts
 
     def parse(self, root: Path) -> list[ModuleFacts]:
-        return [self.parse_file(p, rel, shown) for p, rel, shown in self.iter_files(root)]
+        files = list(self._files(root))
+        # 同じモジュールの名前が別のプロジェクトにもあれば、そのプロジェクトの全部に前置きを付ける
+        projects_of: dict[str, set[Path]] = {}
+        for _, rel, _, project in files:
+            projects_of.setdefault(module_name(rel)[0], set()).add(project)
+        colliding = {p for ps in projects_of.values() if len(ps) > 1 for p in ps}
+        prefix = {p: project_prefix(root, p) for p in colliding}
+        out: list[ModuleFacts] = []
+        local: dict[Path, set[str]] = {}
+        for p, rel, shown, project in files:
+            out.append(self.parse_file(p, rel, shown, prefix.get(project, "")))
+            local.setdefault(project, set()).add(module_name(rel)[0])
+        project_of_module = {f.module: project for f, (_, _, _, project) in zip(out, files)}
+        for f in out:
+            project = project_of_module[f.module]
+            if project in prefix:
+                for imp in f.imports:
+                    imp.target = _local_target(imp.target, prefix[project], local[project])
+        return out

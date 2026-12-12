@@ -13,7 +13,7 @@ meta:
 
 | 項目 | 意味 |
 |---|---|
-| id | 地図の中で 1 つだけ。Python では完全修飾名（例：`app.api.create_user`、メソッドは `app.services.OrderService.place`）。モジュールの名前は名前の根（[ADR 0012](../adr/0012-source-roots.md)）から付ける |
+| id | 地図の中で 1 つだけ。Python では完全修飾名（例：`app.api.create_user`、メソッドは `app.services.OrderService.place`）。モジュールの名前は名前の根（[ADR 0012](../adr/0012-source-roots.md)）から付ける。同じモジュールの名前が別のプロジェクトにもあるときは、そのプロジェクトの全部のモジュールの前に、プロジェクトの場所を付ける（例：`spikes/graph_index/tests.test_cli.test_x`。[ADR 0025](../adr/0025-project-prefix-on-collision.md)） |
 | kind | `module`・`class`・`function`（段 3 の変数は、あとで足す） |
 | name・path・line_start・line_end | 名前と、ファイルと行（どの点にもファイルと行を付ける） |
 | parent | 入れ物の点（モジュール → クラス → メソッド）。無ければ空 |
