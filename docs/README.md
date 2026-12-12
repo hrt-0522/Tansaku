@@ -37,7 +37,7 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 | アーキテクチャ | 実行時の振る舞い | 主な場面での動き（取り込み → 地図 → 機能 → 流れ → 段） | arc42 6 節 | まだ：基本設計（`design/overview.md`） |
 | アーキテクチャ | 配置 | どこで何が動くか（今の Mac と、将来のバックエンド） | arc42 7 節 | まだ：基本設計（`architecture/deployment.md`） |
 | アーキテクチャ | 横断の考え方 | 鍵・誤りの扱い・LLM の出力の確かめ方・記録 | arc42 8 節 | まだ：基本設計（`architecture/crosscutting.md`） |
-| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（一覧は空。書く予定の判断を並べた）：まだ：基本設計。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
+| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（0001〜0017）。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
 | アーキテクチャ | リスクと技術的負債 | 分かっている問題と借り | arc42 11 節 | [企画書：リスク](product/proposal.md#リスク)。1 本に分ける：まだ：基本設計（`architecture/risks.md`） |
 | アーキテクチャ | 用語集 | この道具の言葉（地図・入口・機能・段・結べない呼び出し・候補など） | arc42 12 節 | [要件定義書：言葉](product/requirements.md#4-言葉)。1 本に分ける：まだ：基本設計（`architecture/glossary.md`） |
 | 詳細設計 | データの形 | コードの地図の形（点とつながりの種類）・バージョン・残す期間 | ― | まだ：詳細設計（`design/data.md`） |
@@ -64,6 +64,6 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 
 1. スパイク（`spikes/`）：Python の静的解析の道具の比べ、DuckDB の再帰 CTE と DuckPGQ での追い方、見本のリポジトリの選び方。1 本目は [tree-sitter と DuckDB でコードの地図を作る](spikes/2026-12-12-graph-index.md)（2026-12-12）
 2. 基本設計：`architecture/` の文書（文脈と範囲・解決の方針・構成要素・配置・横断の考え方・リスク・用語集）と `design/overview.md`
-3. 最初の ADR（[adr/README.md](adr/README.md) の「書く予定の判断」）
+3. 最初の ADR（[adr/README.md](adr/README.md)）：0001〜0017 を書いた（2026-12-13）
 4. 評価の設計・セキュリティ・テストの方針・CI と自動マージの仕組み
 5. 詳細設計：データの形（地図）・API（OpenAPI）・入口ごと・画面・観測

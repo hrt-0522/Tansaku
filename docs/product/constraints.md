@@ -25,7 +25,9 @@ meta:
 | C-06 | LLM はサーバー（バックエンド）からだけ、Claude Agent SDK で呼ぶ。クライアントは LLM を呼ばない | 本人の答え（2026-12-12） |
 | C-07 | LLM の認証は段で分ける。本人の Mac だけで動かす段は、本人のサブスクリプション（プラン）の利用枠。ほかの人に配る段は API キー（Claude Console か対応するクラウド）。Agent SDK はどちらの認証でも動く。Anthropic の決まりでも、ほかの人が使う製品は API キーで認証する | 本人の答え（2026-12-12）・[Claude Code：法務とコンプライアンス（認証と認証情報の使い方）](https://code.claude.com/docs/en/legal-and-compliance)（2026-12-12 に確かめた） |
 
-## 前提（企画の段で合意した技術の向き。基本設計で ADR にする）
+## 前提（企画の段で合意した技術の向き）
+
+どれも ADR にした：P-01 は [ADR 0003](../adr/0003-hexagonal-architecture.md)、P-02 は [ADR 0011](../adr/0011-duckdb-graph-store.md)、P-03 は [ADR 0015](../adr/0015-client-server.md)、P-04 は [ADR 0009](../adr/0009-framework-adapters.md)。
 
 | 番号 | 前提 |
 |---|---|
