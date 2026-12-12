@@ -1,6 +1,6 @@
 # 最低限の CI（docs/development/contributing.md の「CI の方針」）
 # - 文書だけの変更では動かさない
-# - PR とマージのあとの main で、spikes/*/ ごとに lint と単体テストを回す
+# - PR とマージのあとの main で、spikes/*/ と tools/*/ ごとに lint と単体テストを回す
 #   （影響のあるテストだけを選ぶ仕組みは基本設計で決める。今は全部で 1 秒もかからない）
 name: ci
 
@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  spikes:
+  projects:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,16 +31,18 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: "spikes/*/uv.lock"
-      - name: lint とテスト（spikes/*/ ごと）
+          cache-dependency-glob: |
+            spikes/*/uv.lock
+            tools/*/uv.lock
+      - name: lint とテスト（spikes/*/ と tools/*/ ごと）
         run: |
           shopt -s nullglob
           found=0
-          for proj in spikes/*/pyproject.toml; do
+          for proj in spikes/*/pyproject.toml tools/*/pyproject.toml; do
             dir=$(dirname "$proj")
             found=1
             echo "::group::$dir"
             (cd "$dir" && uv sync --locked && uv run ruff check . && uv run ruff format --check . && uv run pytest -q)
             echo "::endgroup::"
           done
-          if [ "$found" = 0 ]; then echo "spikes/*/pyproject.toml が無いので何もしない"; fi
+          if [ "$found" = 0 ]; then echo "spikes/*/ と tools/*/ に pyproject.toml が無いので何もしない"; fi
