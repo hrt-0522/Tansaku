@@ -1,0 +1,62 @@
+---
+title: データの形
+kicker: CODE READING ASSISTANT · データの形
+lead: コードの地図の形（点・つながり・入口）と、その決まり。地図の鍵と版。
+numbered: true
+meta:
+  - [型, 詳細設計（データの形）]
+  - [関係する文書, '[用語集](../architecture/glossary.md)・[横断の考え方](../architecture/crosscutting.md)・[ADR 0007](../adr/0007-edge-status.md)・[ADR 0023](../adr/0023-llm-edges-are-candidates.md)']
+  - [コード, '`src/code_reading_assistant/domain/map.py`・`domain/reach.py`']
+---
+
+## 1. 点（Node）
+
+| 項目 | 意味 |
+|---|---|
+| id | 地図の中で 1 つだけ。Python では `モジュール名:修飾名`（例：`app.api:create_user`） |
+| kind | `module`・`class`・`function`（段 3 の変数は、あとで足す） |
+| name・path・line_start・line_end | 名前と、ファイルと行（どの点にもファイルと行を付ける） |
+| parent | 入れ物の点（モジュール → クラス → メソッド）。無ければ空 |
+
+## 2. つながり（Edge）
+
+| 項目 | 意味 |
+|---|---|
+| src・dst | 出る点と指す点。結べない・外のときは dst が空 |
+| kind | `contains`・`imports`・`calls`・`references`・`decorated_by`・`depends` |
+| status | `resolved`・`candidate`・`unresolved`・`external`（[ADR 0007](../adr/0007-edge-status.md)） |
+| reason | なぜその状態か（`getattr`・`dict_dispatch`・`inherited`・`super`・`llm` など） |
+| raw・line | 元の書き方と行（結べないつながりを見せるため） |
+| origin | 誰が足したか：`program` か `llm` |
+| confidence | 確からしさ：`high`・`medium`・`low`（LLM が足したときに要る） |
+
+候補は、1 つの候補を 1 本のつながりにする。同じ呼び出しに候補が 3 つあれば、3 本になる。
+
+## 3. 入口（EntryPoint）
+
+| 項目 | 意味 |
+|---|---|
+| node_id | 入口の点 |
+| framework・kind | 見つけたアダプターと種類（例：`fastapi`・`route`、`pytest`・`test`） |
+| method・path | API のルートなら、HTTP のメソッドとパス |
+
+## 4. 地図の決まり
+
+地図を残す前に、プログラムが確かめる（`check_map`）。外れたら残さない。
+
+- 点の id は重ならない。親は地図にある
+- つながりの出る点と指す点は地図にある
+- `resolved` と `candidate` は結び先を持つ。`unresolved` と `external` は持たない
+- `unresolved` と `candidate` は理由を持つ
+- LLM が足したつながりは `candidate` にし、確からしさを付ける（[ADR 0023](../adr/0023-llm-edges-are-candidates.md)）
+- 入口の点は地図にある
+
+## 5. たどる
+
+入口から、選んだ種類のつながりで幅優先にたどり、届いた点と最短の深さを返す（`reach`）。輪があっても 1 回ずつ。結び先の無いつながりは飛ばし、候補はたどる。置き場（DuckDB の再帰 CTE）の答えは、この手順の答えと同じでなければならない（口の約束のテストで比べる）。
+
+## 6. 地図の鍵と版
+
+- 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
+- 地図の形の版は、この文書の形を変えたら上げる。今は 1
+- 残す期間は、置き場の詳細設計で決める
