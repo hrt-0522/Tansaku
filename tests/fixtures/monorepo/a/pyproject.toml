@@ -1,0 +1,5 @@
+[project]
+name = "a"
+
+[project.scripts]
+a = "pkg_a.core:main"

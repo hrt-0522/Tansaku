@@ -17,7 +17,7 @@ from code_reading_assistant.languages.python.facts import (
     Str,
     Subscript,
 )
-from code_reading_assistant.languages.python.layout import SKIP_DIRS
+from code_reading_assistant.languages.python.layout import SKIP_DIRS, project_prefix, split_prefix
 from code_reading_assistant.languages.python.resolver import R, Resolver, expr_text
 
 _ROUTE_METHODS = {
@@ -323,10 +323,11 @@ class PytestAdapter(_Adapter):
 
     @staticmethod
     def _conftests(module: str, is_package: bool) -> list[str]:
-        parts = module.split(".") if is_package else module.split(".")[:-1]
+        prefix, name = split_prefix(module)
+        parts = name.split(".") if is_package else name.split(".")[:-1]
         out: list[str] = []
         while True:
-            out.append(".".join([*parts, "conftest"]))
+            out.append(prefix + ".".join([*parts, "conftest"]))
             if not parts:
                 return out
             parts = parts[:-1]
@@ -530,8 +531,11 @@ class ProjectScriptsAdapter(_Adapter):
             except (tomllib.TOMLDecodeError, UnicodeDecodeError):
                 continue
             scripts = data.get("project", {}).get("scripts", {})
+            prefix = project_prefix(self.root, p.parent)
             for spec in scripts.values():
                 mod, _, attr = str(spec).partition(":")
+                if prefix + mod in r.modules:  # 名前がぶつかって前置きが付いたプロジェクト
+                    mod = prefix + mod
                 t = r.resolve_target(f"{mod}.{attr.split('.')[0]}" if attr else mod)
                 if t.kind == "node" and t.id is not None and t.id in r.defs:
                     entries.append(EntryPoint(t.id, self.name, "script"))
