@@ -56,6 +56,6 @@ Application Creator の ADR と同じ形にする。
 | 結ぶのは自前の決まった手順 | Jedi・pyright を正本にしない。型注釈を使う。Jedi は評価の照合に使う | 6・7.2 節 |
 | つながりに状態と理由を持つ | resolved・candidate・unresolved・external の 4 つと、結べない理由 | 7.8 節 |
 | 候補はまずプログラムで出す | getattr の接頭辞・辞書での振り分けはプログラムで候補にし、LLM はその先だけ | 6・7.8 節 |
-| DI と入口はフレームワークのアダプター | FastAPI の Depends・pytest の fixture・ルートをアダプターで結ぶ | P-04 |
+| DI と入口はフレームワークのアダプター | FastAPI の Depends・pytest の fixture・ルートをアダプターで結ぶ。口は「結ぶ前に型を教える（prepare）」と「入口とつながりを足す（detect）」の 2 つ（[2026-12-13 の報告](../spikes/2026-12-13-resolve-more.md)） | P-04 |
 | 抜けの検査は読み込みの動きを含める | 関数が動けば、そのモジュールの直下のコードも動いたとみなす | 7.7 節 |
 | 流れは再帰 CTE で追う | (点, 深さ) の UNION と深さの上限。DuckPGQ は今の DuckDB で使えない | P-02 |

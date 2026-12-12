@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -45,7 +46,9 @@ def main() -> None:
         if e.line - 1 >= len(src_lines):
             continue
         text = src_lines[e.line - 1]
-        col = text.find(e.raw)
+        # 名前の途中で当たらないように（`Route` が `APIRouter` の中で当たるなど）
+        m = re.search(r"(?<![\w.])" + re.escape(e.raw) + r"(?!\w)", text)
+        col = m.start() if m else -1
         if col < 0:
             result["skip"] += 1
             continue

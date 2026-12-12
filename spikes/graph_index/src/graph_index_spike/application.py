@@ -24,6 +24,10 @@ def index_repository(
     )
     facts = parser.parse(Path(root))
     resolver = Resolver.build(facts)
+    for fw in frameworks:
+        prepare = getattr(fw, "prepare", None)
+        if prepare is not None:  # 結ぶ前に、フレームワークが分かる型を教える
+            prepare(facts, resolver)
     graph = resolver.build_graph()
     for fw in frameworks:
         entries, edges = fw.detect(facts, resolver)

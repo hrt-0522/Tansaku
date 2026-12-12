@@ -67,3 +67,21 @@ def test_literals_are_builtin_instances(typed):
         ("d.get", "external"),
         ("n.sort", "external"),
     }
+
+
+def test_class_body_annotations(typed):
+    assert _resolved(typed, f"{T}.fields.use") == {f"{T}.models.Repo.get"}
+    ext = {e.raw for e in typed.edges if e.src == f"{T}.fields.use" and e.status == "external"}
+    assert ext == {"c.name.upper"}
+
+
+def test_annotated_self_attribute(typed):
+    assert _resolved(typed, f"{T}.fields.Holder.show") == {f"{T}.models.User.display"}
+
+
+def test_loop_and_comprehension_variables(typed):
+    assert _resolved(typed, f"{T}.loops.loop") == {
+        f"{T}.models.User.display",
+        f"{T}.models.Repo.get",
+        f"{T}.loops.all_repos",
+    }

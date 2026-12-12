@@ -7,7 +7,7 @@ def client():
 
 
 @pytest.fixture()
-def token(client):
+def token(client) -> str:
     return helper_for_token()
 
 
