@@ -1,0 +1,175 @@
+"""DuckDB の置き場（ADR 0011）。流れは再帰 CTE でたどる。入れるのは Arrow で（executemany の約 40 倍速い）。"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pyarrow as pa
+
+from code_reading_assistant.domain.map import (
+    CodeMap,
+    Confidence,
+    Edge,
+    EdgeKind,
+    EdgeStatus,
+    EntryPoint,
+    MapKey,
+    Node,
+    NodeKind,
+    Origin,
+)
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS maps (
+    map_id VARCHAR PRIMARY KEY, repo VARCHAR, commit_id VARCHAR,
+    schema_version INTEGER, adapters VARCHAR[]
+);
+CREATE TABLE IF NOT EXISTS nodes (
+    map_id VARCHAR, id VARCHAR, kind VARCHAR, name VARCHAR, path VARCHAR,
+    line_start INTEGER, line_end INTEGER, parent VARCHAR
+);
+CREATE TABLE IF NOT EXISTS edges (
+    map_id VARCHAR, src VARCHAR, dst VARCHAR, kind VARCHAR, status VARCHAR, reason VARCHAR,
+    raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR
+);
+CREATE TABLE IF NOT EXISTS entry_points (
+    map_id VARCHAR, node_id VARCHAR, framework VARCHAR, kind VARCHAR, method VARCHAR,
+    path VARCHAR
+);
+"""
+
+_NODE_COLS = ["id", "kind", "name", "path", "line_start", "line_end", "parent"]
+_EDGE_COLS = ["src", "dst", "kind", "status", "reason", "raw", "line", "origin", "confidence"]
+_ENTRY_COLS = ["node_id", "framework", "kind", "method", "path"]
+_TABLES = ("nodes", "edges", "entry_points")
+
+
+def map_id(key: MapKey) -> str:
+    text = "\0".join([key.repo, key.commit, str(key.schema_version), *key.adapters])
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+class DuckDbGraphStore:
+    def __init__(self, path: Path | str = ":memory:") -> None:
+        self.con = duckdb.connect(str(path))
+        self.con.execute(_SCHEMA)
+
+    def save(self, key: MapKey, code_map: CodeMap) -> None:
+        mid = map_id(key)
+        self.con.execute("BEGIN")
+        try:
+            self._delete(mid)
+            self.con.execute(
+                "INSERT INTO maps VALUES (?, ?, ?, ?, ?)",
+                [mid, key.repo, key.commit, key.schema_version, list(key.adapters)],
+            )
+            self._insert("nodes", mid, _NODE_COLS, [_row(n, _NODE_COLS) for n in code_map.nodes])
+            self._insert("edges", mid, _EDGE_COLS, [_row(e, _EDGE_COLS) for e in code_map.edges])
+            self._insert(
+                "entry_points",
+                mid,
+                _ENTRY_COLS,
+                [_row(p, _ENTRY_COLS) for p in code_map.entry_points],
+            )
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+
+    def load(self, key: MapKey) -> CodeMap | None:
+        mid = map_id(key)
+        if not self.has(key):
+            return None
+        nodes = [
+            Node(r[0], NodeKind(r[1]), r[2], r[3], r[4], r[5], r[6])
+            for r in self._select("nodes", mid, _NODE_COLS)
+        ]
+        edges = [
+            Edge(
+                r[0],
+                r[1],
+                EdgeKind(r[2]),
+                EdgeStatus(r[3]),
+                r[4],
+                r[5],
+                r[6],
+                Origin(r[7]),
+                Confidence(r[8]) if r[8] is not None else None,
+            )
+            for r in self._select("edges", mid, _EDGE_COLS)
+        ]
+        entries = [EntryPoint(*r) for r in self._select("entry_points", mid, _ENTRY_COLS)]
+        return CodeMap(nodes=nodes, edges=edges, entry_points=entries)
+
+    def has(self, key: MapKey) -> bool:
+        row = self.con.execute("SELECT 1 FROM maps WHERE map_id = ?", [map_id(key)]).fetchone()
+        return row is not None
+
+    def reach(
+        self,
+        key: MapKey,
+        entries: Iterable[str],
+        kinds: frozenset[EdgeKind],
+        *,
+        max_depth: int | None = None,
+    ) -> dict[str, int]:
+        if not self.has(key):
+            raise KeyError(key)
+        mid = map_id(key)
+        seeds = sorted(set(entries))
+        if not seeds:
+            return {}
+        # USING KEY で点ごとに 1 行だけ持つ。幅優先なので、初めて届いた深さが最短になる
+        rows = self.con.execute(
+            """
+            WITH RECURSIVE walk(node, depth) USING KEY (node) AS (
+                SELECT unnest(?::VARCHAR[]), 0
+                UNION
+                SELECT e.dst, any_value(w.depth) + 1
+                FROM walk w JOIN edges e ON e.map_id = ? AND e.src = w.node
+                WHERE e.dst IS NOT NULL AND list_contains(?::VARCHAR[], e.kind)
+                  AND (?::INTEGER IS NULL OR w.depth < ?::INTEGER)
+                  AND NOT EXISTS (SELECT 1 FROM recurring.walk r WHERE r.node = e.dst)
+                GROUP BY e.dst
+            )
+            SELECT node, depth FROM walk
+            """,
+            [seeds, mid, sorted(str(k) for k in kinds), max_depth, max_depth],
+        ).fetchall()
+        return {r[0]: r[1] for r in rows}
+
+    def close(self) -> None:
+        self.con.close()
+
+    def _delete(self, mid: str) -> None:
+        for table in (*_TABLES, "maps"):
+            self.con.execute(f"DELETE FROM {table} WHERE map_id = ?", [mid])
+
+    def _insert(self, table: str, mid: str, cols: list[str], rows: list[list[Any]]) -> None:
+        if not rows:
+            return
+        data = {c: [r[i] for r in rows] for i, c in enumerate(cols)}
+        arrow = pa.table({"map_id": [mid] * len(rows), **data})
+        self.con.register("incoming", arrow)
+        try:
+            names = ", ".join(["map_id", *cols])
+            self.con.execute(f"INSERT INTO {table} ({names}) SELECT {names} FROM incoming")
+        finally:
+            self.con.unregister("incoming")
+
+    def _select(self, table: str, mid: str, cols: list[str]) -> list[tuple[Any, ...]]:
+        names = ", ".join(cols)
+        sql = f"SELECT {names} FROM {table} WHERE map_id = ?"
+        return self.con.execute(sql, [mid]).fetchall()
+
+
+def _row(obj: object, cols: list[str]) -> list[Any]:
+    out: list[Any] = []
+    for c in cols:
+        v = getattr(obj, c)
+        out.append(str(v) if v is not None and isinstance(v, str) else v)
+    return out

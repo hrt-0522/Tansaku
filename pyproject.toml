@@ -4,7 +4,10 @@ version = "0.0.1"
 description = "リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "duckdb>=2.0.1",
+    "pyarrow>=26.0.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
@@ -91,3 +94,7 @@ type = "forbidden"
 source_modules = ["code_reading_assistant"]
 forbidden_modules = ["graph_index_spike"]
 allow_indirect_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true

@@ -46,6 +46,7 @@ Application Creator の ADR と同じ形にする。
 | [0021](0021-pr-rules-on-every-pr.md) | PR の決まりの検査は文書だけの PR でも回す | 決めた | 2026-12-13 |
 | [0022](0022-automerge-by-workflow-run.md) | 自動マージはチェックが終わるたびに自前の手順で決める | 決めた | 2026-12-13 |
 | [0023](0023-llm-edges-are-candidates.md) | LLM が足したつながりは、確からしさ付きの候補にだけする | 決めた | 2026-12-13 |
+| [0024](0024-reach-using-key.md) | 置き場でたどるときは USING KEY で点ごとに 1 行だけ持つ | 決めた | 2026-12-13 |
 
 ## 企画とスパイクの判断との対応
 
