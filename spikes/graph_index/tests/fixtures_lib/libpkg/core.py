@@ -9,8 +9,16 @@ class Client:
         return 2
 
 
+class Point:
+    def __init__(self):
+        self.x = 1
+
+    def __eq__(self, other):
+        return True
+
+
 def helper():
-    return 1
+    return Point()
 
 
 def internal():

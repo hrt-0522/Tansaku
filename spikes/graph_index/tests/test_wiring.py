@@ -94,3 +94,12 @@ def test_builtin_and_annotated_fixtures_give_param_types(wired):
         ("tmp_path.joinpath", "external"),
         ("token.upper", "external"),  # fixture の戻り値の型注釈（-> str）から
     }
+
+
+def test_fastapi_routes_when_fastapi_itself_is_indexed():
+    # FastAPI のリポジトリ自身を読むと、FastAPI は外ではなく中のクラスになる
+    g = index_repository(Path(__file__).parent / "fixtures_selfhost")
+    routes = {(e.node_id, e.path) for e in g.entry_points if e.framework == "fastapi"}
+    assert routes == {("example.read_x", "/x")}
+    deps = {(e.src, e.dst) for e in g.edges if e.kind == "depends" and e.status == "resolved"}
+    assert ("example.read_x", "example.get_token") in deps
