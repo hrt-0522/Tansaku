@@ -4,8 +4,8 @@ kicker: CODE READING ASSISTANT · 要件定義書
 lead: リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せるシステムが、何をするか。
 numbered: true
 meta:
-  - [版, v0.2（2026-12-12。配り方と LLM の認証を足した）]
-  - [状態, 案。本人の確認待ち。未決事項を決めたら確定にし、次は基本設計]
+  - [版, v1.0（2026-12-13。v0.2 を本人が確かめて確定にした）]
+  - [状態, 確定。未決事項（11 節）は基本設計で決め、決めたら版を上げる]
   - [関係する文書, '[企画書](proposal.md)・[文書の目次](../README.md)・[設計判断の記録（ADR）](../adr/README.md)']
   - [参考, 'Application Creator の要件定義書と、Textbook Creator の機能の要件（docs/product/requirements.md）の型']
 ---

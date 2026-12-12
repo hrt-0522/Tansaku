@@ -1,14 +1,14 @@
 # Code Reading Assistant（AI 向けの入口）
 
-リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる AI エージェントのシステム。今は企画と要件定義の段。
+リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる AI エージェントのシステム。今は基本設計の段（企画書と要件定義書は v1.0 で確定。スパイクの結果は `docs/spikes/`）。
 
 ## 最初に読むもの
 
 | もの | 場所 | 読み手 |
 |---|---|---|
 | 文書の決まりと目次（32 本の標準の型） | `docs/README.md` | 人と AI |
-| 企画書 | `docs/product/proposal.md` | 人と AI（案 v0.2） |
-| 要件定義書 | `docs/product/requirements.md`（利用者と関係者・品質・制約は同じフォルダの別の文書） | 人と AI（案 v0.2） |
+| 企画書 | `docs/product/proposal.md` | 人と AI（確定 v1.0） |
+| 要件定義書 | `docs/product/requirements.md`（利用者と関係者・品質・制約は同じフォルダの別の文書） | 人と AI（確定 v1.0） |
 | 開発の約束 | `docs/development/contributing.md` | 人と AI |
 | 設計判断の記録 | `docs/adr/README.md` | 人と AI |
 
