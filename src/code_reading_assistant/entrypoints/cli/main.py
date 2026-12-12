@@ -1,0 +1,128 @@
+"""CLI：手元のフォルダから地図を作り、数・入口・流れ・届かない関数を出す。
+
+対象のコードは動かさない（読むだけ）。LLM は使わない。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from code_reading_assistant.application.usecases.audit import unreachable_functions
+from code_reading_assistant.application.usecases.flow import flow
+from code_reading_assistant.domain.map import CodeMap, EdgeKind
+from code_reading_assistant.entrypoints.composition import index
+
+
+def _print(data: Any, as_json: bool, lines: list[str]) -> None:
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        print("\n".join(lines))
+
+
+def _map(m: CodeMap, as_json: bool) -> int:
+    nodes = dict(sorted(Counter(str(n.kind) for n in m.nodes).items()))
+    calls = dict(
+        sorted(Counter(str(e.status) for e in m.edges if e.kind is EdgeKind.CALLS).items())
+    )
+    unreached = len(unreachable_functions(m))
+    data = {
+        "nodes": nodes,
+        "calls": calls,
+        "entry_points": len(m.entry_points),
+        "unreached_functions": unreached,
+    }
+    lines = [
+        "点：" + "・".join(f"{k} {v}" for k, v in nodes.items()),
+        "呼び出し：" + "・".join(f"{k} {v}" for k, v in calls.items()),
+        f"入口：{len(m.entry_points)}",
+        f"どの入口からも届かない関数：{unreached}",
+    ]
+    _print(data, as_json, lines)
+    return 0
+
+
+def _entries(m: CodeMap, as_json: bool) -> int:
+    eps = sorted(m.entry_points, key=lambda e: (e.framework, e.kind, e.path or "", e.node_id))
+    data = [e.__dict__ for e in eps]
+    lines = [
+        " ".join(x for x in (e.framework, e.kind, e.method, e.path) if x) + f"  {e.node_id}"
+        for e in eps
+    ]
+    _print(data, as_json, lines)
+    return 0
+
+
+def _flow(m: CodeMap, entry: str, depth: int | None, as_json: bool) -> int:
+    try:
+        rows = flow(m, entry, max_depth=depth)
+    except KeyError:
+        print(f"入口の点が地図に無い：{entry}")
+        return 2
+    data = [
+        {
+            "depth": r.depth,
+            "src": r.edge.src,
+            "dst": r.edge.dst,
+            "kind": str(r.edge.kind),
+            "status": str(r.edge.status),
+            "reason": r.edge.reason,
+            "raw": r.edge.raw,
+            "line": r.edge.line,
+            "origin": str(r.edge.origin),
+        }
+        for r in rows
+    ]
+    lines = []
+    for r in rows:
+        e = r.edge
+        target = e.dst or f"「{e.raw}」"
+        mark = (
+            ""
+            if str(e.status) == "resolved"
+            else f" [{e.status}{' ' + e.reason if e.reason else ''}]"
+        )
+        lines.append(f"{'  ' * (r.depth - 1)}{e.src} -{e.kind}-> {target}{mark}  (行 {e.line})")
+    _print(data, as_json, lines)
+    return 0
+
+
+def _unreachable(m: CodeMap, as_json: bool) -> int:
+    items = unreachable_functions(m)
+    _print([u.__dict__ for u in items], as_json, [f"{u.node_id}  ({u.hint})" for u in items])
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="cra", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name, text in [
+        ("map", "地図の数"),
+        ("entries", "入口の一覧"),
+        ("flow", "入口からの流れ"),
+        ("unreachable", "どの入口からも届かない関数"),
+    ]:
+        p = sub.add_parser(name, help=text)
+        p.add_argument("path", type=Path)
+        if name == "flow":
+            p.add_argument("entry")
+            p.add_argument("--depth", type=int, default=None)
+        p.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    m = index(args.path)
+    if args.command == "map":
+        return _map(m, args.json)
+    if args.command == "entries":
+        return _entries(m, args.json)
+    if args.command == "flow":
+        return _flow(m, args.entry, args.depth, args.json)
+    return _unreachable(m, args.json)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
