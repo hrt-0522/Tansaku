@@ -28,22 +28,7 @@ from code_reading_assistant.languages.python.facts import (
     Str,
     Subscript,
 )
-
-SKIP_DIRS = {
-    ".git",
-    ".venv",
-    "venv",
-    "env",
-    "node_modules",
-    "__pycache__",
-    "build",
-    "dist",
-    "site-packages",
-    ".tox",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-}
+from code_reading_assistant.languages.python.layout import SKIP_DIRS
 
 # 値の型が文法で決まるもの（`xs = []` の xs.append は組み込みの list）
 _LITERALS = {
