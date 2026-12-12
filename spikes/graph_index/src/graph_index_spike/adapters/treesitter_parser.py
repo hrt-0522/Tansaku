@@ -1,0 +1,326 @@
+"""tree-sitter（Python の文法）で読み、事実（facts）にするアダプター。対象のコードは動かさない。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import tree_sitter_python
+from tree_sitter import Language, Node, Parser
+
+from ..facts import (
+    AssignFact,
+    Attr,
+    Call,
+    CallFact,
+    Concat,
+    DefFact,
+    DictLit,
+    Expr,
+    ImportFact,
+    ModuleFacts,
+    Name,
+    Other,
+    RefFact,
+    Str,
+    Subscript,
+)
+
+SKIP_DIRS = {
+    ".git", ".venv", "venv", "env", "node_modules", "__pycache__", "build", "dist",
+    "site-packages", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+}
+
+_LANG = Language(tree_sitter_python.language())
+
+
+def _text(node: Node) -> str:
+    return node.text.decode("utf-8", errors="replace")
+
+
+def module_name(rel: Path) -> tuple[str, bool]:
+    parts = list(rel.with_suffix("").parts)
+    if parts and parts[0] == "src":
+        parts = parts[1:]
+    is_package = parts[-1] == "__init__"
+    if is_package:
+        parts = parts[:-1]
+    return ".".join(parts) or "__root__", is_package
+
+
+def to_expr(node: Node | None) -> Expr:
+    if node is None:
+        return Other("")
+    t = node.type
+    if t == "identifier":
+        return Name(_text(node))
+    if t == "attribute":
+        return Attr(to_expr(node.child_by_field_name("object")),
+                    _text(node.child_by_field_name("attribute")))
+    if t == "call":
+        args, kwargs = [], []
+        arglist = node.child_by_field_name("arguments")
+        if arglist is not None and arglist.type == "argument_list":
+            for a in arglist.named_children:
+                if a.type == "keyword_argument":
+                    kwargs.append((_text(a.child_by_field_name("name")),
+                                   to_expr(a.child_by_field_name("value"))))
+                elif a.type not in ("comment",):
+                    args.append(to_expr(a))
+        return Call(to_expr(node.child_by_field_name("function")), tuple(args), tuple(kwargs))
+    if t == "subscript":
+        return Subscript(to_expr(node.child_by_field_name("value")),
+                         tuple(to_expr(c) for c in node.children_by_field_name("subscript")))
+    if t == "type" and node.named_child_count == 1:
+        return to_expr(node.named_children[0])
+    if t == "generic_type":
+        kids = node.named_children
+        items = []
+        for k in kids[1:]:
+            if k.type == "type_parameter":
+                items += [to_expr(c) for c in k.named_children]
+        return Subscript(to_expr(kids[0]) if kids else Other(""), tuple(items))
+    if t == "binary_operator" and _text(node.child_by_field_name("operator")) == "|":
+        # 型の `X | None` は X とみなす
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        return to_expr(left if right is not None and right.type == "none" else right
+                       if left is not None and left.type == "none" else left)
+    if t == "string":
+        if any(c.type == "interpolation" for c in node.named_children):
+            return Other(_text(node))
+        return Str("".join(_text(c) for c in node.named_children if c.type == "string_content"))
+    if t == "binary_operator" and _text(node.child_by_field_name("operator")) == "+":
+        return Concat(to_expr(node.child_by_field_name("left")),
+                      to_expr(node.child_by_field_name("right")))
+    if t == "dictionary":
+        return DictLit(tuple(to_expr(p.child_by_field_name("value"))
+                             for p in node.named_children if p.type == "pair"))
+    if t == "parenthesized_expression" and node.named_child_count == 1:
+        return to_expr(node.named_children[0])
+    return Other(_text(node)[:80])
+
+
+def _is_main_guard(cond: Node | None) -> bool:
+    if cond is None:
+        return False
+    s = _text(cond).replace("'", '"').replace(" ", "")
+    return s in ('__name__=="__main__"', '"__main__"==__name__')
+
+
+class _Visitor:
+    def __init__(self, facts: ModuleFacts):
+        self.f = facts
+        self.base_pkg = facts.module if facts.is_package else facts.module.rpartition(".")[0]
+
+    # --- imports ---
+    def _abs(self, level: int, mod: str) -> str:
+        base = self.base_pkg.split(".") if self.base_pkg else []
+        if level > 1:
+            base = base[: len(base) - (level - 1)]
+        return ".".join([*base, *([mod] if mod else [])])
+
+    def import_stmt(self, node: Node, scope: str) -> None:
+        for n in node.children_by_field_name("name"):
+            if n.type == "aliased_import":
+                dotted = _text(n.child_by_field_name("name"))
+                alias = _text(n.child_by_field_name("alias"))
+                self.f.imports.append(ImportFact(alias, dotted, dotted, n.start_point[0] + 1, scope=scope))
+            else:
+                dotted = _text(n)
+                head = dotted.split(".")[0]
+                self.f.imports.append(ImportFact(head, head, dotted, n.start_point[0] + 1, scope=scope))
+
+    def import_from(self, node: Node, scope: str) -> None:
+        mod_node = node.child_by_field_name("module_name")
+        level, mod = 0, ""
+        if mod_node.type == "relative_import":
+            for c in mod_node.children:
+                if c.type == "import_prefix":
+                    level = len(_text(c))
+                elif c.type == "dotted_name":
+                    mod = _text(c)
+        else:
+            mod = _text(mod_node)
+        prefix = "." * level + mod
+        base = self._abs(level, mod) if level else mod
+        line = node.start_point[0] + 1
+        if any(c.type == "wildcard_import" for c in node.children):
+            self.f.imports.append(ImportFact(None, base, prefix + ".*", line, star=True, scope=scope))
+            return
+        for n in node.children_by_field_name("name"):
+            if n.type == "aliased_import":
+                name = _text(n.child_by_field_name("name"))
+                alias = _text(n.child_by_field_name("alias"))
+            else:
+                name = alias = _text(n)
+            target = f"{base}.{name}" if base else name
+            raw = f"{prefix}.{name}" if mod else f"{prefix}{name}"
+            self.f.imports.append(ImportFact(alias, target, raw, line, scope=scope))
+
+    # --- definitions ---
+    def definition(self, node: Node, scope: str, decorators: list[Node]) -> None:
+        name = _text(node.child_by_field_name("name"))
+        qual = f"{scope}.{name}"
+        kind = "class" if node.type == "class_definition" else "function"
+        d = DefFact(qual, kind, name, scope, node.start_point[0] + 1, node.end_point[0] + 1)
+        for dec in decorators:
+            expr_node = dec.named_children[0] if dec.named_children else None
+            d.decorators.append(to_expr(expr_node))
+            if expr_node is not None:
+                # デコレーターの式は定義の外の段（scope）で評価される
+                self.visit(expr_node, scope, skip_ref=True)
+                self._collect_calls(expr_node, d.signature_calls)
+        if kind == "class":
+            sup = node.child_by_field_name("superclasses")
+            if sup is not None:
+                for b in sup.named_children:
+                    if b.type != "keyword_argument":
+                        d.bases.append(to_expr(b))
+                self.visit(sup, scope)
+        else:
+            params = node.child_by_field_name("parameters")
+            for p in params.named_children if params is not None else []:
+                pname = p.child_by_field_name("name") if p.type != "identifier" else p
+                if pname is None and p.named_children:
+                    pname = p.named_children[0]
+                if pname is not None and pname.type == "identifier":
+                    d.params.append(_text(pname))
+                    ann = p.child_by_field_name("type")
+                    if ann is not None:
+                        d.param_types[_text(pname)] = to_expr(ann)
+                for field in ("value", "type"):
+                    sub = p.child_by_field_name(field)
+                    if sub is not None:
+                        self._collect_calls(sub, d.signature_calls)
+                        if field == "value":
+                            self.visit(sub, scope)
+            ret = node.child_by_field_name("return_type")
+            if ret is not None:
+                d.returns = to_expr(ret)
+        self.f.defs.append(d)
+        body = node.child_by_field_name("body")
+        if body is not None:
+            self.visit(body, qual)
+
+    def _collect_calls(self, node: Node, out: list[Call]) -> None:
+        if node.type == "call":
+            e = to_expr(node)
+            if isinstance(e, Call):
+                out.append(e)
+        for c in node.named_children:
+            self._collect_calls(c, out)
+
+    # --- walking ---
+    def visit(self, node: Node, scope: str, skip_ref: bool = False) -> None:
+        t = node.type
+        line = node.start_point[0] + 1
+        if t in ("function_definition", "class_definition"):
+            self.definition(node, scope, [])
+            return
+        if t == "decorated_definition":
+            decs = [c for c in node.named_children if c.type == "decorator"]
+            self.definition(node.child_by_field_name("definition"), scope, decs)
+            return
+        if t == "import_statement":
+            self.import_stmt(node, scope)
+            return
+        if t == "import_from_statement":
+            self.import_from(node, scope)
+            return
+        if t in ("type", "comment"):
+            return
+        if t == "string" and not any(c.type == "interpolation" for c in node.named_children):
+            return
+        if t == "if_statement" and scope == self.f.module and _is_main_guard(
+            node.child_by_field_name("condition")
+        ):
+            self.f.has_main_guard = True
+        if t == "call":
+            func = node.child_by_field_name("function")
+            expr = to_expr(node)
+            assert isinstance(expr, Call)
+            self.f.calls.append(CallFact(scope, expr, _text(func), line))
+            if func.type == "attribute":
+                self._visit_inner(func.child_by_field_name("object"), scope)
+            elif func.type not in ("identifier",):
+                self.visit(func, scope, skip_ref=True)
+            args = node.child_by_field_name("arguments")
+            if args is not None:
+                self.visit(args, scope)
+            return
+        if t in ("assignment", "augmented_assignment"):
+            left = node.child_by_field_name("left")
+            right = node.child_by_field_name("right")
+            if t == "assignment" and right is not None and left is not None:
+                if left.type == "identifier":
+                    self.f.assigns.append(AssignFact(scope, _text(left), to_expr(right), line))
+                elif left.type == "attribute" and _text(
+                    left.child_by_field_name("object")
+                ) == "self":
+                    target = "self." + _text(left.child_by_field_name("attribute"))
+                    self.f.assigns.append(AssignFact(scope, target, to_expr(right), line))
+            if right is not None:
+                self.visit(right, scope)
+            return
+        if t == "as_pattern":
+            # `with Session(e) as s:` は s = Session(e) とみなす（__enter__ は追わない）
+            value = node.named_children[0] if node.named_children else None
+            alias = node.child_by_field_name("alias")
+            ident = alias.named_children[0] if alias is not None and alias.named_children else None
+            while ident is not None and ident.type == "parenthesized_expression":
+                ident = ident.named_children[0] if ident.named_children else None
+            if value is not None and ident is not None and ident.type == "identifier":
+                self.f.assigns.append(AssignFact(scope, _text(ident), to_expr(value), line))
+            if value is not None:
+                self.visit(value, scope)
+            return
+        if t == "keyword_argument":
+            v = node.child_by_field_name("value")
+            if v is not None:
+                self.visit(v, scope)
+            return
+        if t == "pair":
+            v = node.child_by_field_name("value")
+            if v is not None:
+                self.visit(v, scope)
+            return
+        if t in ("identifier", "attribute"):
+            if not skip_ref:
+                self.f.refs.append(RefFact(scope, to_expr(node), line))
+            if t == "attribute":
+                self._visit_inner(node.child_by_field_name("object"), scope)
+            return
+        for c in node.named_children:
+            self.visit(c, scope)
+
+    def _visit_inner(self, obj: Node | None, scope: str) -> None:
+        """`a.b.c` の土台の中の呼び出し（`f().x`）だけを拾う。名前そのものは参照にしない。"""
+        while obj is not None and obj.type == "attribute":
+            obj = obj.child_by_field_name("object")
+        if obj is not None and obj.type not in ("identifier",):
+            self.visit(obj, scope, skip_ref=True)
+
+
+class TreeSitterParser:
+    def __init__(self) -> None:
+        self._parser = Parser(_LANG)
+        self.errors: list[str] = []
+
+    def iter_files(self, root: Path):
+        for p in sorted(root.rglob("*.py")):
+            rel = p.relative_to(root)
+            if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts[:-1]):
+                continue
+            yield p, rel
+
+    def parse_file(self, path: Path, rel: Path) -> ModuleFacts:
+        src = path.read_bytes()
+        tree = self._parser.parse(src)
+        if tree.root_node.has_error:
+            self.errors.append(rel.as_posix())
+        mod, is_pkg = module_name(rel)
+        facts = ModuleFacts(mod, rel.as_posix(), is_pkg, tree.root_node.end_point[0] + 1)
+        _Visitor(facts).visit(tree.root_node, mod)
+        return facts
+
+    def parse(self, root: Path) -> list[ModuleFacts]:
+        return [self.parse_file(p, rel) for p, rel in self.iter_files(root)]

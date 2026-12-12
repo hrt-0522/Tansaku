@@ -25,6 +25,7 @@ graph-index = "graph_index_spike.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = ["fixtures", "fixtures_typed"]
 
 [tool.ruff]
 line-length = 100
