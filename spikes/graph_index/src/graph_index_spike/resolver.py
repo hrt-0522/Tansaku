@@ -32,6 +32,7 @@ from .facts import (
     DictLit,
     Expr,
     ImportFact,
+    Lit,
     ModuleFacts,
     Name,
     Str,
@@ -175,6 +176,10 @@ class Resolver:
                 return _unres("subscript")
             case DictLit(values=v):
                 return R("dict", values=v, scope=scope)
+            case Lit(type_name=t):
+                return R("ext_instance", id=f"builtins.{t}")
+            case Str() | Concat():
+                return R("ext_instance", id="builtins.str")
             case _:
                 return _unres("expression")
 

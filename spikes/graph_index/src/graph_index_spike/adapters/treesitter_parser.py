@@ -17,6 +17,7 @@ from ..facts import (
     DictLit,
     Expr,
     ImportFact,
+    Lit,
     ModuleFacts,
     Name,
     Other,
@@ -39,6 +40,21 @@ SKIP_DIRS = {
     ".mypy_cache",
     ".pytest_cache",
     ".ruff_cache",
+}
+
+# 値の型が文法で決まるもの（`xs = []` の xs.append は組み込みの list）
+_LITERALS = {
+    "list": "list",
+    "list_comprehension": "list",
+    "set": "set",
+    "set_comprehension": "set",
+    "tuple": "tuple",
+    "dictionary_comprehension": "dict",
+    "concatenated_string": "str",
+    "integer": "int",
+    "float": "float",
+    "true": "bool",
+    "false": "bool",
 }
 
 _LANG = Language(tree_sitter_python.language())
@@ -116,6 +132,8 @@ def to_expr(node: Node | None) -> Expr:
         return Concat(
             to_expr(node.child_by_field_name("left")), to_expr(node.child_by_field_name("right"))
         )
+    if t in _LITERALS:
+        return Lit(_LITERALS[t])
     if t == "dictionary":
         return DictLit(
             tuple(

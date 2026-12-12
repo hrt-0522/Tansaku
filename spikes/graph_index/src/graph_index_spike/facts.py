@@ -47,11 +47,16 @@ class DictLit:
 
 
 @dataclass(frozen=True)
+class Lit:
+    type_name: str  # 組み込みの型の名前
+
+
+@dataclass(frozen=True)
 class Other:
     text: str
 
 
-Expr = Name | Attr | Call | Subscript | Str | Concat | DictLit | Other
+Expr = Name | Attr | Call | Subscript | Str | Concat | DictLit | Lit | Other
 
 
 @dataclass

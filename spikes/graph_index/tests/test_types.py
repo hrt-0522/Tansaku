@@ -57,3 +57,13 @@ def test_super_calls(typed):
     assert _resolved(typed, f"{I}.Child.hello") == {f"{I}.Base.hello"}
     ext = [e.raw for e in typed.edges if e.src == f"{I}.App.__init__" and e.status == "external"]
     assert ext == ["super().__init__", "super"]  # super() そのものも外の呼び出し
+
+
+def test_literals_are_builtin_instances(typed):
+    edges = [e for e in typed.edges if e.src == f"{T}.api.lits" and e.kind == "calls"]
+    assert {(e.raw, e.status) for e in edges} == {
+        ("xs.append", "external"),
+        ("s.upper", "external"),
+        ("d.get", "external"),
+        ("n.sort", "external"),
+    }
