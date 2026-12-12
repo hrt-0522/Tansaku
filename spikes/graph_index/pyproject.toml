@@ -27,7 +27,7 @@ graph-index = "graph_index_spike.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-norecursedirs = ["fixtures", "fixtures_typed", "fixtures_wiring", "fixtures_lib", "fixtures_selfhost", "fixtures_nested"]
+norecursedirs = ["fixtures", "fixtures_typed", "fixtures_wiring", "fixtures_lib", "fixtures_selfhost", "fixtures_nested", "fixtures_cli"]
 
 [tool.ruff]
 line-length = 100
