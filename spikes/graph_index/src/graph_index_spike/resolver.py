@@ -24,12 +24,14 @@ from .domain import (
     Node,
 )
 from .facts import (
+    Ann,
     AssignFact,
     Attr,
     Call,
     Concat,
     DefFact,
     DictLit,
+    Elem,
     Expr,
     ImportFact,
     Lit,
@@ -41,6 +43,32 @@ from .facts import (
 
 _BUILTINS = set(dir(builtins))
 _MAX_DEPTH = 25
+# 要素の型を 1 つ目の引数に持つ入れ物
+_CONTAINERS = frozenset(
+    {
+        "list",
+        "List",
+        "set",
+        "Set",
+        "frozenset",
+        "FrozenSet",
+        "tuple",
+        "Tuple",
+        "Sequence",
+        "MutableSequence",
+        "Iterable",
+        "Iterator",
+        "Collection",
+        "Generator",
+        "AsyncIterator",
+        "AsyncIterable",
+        "AsyncGenerator",
+        "dict",
+        "Dict",
+        "Mapping",
+        "MutableMapping",
+    }
+)
 # 中の型をそのまま表す包み（Annotated[X, ...] は X）
 _WRAPPERS = frozenset({"Annotated", "Optional", "ClassVar", "Final", "Required", "NotRequired"})
 
@@ -94,6 +122,8 @@ class Resolver:
     stars: dict[str, list[str]] = field(default_factory=dict)
     class_attrs: dict[str, dict[str, AssignFact]] = field(default_factory=dict)
     roots: set[str] = field(default_factory=set)
+    # フレームワークのアダプターが教える引数の型（pytest の fixture など）。(関数, 引数) → R
+    param_hints: dict[tuple[str, str], R] = field(default_factory=dict)
 
     @classmethod
     def build(cls, facts: list[ModuleFacts]) -> Resolver:
@@ -118,7 +148,9 @@ class Resolver:
                 if a.target.startswith("self."):
                     owner = r.defs.get(a.scope)
                     if owner is not None and owner.parent in r.defs:
-                        r.class_attrs.setdefault(owner.parent, {}).setdefault(a.target[5:], a)
+                        attrs = r.class_attrs.setdefault(owner.parent, {})
+                        if a.target[5:] not in attrs or isinstance(a.value, Ann):
+                            attrs[a.target[5:]] = a
                 else:
                     r._bind(a.scope, a.target, _Binding("assign", a.line, a))
         return r
@@ -178,6 +210,10 @@ class Resolver:
                 return R("dict", values=v, scope=scope)
             case Lit(type_name=t):
                 return R("ext_instance", id=f"builtins.{t}")
+            case Ann(ann=a):
+                return self.type_of(a, self._ann_scope(scope), depth + 1)
+            case Elem(base=b):
+                return self.element_of(b, scope, depth + 1)
             case Str() | Concat():
                 return R("ext_instance", id="builtins.str")
             case _:
@@ -216,6 +252,9 @@ class Resolver:
                 if "classmethod" in decs:
                     return R("node", id=fn.parent)
                 return R("instance", id=fn.parent)
+            hint = self.param_hints.get((fn.qualname, self._param_name(fn, b.index)))
+            if hint is not None:
+                return hint
             ann = fn.param_types.get(self._param_name(fn, b.index))
             if ann is not None:
                 t = self.type_of(ann, fn.parent, depth + 1)
@@ -276,6 +315,75 @@ class Resolver:
         if r.kind in ("external", "ext_instance"):
             return R("ext_instance", id=r.id)
         return _unres("annotation")
+
+    def _ann_scope(self, scope: str) -> str:
+        """型注釈の名前は、関数の中ならその関数のスコープ、クラスの本体ならクラスの外で引く。"""
+        return self.defs[scope].parent if self.is_class(scope) else scope
+
+    def annotation_of(self, e: Expr, scope: str, depth: int = 0) -> tuple[Expr, str] | None:
+        """式の値の型注釈（どこかに書かれていれば）を、そのスコープと一緒に返す。"""
+        if depth > _MAX_DEPTH:
+            return None
+        if isinstance(e, Name):
+            for s in self.chain(scope):
+                b = self._binding(s, e.id)
+                if b is None:
+                    continue
+                if b.kind == "param":
+                    fn = self.defs[b.owner]
+                    ann = fn.param_types.get(self._param_name(fn, b.index))
+                    return (ann, fn.parent) if ann is not None else None
+                if b.kind == "assign":
+                    v = b.target.value  # type: ignore[union-attr]
+                    if isinstance(v, Ann):
+                        return v.ann, self._ann_scope(s)
+                    return self.annotation_of(v, s, depth + 1)
+                return None
+            return None
+        if isinstance(e, Call):
+            rf = self.resolve_expr(e.func, scope, depth + 1)
+            if rf.kind == "node" and rf.id in self.defs and self.defs[rf.id].returns is not None:
+                fn = self.defs[rf.id]
+                return fn.returns, fn.parent
+            return None
+        if isinstance(e, Attr):
+            rb = self.resolve_expr(e.base, scope, depth + 1)
+            if rb.kind in ("node", "instance") and self.is_class(rb.id):
+                b = self._binding(rb.id, e.attr)
+                if b is not None and b.kind == "assign" and isinstance(b.target.value, Ann):
+                    return b.target.value.ann, self.defs[rb.id].parent
+                a = self._class_attr(rb.id, e.attr, depth + 1)
+                if a is not None and isinstance(a.value, Ann):
+                    return a.value.ann, a.scope
+        return None
+
+    def element_of(self, e: Expr, scope: str, depth: int = 0) -> R:
+        """`for x in e` の x の型。型注釈の `list[X]` などから決める。"""
+        found = self.annotation_of(e, scope, depth + 1)
+        if found is not None:
+            ann, s = found
+            for _ in range(5):  # 別名と包みをほどく
+                if isinstance(ann, Name):
+                    alias = self.alias_value(ann.id, s)
+                    if alias is None:
+                        break
+                    ann, s = alias
+                elif (
+                    isinstance(ann, Subscript)
+                    and expr_text(ann.base).rsplit(".", 1)[-1] in _WRAPPERS
+                    and ann.items
+                ):
+                    ann = ann.items[0]
+                else:
+                    break
+            if (
+                isinstance(ann, Subscript)
+                and ann.items
+                and expr_text(ann.base).rsplit(".", 1)[-1] in _CONTAINERS
+            ):
+                return self.type_of(ann.items[0], s, depth + 1)
+        # 型注釈が無ければ、要素の型は分からない。外の入れ物を回しても、中身が中のものかもしれない
+        return _unres("loop_variable")
 
     def resolve_target(self, dotted: str, depth: int = 0) -> R:
         if depth > _MAX_DEPTH:

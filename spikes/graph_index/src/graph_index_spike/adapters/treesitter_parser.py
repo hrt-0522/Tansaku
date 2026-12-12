@@ -8,6 +8,7 @@ import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
 from ..facts import (
+    Ann,
     AssignFact,
     Attr,
     Call,
@@ -15,6 +16,7 @@ from ..facts import (
     Concat,
     DefFact,
     DictLit,
+    Elem,
     Expr,
     ImportFact,
     Lit,
@@ -306,17 +308,25 @@ class _Visitor:
         if t in ("assignment", "augmented_assignment"):
             left = node.child_by_field_name("left")
             right = node.child_by_field_name("right")
-            if t == "assignment" and right is not None and left is not None:
+            ann = node.child_by_field_name("type")
+            if t == "assignment" and left is not None and (right is not None or ann is not None):
+                # 型注釈があれば、右辺より型注釈を信じる
+                value = Ann(to_expr(ann)) if ann is not None else to_expr(right)
                 if left.type == "identifier":
-                    self.f.assigns.append(AssignFact(scope, _text(left), to_expr(right), line))
+                    self.f.assigns.append(AssignFact(scope, _text(left), value, line))
                 elif (
                     left.type == "attribute" and _text(left.child_by_field_name("object")) == "self"
                 ):
                     target = "self." + _text(left.child_by_field_name("attribute"))
-                    self.f.assigns.append(AssignFact(scope, target, to_expr(right), line))
+                    self.f.assigns.append(AssignFact(scope, target, value, line))
             if right is not None:
                 self.visit(right, scope)
             return
+        if t in ("for_statement", "for_in_clause"):
+            left = node.child_by_field_name("left")
+            right = node.child_by_field_name("right")
+            if left is not None and right is not None and left.type == "identifier":
+                self.f.assigns.append(AssignFact(scope, _text(left), Elem(to_expr(right)), line))
         if t == "as_pattern":
             # `with Session(e) as s:` は s = Session(e) とみなす（__enter__ は追わない）
             value = node.named_children[0] if node.named_children else None

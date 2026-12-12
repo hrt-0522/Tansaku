@@ -52,11 +52,25 @@ class Lit:
 
 
 @dataclass(frozen=True)
+class Ann:
+    """型注釈だけが分かる値（`x: Foo` や `x: Foo = ...`）。"""
+
+    ann: Expr
+
+
+@dataclass(frozen=True)
+class Elem:
+    """回したものの要素（`for x in xs` の x）。"""
+
+    base: Expr
+
+
+@dataclass(frozen=True)
 class Other:
     text: str
 
 
-Expr = Name | Attr | Call | Subscript | Str | Concat | DictLit | Lit | Other
+Expr = Name | Attr | Call | Subscript | Str | Concat | DictLit | Lit | Ann | Elem | Other
 
 
 @dataclass

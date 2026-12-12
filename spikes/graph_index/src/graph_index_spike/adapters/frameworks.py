@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..domain import DEPENDS, Edge, EntryPoint
 from ..facts import Attr, Call, ModuleFacts, Name, Str, Subscript
-from ..resolver import Resolver
+from ..resolver import R, Resolver
 
 _ROUTE_METHODS = {
     "get",
@@ -166,10 +166,84 @@ class ScriptAdapter:
         return [EntryPoint(m.module, self.name, "main") for m in facts if m.has_main_guard], []
 
 
+# pytest の組み込みの fixture と、その型
+_BUILTIN_FIXTURES = {
+    "monkeypatch": "pytest.MonkeyPatch",
+    "tmp_path": "pathlib.Path",
+    "tmp_path_factory": "pytest.TempPathFactory",
+    "tmpdir": "py.path.local",
+    "capsys": "pytest.CaptureFixture",
+    "capfd": "pytest.CaptureFixture",
+    "caplog": "pytest.LogCaptureFixture",
+    "request": "pytest.FixtureRequest",
+    "recwarn": "pytest.WarningsRecorder",
+    "pytestconfig": "pytest.Config",
+    "anyio_backend": "builtins.str",
+}
+_YIELDING = frozenset({"Generator", "Iterator", "AsyncGenerator", "AsyncIterator"})
+
+
 class PytestAdapter:
     """テスト関数を入口にし、fixture を引数の名前で結ぶ（pytest の DI）。"""
 
     name = "pytest"
+
+    def prepare(self, facts: list[ModuleFacts], r: Resolver) -> None:
+        """テストと fixture の引数に、fixture の型を教える（結ぶ前に呼ぶ）。"""
+        for m, d, visible in self._targets(facts, r):
+            params = d.params[1:] if r.is_class(d.parent) else d.params
+            for p in params:
+                if p in d.param_types:
+                    continue
+                target = visible.get(p)
+                if target and target != d.qualname:
+                    fx = r.defs[target]
+                    ret = fx.returns
+                    if (
+                        isinstance(ret, Subscript)
+                        and ret.items
+                        and (_text(ret.base).rsplit(".", 1)[-1] in _YIELDING)
+                    ):
+                        ret = ret.items[0]
+                    if ret is not None:
+                        t = r.type_of(ret, fx.parent)
+                        if t.kind != "unresolved":
+                            r.param_hints[(d.qualname, p)] = t
+                elif p in _BUILTIN_FIXTURES:
+                    r.param_hints[(d.qualname, p)] = R("ext_instance", id=_BUILTIN_FIXTURES[p])
+
+    def _targets(self, facts: list[ModuleFacts], r: Resolver):
+        """(モジュール, テストか fixture の関数, 見える fixture) を返す。"""
+        fixtures: dict[str, dict[str, str]] = {}
+        for m in facts:
+            for d in m.defs:
+                if d.kind == "function":
+                    n = self._fixture_name(r, d)
+                    if n:
+                        fixtures.setdefault(m.module, {})[n] = d.qualname
+        for m in facts:
+            visible: dict[str, str] = {}
+            for c in reversed(self._conftests(m.module, m.is_package)):
+                visible |= fixtures.get(c, {})
+            visible |= fixtures.get(m.module, {})
+            for d in m.defs:
+                if d.kind == "function" and (
+                    self._is_entry(m, d, r) or self._fixture_name(r, d) is not None
+                ):
+                    yield m, d, visible
+
+    def _is_entry(self, m: ModuleFacts, d, r: Resolver) -> bool:
+        if not (self._is_test_module(m) and d.name.startswith("test")):
+            return False
+        if d.parent == m.module:
+            return True
+        cls = r.defs.get(d.parent)
+        return (
+            cls is not None
+            and cls.kind == "class"
+            and cls.name.startswith("Test")
+            and (cls.parent == m.module)
+        )
 
     @staticmethod
     def _is_test_module(m: ModuleFacts) -> bool:
@@ -200,48 +274,15 @@ class PytestAdapter:
             parts = parts[:-1]
 
     def detect(self, facts: list[ModuleFacts], r: Resolver):
-        fixtures: dict[str, dict[str, str]] = {}  # モジュール → {fixture の名前: 関数}
-        for m in facts:
-            for d in m.defs:
-                if d.kind == "function":
-                    n = self._fixture_name(r, d)
-                    if n:
-                        fixtures.setdefault(m.module, {})[n] = d.qualname
         entries, edges = [], []
-        for m in facts:
-            visible: dict[str, str] = {}
-            for c in reversed(self._conftests(m.module, m.is_package)):
-                visible |= fixtures.get(c, {})
-            visible |= fixtures.get(m.module, {})
-            is_test = self._is_test_module(m)
-            for d in m.defs:
-                if d.kind != "function":
-                    continue
-                parent_is_class = r.is_class(d.parent)
-                is_entry = (
-                    is_test
-                    and d.name.startswith("test")
-                    and (
-                        d.parent == m.module
-                        or (
-                            parent_is_class
-                            and r.defs[d.parent].name.startswith("Test")
-                            and r.defs[d.parent].parent == m.module
-                        )
+        for m, d, visible in self._targets(facts, r):
+            if self._is_entry(m, d, r):
+                entries.append(EntryPoint(d.qualname, self.name, "test"))
+            params = d.params[1:] if r.is_class(d.parent) else d.params
+            for p in params:
+                target = visible.get(p)
+                if target and target != d.qualname:
+                    edges.append(
+                        Edge(d.qualname, target, DEPENDS, "resolved", "fixture", p, d.line_start)
                     )
-                )
-                is_fixture = self._fixture_name(r, d) is not None
-                if is_entry:
-                    entries.append(EntryPoint(d.qualname, self.name, "test"))
-                if not (is_entry or is_fixture):
-                    continue
-                params = d.params[1:] if parent_is_class else d.params
-                for p in params:
-                    target = visible.get(p)
-                    if target and target != d.qualname:
-                        edges.append(
-                            Edge(
-                                d.qualname, target, DEPENDS, "resolved", "fixture", p, d.line_start
-                            )
-                        )
         return entries, edges
