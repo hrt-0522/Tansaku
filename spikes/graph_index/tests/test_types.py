@@ -85,3 +85,32 @@ def test_loop_and_comprehension_variables(typed):
         f"{T}.models.Repo.get",
         f"{T}.loops.all_repos",
     }
+
+
+P = f"{T}.poly"
+
+
+def _calls(g, src):
+    return {(e.dst, e.status, e.reason) for e in g.edges if e.src == src and e.kind == "calls"}
+
+
+def test_protocol_implementations_are_candidates(typed):
+    calls = _calls(typed, f"{P}.use")
+    assert (f"{P}.Store.load", "resolved", None) in calls
+    assert (f"{P}.MemStore.load", "candidate", "protocol") in calls
+    assert not any(d == f"{P}.HalfStore.load" for d, _, _ in calls)  # save が無いので形が合わない
+
+
+def test_overrides_are_candidates(typed):
+    assert _calls(typed, f"{P}.Base.run") == {
+        (f"{P}.Base.step", "resolved", None),
+        (f"{P}.Fast.step", "candidate", "override"),
+    }
+
+
+def test_class_passed_as_value_is_referenced(typed):
+    refs = {(e.src, e.dst) for e in typed.edges if e.kind == "references"}
+    assert (f"{P}.wire", f"{P}.Middleware") in refs
+    deps = {(e.src, e.dst) for e in typed.edges if e.kind == "depends"}
+    assert (f"{P}.Middleware", f"{P}.Middleware.__init__") in deps
+    assert (f"{P}.Middleware", f"{P}.Middleware.__call__") in deps
