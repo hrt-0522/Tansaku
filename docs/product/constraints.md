@@ -4,7 +4,7 @@ kicker: CODE READING ASSISTANT · 制約
 lead: Code Reading Assistant を作るときに選べないことと、企画の段で合意した技術の前提。
 numbered: true
 meta:
-  - [版, v0.2（2026-12-12）]
+  - [版, v1.0（2026-12-13。確定）]
   - [関係する文書, '[要件定義書](requirements.md)・[利用者と関係者](stakeholders.md)・[品質の要件](quality.md)']
 ---
 

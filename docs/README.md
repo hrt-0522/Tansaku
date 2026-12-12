@@ -60,7 +60,7 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 
 ## 次に作るもの
 
-要件定義書を確定したら、次の順で作る。
+要件定義書は v1.0 で確定した（2026-12-13）。次の順で作る。
 
 1. スパイク（`spikes/`）：Python の静的解析の道具の比べ、DuckDB の再帰 CTE と DuckPGQ での追い方、見本のリポジトリの選び方。1 本目は [tree-sitter と DuckDB でコードの地図を作る](spikes/2026-12-12-graph-index.md)（2026-12-12）
 2. 基本設計：`architecture/` の文書（文脈と範囲・解決の方針・構成要素・配置・横断の考え方・リスク・用語集）と `design/overview.md`

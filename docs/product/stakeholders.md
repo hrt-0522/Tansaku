@@ -4,7 +4,7 @@ kicker: CODE READING ASSISTANT · 利用者と関係者
 lead: Code Reading Assistant を誰が、どんな場面で使い、何を期待するか。関係する外のサービスも書く。
 numbered: true
 meta:
-  - [版, v0.2（2026-12-12）]
+  - [版, v1.0（2026-12-13。確定）]
   - [関係する文書, '[要件定義書](requirements.md)・[企画書](proposal.md)・[制約](constraints.md)']
 ---
 
