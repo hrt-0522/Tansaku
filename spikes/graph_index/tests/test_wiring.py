@@ -24,6 +24,7 @@ def test_pytest_entries(wired):
     assert {e.node_id for e in g.entry_points if e.framework == "pytest"} == {
         f"{W}.tests.test_main.test_root",
         f"{W}.tests.test_main.TestThing.test_x",
+        f"{W}.tests.test_main.test_env",
     }
 
 
@@ -49,4 +50,14 @@ def test_unreachable_with_hints(wired):
         f"{W}.naming.never": "no_inbound",
         f"{W}.naming.only_from_never": "only_from_unreached",
         f"{W}.naming.Item.check": "external_decorator",
+    }
+
+
+def test_builtin_and_annotated_fixtures_give_param_types(wired):
+    g, _ = wired
+    edges = [e for e in g.edges if e.src == f"{W}.tests.test_main.test_env" and e.kind == "calls"]
+    assert {(e.raw, e.status) for e in edges} == {
+        ("monkeypatch.setenv", "external"),
+        ("tmp_path.joinpath", "external"),
+        ("token.upper", "external"),  # fixture の戻り値の型注釈（-> str）から
     }
