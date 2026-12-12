@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Protocol
 
-from code_reading_assistant.domain.map import CodeMap, EdgeKind, MapKey
+from code_reading_assistant.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
+from code_reading_assistant.languages.python.facts import ModuleFacts
+from code_reading_assistant.languages.python.resolver import Resolver
 
 
 class GraphStore(Protocol):
@@ -37,3 +40,25 @@ class GraphStore(Protocol):
         ...
 
     def close(self) -> None: ...
+
+
+class SourceParser(Protocol):
+    """読む役：作業フォルダの Python のファイルを読み、言語の事実を返す。"""
+
+    def parse(self, root: Path) -> list[ModuleFacts]: ...
+
+
+class FrameworkAdapter(Protocol):
+    """フレームワークのアダプター（ADR 0009）。"""
+
+    name: str
+
+    def prepare(self, facts: list[ModuleFacts], resolver: Resolver) -> None:
+        """結ぶ前に、フレームワークが分かる型を教える。"""
+        ...
+
+    def detect(
+        self, facts: list[ModuleFacts], resolver: Resolver
+    ) -> tuple[list[EntryPoint], list[Edge]]:
+        """入口と、フレームワークが隠すつながりを返す。"""
+        ...
