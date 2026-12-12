@@ -1,6 +1,7 @@
 # 最低限の CI（docs/development/contributing.md の「CI の方針」）
 # - 文書だけの変更では動かさない
-# - PR とマージのあとの main で、spikes/*/ と tools/*/ ごとに lint と単体テストを回す
+# - product：製品のコード（リポジトリの根の pyproject.toml）の lint・型検査・層の向き・テスト
+# - projects：spikes/*/ と tools/*/ ごとに lint と単体テストを回す
 #   （影響のあるテストだけを選ぶ仕組みは基本設計で決める。今は全部で 1 秒もかからない）
 name: ci
 
@@ -25,6 +26,25 @@ permissions:
   contents: read
 
 jobs:
+  product:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - run: uv sync --locked
+      - name: lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: 型検査
+        run: uv run mypy
+      - name: 層の向き
+        run: uv run lint-imports
+      - name: テスト
+        run: uv run pytest -q
+
   projects:
     runs-on: ubuntu-latest
     timeout-minutes: 10

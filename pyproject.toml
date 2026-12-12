@@ -1,0 +1,93 @@
+[project]
+name = "code-reading-assistant"
+version = "0.0.1"
+description = "リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.5",
+    "mypy>=1.18",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["fixtures*"]
+markers = [
+    "smoke: 大事な筋。影響に関係なく PR で毎回動かす（docs/development/testing.md）",
+    "contract: 同じ口のアダプターが同じ約束を守るか",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["spikes", "tools", "tests/fixtures*"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+exclude = ["tests/fixtures"]
+
+# 層の向き（docs/architecture/layers.md・ADR 0003）
+[tool.importlinter]
+root_package = "code_reading_assistant"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "層の向き：入口 → アダプター → アプリケーション → 言語 → ドメイン"
+type = "layers"
+layers = [
+    "code_reading_assistant.entrypoints",
+    "code_reading_assistant.adapters",
+    "code_reading_assistant.application",
+    "code_reading_assistant.languages",
+    "code_reading_assistant.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "アダプターどうしは import しない"
+type = "independence"
+modules = [
+    "code_reading_assistant.adapters.source",
+    "code_reading_assistant.adapters.parsing",
+    "code_reading_assistant.adapters.frameworks",
+    "code_reading_assistant.adapters.store",
+    "code_reading_assistant.adapters.llm",
+]
+
+[[tool.importlinter.contracts]]
+name = "中心は外の道具を import しない"
+type = "forbidden"
+source_modules = [
+    "code_reading_assistant.domain",
+    "code_reading_assistant.languages",
+    "code_reading_assistant.application",
+]
+forbidden_modules = [
+    "tree_sitter",
+    "tree_sitter_python",
+    "duckdb",
+    "pyarrow",
+    "claude_agent_sdk",
+    "anthropic",
+    "fastapi",
+    "starlette",
+    "mcp",
+    "typer",
+    "click",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "製品のコードはスパイクを import しない"
+type = "forbidden"
+source_modules = ["code_reading_assistant"]
+forbidden_modules = ["graph_index_spike"]
+allow_indirect_imports = true
