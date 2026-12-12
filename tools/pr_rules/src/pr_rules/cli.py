@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from pr_rules.freshness import check_freshness
 from pr_rules.rules import PullRequest, check
 
 
@@ -62,6 +63,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"PR の決まりに {len(errors)} 件外れた（docs/development/contributing.md）")
         return 1
     print("PR の決まりは全部守られている")
+    return 0
+
+
+def freshness_main(argv: list[str] | None = None) -> int:
+    """使い方：check-docs-freshness --files <変えたファイルの一覧> --body <PR の本文>"""
+    parser = argparse.ArgumentParser(description=freshness_main.__doc__)
+    parser.add_argument("--files", required=True, type=Path)
+    parser.add_argument("--body", required=True, type=Path)
+    args = parser.parse_args(argv)
+    files = args.files.read_text(encoding="utf-8").splitlines()
+    errors = check_freshness(files, args.body.read_text(encoding="utf-8"))
+    for e in errors:
+        print(f"::error::{e}")
+    if errors:
+        return 1
+    print("文書の鮮度は守られている")
     return 0
 
 
