@@ -25,7 +25,9 @@
 - 決まった手順はプログラムに。LLM は判断と言葉にすることだけ
 - 対象のコードは動かさない。鍵を地図とログに残さない
 
-## 開発の約束（リポジトリを作ってから）
+## 開発の約束（絶対に守る。詳しくは `docs/contributing.md`）
 
-- 進め方：Issue → ブランチ → テストを書いて落ちることを確かめる → 実装 → PR（`Closes #N`）→ CI → squash マージ。main に直接 push しない
-- ブランチ名は Conventional Branch、コミットと PR のタイトルは Conventional Commits
+- **どの変更も Issue を起票してから始める**。文書だけの小さな変更でも飛ばさない
+- 進め方：Issue → ブランチ（`<type>/<Issue 番号>-<名前>`）→ 単体テストを先に書いて落ちることを確かめる → 実装 → 手元で確かめる → PR（`Closes #N`）→ CI → main に自動で squash マージ。手順を飛ばさない
+- main に直接 push しない
+- コミットのメッセージと PR のタイトルは Conventional Commits（`<type>(<scope>): <要約>`、要約は日本語）

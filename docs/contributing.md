@@ -1,0 +1,99 @@
+---
+title: 開発の約束
+kicker: CODE READING ASSISTANT · 開発の約束
+lead: 直すときの手順と、ブランチ・コミット・PR の書き方、出す前に確かめること。どの変更もこの手順で進め、飛ばさない。
+numbered: true
+meta:
+  - [型, 'Textbook Creator の docs/development/contributing.md・Application Creator の CLAUDE.md と同じ']
+  - [関係する文書, '[文書の一覧](documents.md)・[要件定義書：制約](requirements.md#12-制約と前提)・[CLAUDE.md](../CLAUDE.md)']
+---
+
+## 直すときの手順
+
+機能を足すのも、不具合を直すのも、文書を直すのも、同じ手順で進める。**手順は飛ばさない。とくに Issue の起票は、どんなに小さな変更でも必ずする。**
+
+1. **Issue を起票する**：何を直すか（不具合なら、起きること・再現の仕方・影響）と、完了の条件を GitHub の Issue に書く。細かい手順と経過も Issue に残す。Issue の無い変更は始めない
+2. **ブランチを切る**：main から、Issue ごとに 1 つ切る（名前は [ブランチ名](#ブランチ名)）
+3. **単体テストを先に書く**（コードを変えるとき）：直す前にテストを書いて回し、**落ちることを確かめる**。落ちないなら、テストが不具合を捕まえていないか、思っていた原因が違う。落ちるのを見てから実装する
+   - 振る舞いを変えないリファクタリングは、今のテストが通り続けることで確かめる（足りなければ、先に今の振る舞いを押さえるテストを足す）
+   - 文書だけの変更には、テストは要らない
+4. **実装する**：テストが通るまで直す
+5. **出す前に手元で確かめる**（[出す前に確かめること](#出す前に確かめること)）
+6. **コミットしてプッシュし、PR を作る**：PR の本文に `Closes #番号` を書く（マージすると Issue が閉じる）。PR の説明に「テストが先に落ちたこと」を書く
+7. **CI を通す**：CI が全部通るまで、直して push し直す
+8. **main に自動でマージする**：CI が全部通った PR を、仕組みが squash で main にマージし、ブランチを消す
+
+- main に直接 push しない。main への変更は、すべて Issue・PR・CI を通す
+- 大きな変更は、先に分け方を決めて、分けたものごとに Issue を作る
+- あとに回すことは、回すと決めたその場で Issue にする。PR の説明に書くだけで終わらせない
+- 大事なことを決めたら、同じ PR で ADR を足す（[adr/](adr/README.md)）
+- コードを変えたら、対応する文書も同じ PR で直す（[文書の一覧：決まり](documents.md#決まり)）
+
+### まだ無い仕組み（基本設計で決めて作る）
+
+次の仕組みは、Textbook Creator・Application Creator と同じ考え方で、最初のコードと一緒に作る。できるまでは、同じことを手で確かめる。
+
+| 仕組み | すること | 参考 |
+|---|---|---|
+| CI（GitHub Actions） | 単体テスト・lint・型検査・層の向きの検査（import-linter）・文書の検査 | Textbook Creator の `.github/workflows/ci.yml` |
+| PR の決まりの検査 | ブランチ名の形、本文の `Closes #番号`、その Issue があって開いていること、PR のタイトルが Conventional Commits の形であることを確かめ、外れたら CI を落とす | Textbook Creator の `scripts/check_pr_rules.py` |
+| 自動マージ | CI が全部通った PR を squash でマージする。並べて出した PR は 1 本ずつ順に進める | Textbook Creator の `.github/workflows/automerge.yml` |
+| 文書の鮮度 | コードを変えたのに文書を直していない PR を落とす。直さなくてよいときは PR の本文に `文書の変更なし：<理由>` | Textbook Creator の `scripts/check_docs_freshness.py` |
+
+## コミットのメッセージ
+
+コミットのメッセージと PR のタイトルは、[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) にそろえる。
+
+```text
+<type>(<scope>): <要約>
+
+<本文（なくてもよい）>
+
+<フッター（なくてもよい）>
+```
+
+- **type**：必ず書く。下の表から選ぶ
+- **scope**：なくてもよい。書くなら、変えた場所の名前（コードの構成が決まったら表を足す）
+- **要約**：日本語で、何をしたかを 1 行で書く。「〜する」の形にする
+- **本文**：要約の後に 1 行空けて、理由や細かい変更を書く
+- **フッター**：本文の後に 1 行空けて書く。互換性を壊す変更の `BREAKING CHANGE:`、`Co-Authored-By:` など
+
+| type | 使うとき |
+|---|---|
+| feat | 新しい機能を足す |
+| fix | 不具合を直す |
+| refactor | 振る舞いを変えずに、構成や書き方を変える |
+| perf | 速くする・LLM の利用を減らす |
+| docs | 文書だけを変える |
+| test | テストだけを足す・直す |
+| ci | CI（`.github/workflows`）を変える |
+| build | 依存（`pyproject.toml`・`uv.lock` など）やビルドの仕組みを変える |
+| chore | 上のどれにも当たらない片付け |
+
+- 1 つのコミットが 2 つの type にまたがるなら、分ける
+- 互換性を壊す変更（地図の保存の形・API・コマンドの使い方が変わるなど）は、type の後に `!` を付け、フッターに `BREAKING CHANGE:` と移行の仕方を書く
+
+```text
+feat(indexer): FastAPI のルートを入口として見つける
+fix(navigator): 段 1 で例外の分岐が抜けないようにする
+docs: 開発の約束を docs/contributing.md に書く
+```
+
+## ブランチ名
+
+```text
+<type>/<Issue 番号>-<英語のケバブケース>
+```
+
+- type はコミットと同じもの（例：`feat/12-fastapi-routes`、`fix/20-missing-branch`、`docs/1-contributing`）
+- main から切り、1 つのブランチで 1 つの PR にする
+
+## PR
+
+- **タイトル**：コミットと同じ Conventional Commits の形（`<type>(<scope>): <要約>`）。squash でマージするので、PR のタイトルがそのまま main のコミットのメッセージになる
+- **本文**：何を変えたか、なぜか、どう確かめたか（テストが先に落ちたこと）。最後に `Closes #番号` を書く
+- **マージ**：CI が全部通ってから、自動で squash マージする。手でマージしない
+
+## 出す前に確かめること
+
+コードを作り始めたら、ここに手元で回すコマンド（テスト・lint・型検査・層の向き）を書く。CI と同じものを手元で回してから push する。
