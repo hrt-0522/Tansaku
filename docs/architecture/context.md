@@ -5,7 +5,7 @@ lead: このシステムと、外にあるものとのつながり。
 numbered: true
 meta:
   - [型, arc42 3 節]
-  - [関係する文書, '[要件定義書：範囲](../product/requirements.md#3-範囲)・[配置](deployment.md)・セキュリティ（まだ）']
+  - [関係する文書, '[要件定義書：範囲](../product/requirements.md#3-範囲)・[配置](deployment.md)・[セキュリティ](../design/security.md)']
 ---
 
 ## 外にあるもの
