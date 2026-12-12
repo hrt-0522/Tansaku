@@ -29,7 +29,7 @@ entrypoints → application → languages → domain
 - 中心（domain・languages・application）は、外の道具（tree-sitter・DuckDB・Agent SDK・FastAPI）を import しない
 - アダプターはアプリケーションの口を実装する。アダプターどうしは import しない
 - 道具を組み立てるのは入口だけ
-- 層の向きは import-linter で CI が確かめる（[開発の約束：CI の方針](../development/contributing.md#ci-の方針)。テストの方針の文書で詳しく書く）
+- 層の向きは import-linter で CI が確かめる（[開発の約束：CI の方針](../development/contributing.md#ci-の方針)。[テストの方針](../development/testing.md)）
 
 ## 役と層
 

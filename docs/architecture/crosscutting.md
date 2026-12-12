@@ -5,7 +5,7 @@ lead: 層をまたいで守る決まり。鍵・誤りの扱い・LLM の出力�
 numbered: true
 meta:
   - [型, arc42 8 節]
-  - [関係する文書, '[解決の方針](solution-strategy.md)・セキュリティ（まだ）・観測の設計（まだ）']
+  - [関係する文書, '[解決の方針](solution-strategy.md)・[セキュリティ](../design/security.md)・観測の設計（まだ）']
 ---
 
 ## 鍵
