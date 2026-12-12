@@ -5,7 +5,7 @@ lead: 直すときの手順と、ブランチ・コミット・PR の書き方�
 numbered: true
 meta:
   - [型, 'Textbook Creator の docs/development/contributing.md・Application Creator の CLAUDE.md と同じ']
-  - [関係する文書, '[文書の一覧](documents.md)・[要件定義書：制約](requirements.md#12-制約と前提)・[CLAUDE.md](../CLAUDE.md)']
+  - [関係する文書, '[文書の目次](../README.md)・[制約](../product/constraints.md)・[CLAUDE.md](../../CLAUDE.md)']
 ---
 
 ## 直すときの手順
@@ -26,8 +26,8 @@ meta:
 - main に直接 push しない。main への変更は、すべて Issue・PR・CI を通す
 - 大きな変更は、先に分け方を決めて、分けたものごとに Issue を作る
 - あとに回すことは、回すと決めたその場で Issue にする。PR の説明に書くだけで終わらせない
-- 大事なことを決めたら、同じ PR で ADR を足す（[adr/](adr/README.md)）
-- コードを変えたら、対応する文書も同じ PR で直す（[文書の一覧：決まり](documents.md#決まり)）
+- 大事なことを決めたら、同じ PR で ADR を足す（[adr/](../adr/README.md)）
+- コードを変えたら、対応する文書も同じ PR で直す（[文書の一覧：決まり](../README.md#鮮度の決まり)）
 
 ### CI の方針
 
@@ -91,7 +91,7 @@ CI の料金を抑えつつ、意図しない壊れ方を見逃さないよう�
 ```text
 feat(indexer): FastAPI のルートを入口として見つける
 fix(navigator): 段 1 で例外の分岐が抜けないようにする
-docs: 開発の約束を docs/contributing.md に書く
+docs: 開発の約束を docs/development/contributing.md に書く
 ```
 
 ## ブランチ名

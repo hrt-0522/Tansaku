@@ -12,7 +12,7 @@
 
 | 読み手 | 場所 | 中身 |
 |---|---|---|
-| 人と AI | `docs/*.md`（正本） | [企画書](docs/proposal.md)（案 v0.2）、[要件定義書](docs/requirements.md)（案 v0.2）、[文書の一覧](docs/documents.md)、[ADR](docs/adr/README.md)、[開発の約束](docs/contributing.md) |
+| 人と AI | `docs/` の下の md（正本。置き方と目次は [docs/README.md](docs/README.md)） | [企画書](docs/product/proposal.md)（案 v0.2）、[要件定義書](docs/product/requirements.md)（案 v0.2）、[開発の約束](docs/development/contributing.md)、[ADR](docs/adr/README.md) |
 | AI だけ | `CLAUDE.md`、`notes/`（md。これから） | 入口、実装計画と進み具合、スパイクの結果 |
 
 人が読む HTML のサイト（`docs/site/`）は、md からコードで作る形にする予定（Application Creator の `tools/build_docs.py` と同じ。まだ無い）。

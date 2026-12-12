@@ -4,7 +4,7 @@ kicker: CODE READING ASSISTANT · 設計判断の記録
 lead: なぜそう決めたかの記録。1 枚に 1 つの判断を書く。書いたら消さず、変えるときは新しい 1 枚を足す。
 numbered: false
 meta:
-  - [関係する文書, '[文書の一覧](../documents.md)・[要件定義書](../requirements.md)']
+  - [関係する文書, '[文書の目次](../README.md)・[要件定義書](../product/requirements.md)']
 ---
 
 ## 書き方
