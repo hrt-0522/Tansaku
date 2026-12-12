@@ -2,9 +2,8 @@
 
 from pathlib import Path
 
-from code_reading_assistant.adapters.parsing.treesitter_python import TreeSitterParser
-from code_reading_assistant.application.usecases.indexing import index_repository
 from code_reading_assistant.domain.map import CodeMap, Edge
+from code_reading_assistant.entrypoints.composition import index
 
 M = "sample_app"
 
@@ -126,9 +125,7 @@ def test_calling_a_parameter_is_unresolved(graph: CodeMap) -> None:
 
 def test_nested_projects_use_their_own_source_roots() -> None:
     # pyproject.toml・setup.cfg のあるフォルダと、その src/ を名前の根にする
-    g = index_repository(
-        Path(__file__).parents[2] / "fixtures" / "nested", TreeSitterParser(), frameworks=[]
-    )
+    g = index(Path(__file__).parents[2] / "fixtures" / "nested")
     ids = {n.id for n in g.nodes}
     assert {"mypkg.core.f", "toolpkg.a.g", "tests.test_core.test_f", "run"} <= ids
     calls = {(e.src, e.dst, e.status) for e in g.edges if e.kind == "calls"}

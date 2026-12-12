@@ -4,18 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from code_reading_assistant.adapters.parsing.treesitter_python import TreeSitterParser
-from code_reading_assistant.application.usecases.indexing import index_repository
 from code_reading_assistant.domain.map import CodeMap
+from code_reading_assistant.entrypoints.composition import index
 
 T = "typed_app"
 
 
 @pytest.fixture(scope="module")
 def typed() -> CodeMap:
-    return index_repository(
-        Path(__file__).parents[2] / "fixtures" / "typed", TreeSitterParser(), frameworks=[]
-    )
+    return index(Path(__file__).parents[2] / "fixtures" / "typed")
 
 
 def _resolved(g: CodeMap, src: str, kind: str = "calls") -> set[str | None]:
@@ -38,6 +35,14 @@ def test_optional_and_union_none(typed: CodeMap) -> None:
 
 def test_with_as_binding(typed: CodeMap) -> None:
     assert _resolved(typed, f"{T}.api.ctx") == {f"{T}.models.Repo", f"{T}.models.Repo.get"}
+
+
+def test_depends_through_annotated_alias(typed: CodeMap) -> None:
+    assert _resolved(typed, f"{T}.api.read_user", "depends") == {f"{T}.deps.get_repo"}
+
+
+def test_include_router_prefix(typed: CodeMap) -> None:
+    assert {(e.method, e.path) for e in typed.entry_points} == {("GET", "/v1/users/{uid}")}
 
 
 I = f"{T}.inherit"
