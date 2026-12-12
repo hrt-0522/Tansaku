@@ -210,8 +210,65 @@ class Resolver:
                 if "classmethod" in decs:
                     return R("node", id=fn.parent)
                 return R("instance", id=fn.parent)
+            ann = fn.param_types.get(self._param_name(fn, b.index))
+            if ann is not None:
+                t = self.type_of(ann, fn.parent, depth + 1)
+                if t.kind != "unresolved":
+                    return t
             return _unres("parameter")
         return _unres("unknown_name")
+
+    def alias_value(self, name: str, scope: str, depth: int = 0) -> tuple[Expr, str] | None:
+        """名前が代入で作られた値なら（import をたどって）その式とスコープを返す。"""
+        if depth > _MAX_DEPTH:
+            return None
+        for s in self.chain(scope):
+            b = self._binding(s, name)
+            if b is None:
+                continue
+            if b.kind == "assign":
+                return b.target.value, s
+            if b.kind == "import":
+                mod, _, var = b.target.target.rpartition(".")
+                if mod in self.modules:
+                    return self.alias_value(var, mod, depth + 1)
+            return None
+        return None
+
+    @staticmethod
+    def _param_name(fn: DefFact, index: int) -> str:
+        return fn.params[index]
+
+    _WRAPPERS = {"Annotated", "Optional", "ClassVar", "Final", "Required", "NotRequired"}
+
+    def type_of(self, ann: Expr, scope: str, depth: int = 0) -> R:
+        """型注釈の式を、その型の値（instance / ext_instance）にする。"""
+        if depth > _MAX_DEPTH:
+            return _unres("depth")
+        match ann:
+            case Str(value=v):  # 前方参照 "User"
+                return self.type_of(Name(v), scope, depth + 1) if v.isidentifier() else _unres(
+                    "annotation")
+            case Subscript(base=b, items=items):
+                rb = self.resolve_expr(b, scope, depth + 1)
+                last = expr_text(b).rsplit(".", 1)[-1]
+                if last in self._WRAPPERS and items:
+                    return self.type_of(items[0], scope, depth + 1)
+                if rb.kind in ("external", "ext_instance"):
+                    return R("ext_instance", id=rb.id)
+                if rb.kind == "node" and self.is_class(rb.id):
+                    return R("instance", id=rb.id)
+                return _unres("annotation")
+            case Name(id=n):
+                alias = self.alias_value(n, scope)
+                if alias is not None:  # 型の別名 `RepoDep = Annotated[Repo, ...]`
+                    return self.type_of(alias[0], alias[1], depth + 1)
+        r = self.resolve_expr(ann, scope, depth + 1)
+        if r.kind == "node" and self.is_class(r.id):
+            return R("instance", id=r.id)
+        if r.kind in ("external", "ext_instance"):
+            return R("ext_instance", id=r.id)
+        return _unres("annotation")
 
     def resolve_target(self, dotted: str, depth: int = 0) -> R:
         if depth > _MAX_DEPTH:
@@ -315,6 +372,12 @@ class Resolver:
             return R("instance", id=rf.id)
         if rf.kind in ("external", "ext_instance"):
             return R("ext_instance", id=rf.id)
+        if rf.kind == "node" and rf.id in self.defs:
+            fn = self.defs[rf.id]
+            if fn.returns is not None:
+                t = self.type_of(fn.returns, fn.parent, depth + 1)
+                if t.kind != "unresolved":
+                    return t
         return _unres("return_value")
 
     def _members(self, owner: R) -> list[str]:

@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "duckdb>=2.0.1",
+    "pyarrow>=26.0.1",
     "tree-sitter>=0.27.0",
     "tree-sitter-python>=0.25.0",
 ]
@@ -25,7 +26,7 @@ graph-index = "graph_index_spike.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-norecursedirs = ["fixtures", "fixtures_typed"]
+norecursedirs = ["fixtures", "fixtures_typed", "fixtures_wiring"]
 
 [tool.ruff]
 line-length = 100

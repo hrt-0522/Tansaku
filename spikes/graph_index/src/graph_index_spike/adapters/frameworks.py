@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..domain import DEPENDS, Edge, EntryPoint
-from ..facts import Attr, Call, ModuleFacts, Name, Str
+from ..facts import Attr, Call, ModuleFacts, Name, Str, Subscript
 from ..resolver import Resolver
 
 _ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "options", "head", "trace",
@@ -53,6 +53,25 @@ class FastAPIAdapter:
                 return p.value
         return ""
 
+    def _calls_in_annotation(self, r: Resolver, ann, scope: str, depth: int = 0
+                             ) -> list[tuple[Call, str]]:
+        """`Annotated[X, Depends(f)]` と、その別名（`XDep = Annotated[...]`）の中の呼び出し。"""
+        if depth > 5:
+            return []
+        if isinstance(ann, Subscript):
+            out = []
+            for it in ann.items:
+                if isinstance(it, Call):
+                    out.append((it, scope))
+                else:
+                    out += self._calls_in_annotation(r, it, scope, depth + 1)
+            return out
+        if isinstance(ann, Name):
+            alias = r.alias_value(ann.id, scope)
+            if alias is not None:
+                return self._calls_in_annotation(r, alias[0], alias[1], depth + 1)
+        return []
+
     def detect(self, facts: list[ModuleFacts], r: Resolver):
         include_prefix: dict[str, str] = {}
         for m in facts:
@@ -83,8 +102,11 @@ class FastAPIAdapter:
                         dec.func.attr, dec.func.attr.upper())
                     entries.append(EntryPoint(d.qualname, self.name, "route", method,
                                               prefix + path))
-                for c in d.signature_calls:
-                    fr = r.resolve_expr(c.func, d.parent)
+                calls = [(c, d.parent) for c in d.signature_calls]
+                for ann in d.param_types.values():
+                    calls += self._calls_in_annotation(r, ann, d.parent)
+                for c, cscope in dict.fromkeys(calls):  # 同じ呼び出しは 1 回
+                    fr = r.resolve_expr(c.func, cscope)
                     if fr.kind not in ("external", "ext_instance") or not _is_fastapi(
                         fr.id, _DEPENDS
                     ):
@@ -94,7 +116,7 @@ class FastAPIAdapter:
                         edges.append(Edge(d.qualname, None, DEPENDS, "unresolved",
                                           "depends_implicit", "Depends()", d.line_start))
                         continue
-                    rd = r.resolve_expr(dep, d.parent)
+                    rd = r.resolve_expr(dep, cscope)
                     edges += r.edges_for(d.qualname, rd, DEPENDS, f"Depends({_text(dep)})",
                                          d.line_start)
         return entries, edges

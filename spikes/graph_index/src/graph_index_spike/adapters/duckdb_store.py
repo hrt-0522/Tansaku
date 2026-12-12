@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import duckdb
+import pyarrow as pa
 
 from ..domain import Graph, TraceRow
 
@@ -70,9 +71,12 @@ class DuckDBGraphStore:
         )
 
     def _insert(self, table: str, rows: list[tuple]) -> None:
-        if rows:
-            marks = ", ".join("?" * len(rows[0]))
-            self.con.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
+        """Arrow の表を経て一度に入れる（executemany は 1 行ずつで遅い）。"""
+        if not rows:
+            return
+        cols = [c[0] for c in self.con.execute(f"DESCRIBE {table}").fetchall()]
+        batch = pa.table({c: [r[i] for r in rows] for i, c in enumerate(cols)})  # noqa: F841
+        self.con.execute(f"INSERT INTO {table} SELECT * FROM batch")
 
     def trace(self, entry_id: str, max_depth: int = 50) -> list[TraceRow]:
         """入口から届くつながりを、最短の深さで 1 回ずつ返す。結べないつながりも返す。"""
