@@ -6,7 +6,7 @@ numbered: true
 meta:
   - [型, 詳細設計（データの形）]
   - [関係する文書, '[用語集](../architecture/glossary.md)・[横断の考え方](../architecture/crosscutting.md)・[ADR 0007](../adr/0007-edge-status.md)・[ADR 0023](../adr/0023-llm-edges-are-candidates.md)']
-  - [コード, '`src/code_reading_assistant/domain/map.py`・`domain/reach.py`']
+  - [コード, '`src/code_reading_assistant/domain/map.py`・`domain/reach.py`・`adapters/store/`']
 ---
 
 ## 1. 点（Node）
@@ -53,9 +53,18 @@ meta:
 
 ## 5. たどる
 
-入口から、選んだ種類のつながりで幅優先にたどり、届いた点と最短の深さを返す（`reach`）。輪があっても 1 回ずつ。結び先の無いつながりは飛ばし、候補はたどる。置き場（DuckDB の再帰 CTE）の答えは、この手順の答えと同じでなければならない（口の約束のテストで比べる）。
+入口から、選んだ種類のつながりで幅優先にたどり、届いた点と最短の深さを返す（`reach`）。輪があっても 1 回ずつ。結び先の無いつながりは飛ばし、候補はたどる。置き場（DuckDB の再帰 CTE）の答えは、この手順の答えと同じでなければならない（口の約束のテスト `tests/contract/test_graph_store.py` で比べる）。DuckDB では `USING KEY` で点ごとに 1 行だけ持ち、初めて届いた深さを最短にする（[ADR 0024](../adr/0024-reach-using-key.md)）。
 
-## 6. 地図の鍵と版
+## 6. 置き場の表（DuckDB）
+
+| 表 | 中身 |
+|---|---|
+| maps | 地図の鍵（`map_id` は鍵のハッシュ）。リポジトリ・コミット・形の版・アダプターの組 |
+| nodes・edges・entry_points | 上の形と同じ列に `map_id` を足したもの |
+
+同じ鍵で残すと、前の地図を消して入れ直す（1 つのトランザクション）。
+
+## 7. 地図の鍵と版
 
 - 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
 - 地図の形の版は、この文書の形を変えたら上げる。今は 1
