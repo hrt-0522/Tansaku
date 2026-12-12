@@ -48,3 +48,8 @@ def use(store: Store, b: Base):
 
 def wire(app):
     app.add_middleware(Middleware)
+
+
+class Faster(Fast):
+    def step(self):
+        return super().step()

@@ -6,6 +6,7 @@
 - 不一致：どちらも中の定義を指すが、違う
 - 取りこぼし：こちらは外・結べないとしたが、Jedi は中の定義を見つけた（抜けの恐れ）
 - Jedi だけ分からない：こちらは結んだが、Jedi は見つけられない
+- 候補（candidate）は比べない
 """
 
 from __future__ import annotations
@@ -66,7 +67,11 @@ def main() -> None:
             and d.type in ("function", "class")
         ]
         ours = nodes.get(e.dst) if e.dst else None
-        if e.status in ("resolved", "candidate") and ours is not None:
+        if e.status == "candidate":
+            # 候補は「行き着くかもしれない先」で、Jedi の 1 つの答えとは比べない
+            result["candidate_not_compared"] += 1
+            continue
+        if e.status == "resolved" and ours is not None:
             if not internal:
                 key = "jedi_unknown"
             elif any(

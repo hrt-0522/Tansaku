@@ -111,6 +111,10 @@ def to_expr(node: Node | None) -> Expr:
         )
     if t == "type" and node.named_child_count == 1:
         return to_expr(node.named_children[0])
+    if t == "union_type":
+        # 型の `list[X] | None` は list[X] とみなす（None でない 1 つ目）
+        kids = [k for k in node.named_children if _text(k) != "None"]
+        return to_expr(kids[0]) if kids else Other(_text(node)[:80])
     if t == "generic_type":
         kids = node.named_children
         items = []

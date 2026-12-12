@@ -105,7 +105,14 @@ def test_overrides_are_candidates(typed):
     assert _calls(typed, f"{P}.Base.run") == {
         (f"{P}.Base.step", "resolved", None),
         (f"{P}.Fast.step", "candidate", "override"),
+        (f"{P}.Faster.step", "candidate", "override"),
     }
+
+
+def test_super_does_not_dispatch_to_overrides(typed):
+    # super().step() は継いだ先の 1 つだけ。ほかのサブクラスの上書きは候補にしない
+    calls = _calls(typed, f"{P}.Faster.step")
+    assert {(d, st) for d, st, _ in calls if d} == {(f"{P}.Fast.step", "resolved")}
 
 
 def test_class_passed_as_value_is_referenced(typed):
@@ -114,3 +121,9 @@ def test_class_passed_as_value_is_referenced(typed):
     deps = {(e.src, e.dst) for e in typed.edges if e.kind == "depends"}
     assert (f"{P}.Middleware", f"{P}.Middleware.__init__") in deps
     assert (f"{P}.Middleware", f"{P}.Middleware.__call__") in deps
+
+
+def test_declared_param_type_survives_reassignment(typed):
+    # `x = x or X()` のような書き直しでも、引数に書いた型を使う（mypy と同じ）
+    assert _resolved(typed, f"{T}.loops.build") == {f"{T}.models.Repo", f"{T}.models.Repo.get"}
+    assert all(e.status != "unresolved" for e in typed.edges if e.src == f"{T}.loops.build")
