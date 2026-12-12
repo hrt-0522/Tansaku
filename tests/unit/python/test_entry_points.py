@@ -39,4 +39,3 @@ def test_cli_entries() -> None:
         ("cliapp.ccli.single", "click"),
         ("cliapp.main.run", "project_scripts"),
     }
-    # 届かない関数（cliapp.main.unused だけ）の確かめは #47 で移す
