@@ -125,6 +125,8 @@ class Resolver:
     roots: set[str] = field(default_factory=set)
     # フレームワークのアダプターが教える引数の型（pytest の fixture など）。(関数, 引数) → R
     param_hints: dict[tuple[str, str], R] = field(default_factory=dict)
+    _subs: dict[str, set[str]] | None = None
+    _impls: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def build(cls, facts: list[ModuleFacts]) -> Resolver:
@@ -181,7 +183,13 @@ class Resolver:
 
     def _binding(self, scope: str, name: str) -> _Binding | None:
         bs = self.scopes.get(scope, {}).get(name)
-        return max(bs, key=lambda b: b.line) if bs else None
+        if not bs:
+            return None
+        for b in bs:
+            # 型を書いた引数は、書き直しても型を保つとみなす（mypy と同じ）
+            if b.kind == "param" and name in self.defs[b.owner].param_types:
+                return b
+        return max(bs, key=lambda b: b.line)
 
     def binding_value(self, scope: str, name: str) -> Expr | None:
         b = self._binding(scope, name)
@@ -428,7 +436,7 @@ class Resolver:
                 if rb.kind == "node" and self.is_class(rb.id):
                     m = self.class_member(rb.id, attr, depth + 1)
                     if m is not None and m.kind == "node":
-                        return m
+                        return R("node", id=m.id, reason="super")  # 上書きの候補を出さない
                     ext = ext or m
                 elif rb.kind in ("external", "ext_instance"):
                     ext = ext or R("external", id=f"{rb.id}.{attr}", reason="inherited")
@@ -597,7 +605,13 @@ class Resolver:
                     dst = init.id
             if dst in self.modules and kind == CALLS:
                 return [Edge(src, None, kind, UNRESOLVED, "module_call", text, line)]
-            return [Edge(src, dst, kind, RESOLVED, None, text, line)]
+            out = [Edge(src, dst, kind, RESOLVED, None, text, line)]
+            if kind == CALLS and r.reason != "super":
+                out += [
+                    Edge(src, c, kind, CANDIDATE, why, text, line)
+                    for c, why in self.dispatch_candidates(dst)
+                ]
+            return out
         if r.kind == "instance":
             m = self.class_member(r.id, "__call__")
             if m is not None and m.kind == "node":
@@ -610,6 +624,67 @@ class Resolver:
         if r.kind == "dict":
             return [Edge(src, None, kind, UNRESOLVED, "dict_call", text, line)]
         return [Edge(src, None, kind, UNRESOLVED, r.reason, text, line)]
+
+    # --- 上書きと Protocol ---
+    def _subclass_map(self) -> dict[str, set[str]]:
+        if self._subs is None:
+            self._subs = {}
+            for q, d in self.defs.items():
+                if d.kind != "class":
+                    continue
+                for rb in self._bases(q, 0):
+                    if rb.kind == "node" and self.is_class(rb.id):
+                        self._subs.setdefault(rb.id, set()).add(q)
+        return self._subs
+
+    def is_protocol(self, cls: str) -> bool:
+        return any(
+            rb.kind in ("external", "ext_instance")
+            and rb.id in ("typing.Protocol", "typing_extensions.Protocol")
+            for rb in self._bases(cls, 0)
+        )
+
+    def _method_names(self, cls: str) -> set[str]:
+        return {d.name for d in self.defs.values() if d.parent == cls and d.kind == "function"}
+
+    def _protocol_impls(self, proto: str) -> list[str]:
+        if proto not in self._impls:
+            need = {n for n in self._method_names(proto) if not n.startswith("__")}
+            impls = []
+            if need:
+                for q, d in self.defs.items():
+                    if d.kind != "class" or q == proto or self.is_protocol(q):
+                        continue
+                    have = {m.rsplit(".", 1)[1] for m in self._members(R("node", id=q))}
+                    if need <= have:
+                        impls.append(q)
+            self._impls[proto] = impls
+        return self._impls[proto]
+
+    def dispatch_candidates(self, method: str) -> list[tuple[str, str]]:
+        """基底クラスや Protocol のメソッドへの呼び出しが、実際に行き着くかもしれない先。"""
+        d = self.defs.get(method)
+        if d is None or d.kind != "function" or not self.is_class(d.parent):
+            return []
+        if d.name in ("__init__", "__new__"):
+            return []
+        out: list[tuple[str, str]] = []
+        todo, seen = list(self._subclass_map().get(d.parent, ())), set()
+        while todo:
+            c = todo.pop()
+            if c in seen:
+                continue
+            seen.add(c)
+            q = f"{c}.{d.name}"
+            if q in self.defs:
+                out.append((q, "override"))
+            todo += self._subclass_map().get(c, ())
+        if self.is_protocol(d.parent):
+            for impl in self._protocol_impls(d.parent):
+                m = self.class_member(impl, d.name)
+                if m is not None and m.kind == "node" and m.id != method:
+                    out.append((m.id, "protocol"))
+        return sorted(set(out))
 
     def build_graph(self) -> Graph:
         g = Graph()
@@ -629,9 +704,8 @@ class Resolver:
                     and self.is_class(d.parent)
                     and d.name.startswith("__")
                     and d.name.endswith("__")
-                    and d.name not in ("__init__", "__new__")
                 ):
-                    # __eq__ や __call__ は、Python がそのクラスの値に対して呼ぶ
+                    # __eq__ や __call__ は Python が、__init__ はクラスを値として渡された先が呼ぶ
                     g.edges.append(
                         Edge(
                             d.parent, d.qualname, DEPENDS, RESOLVED, "dunder", d.name, d.line_start
@@ -649,7 +723,7 @@ class Resolver:
                 g.edges += self.callee_edges(c.scope, c.call, c.text, c.line)
             for ref in m.refs:
                 r = self.resolve_expr(ref.expr, ref.scope)
-                if r.kind == "node" and r.id in self.defs and not self.is_class(r.id):
+                if r.kind == "node" and r.id in self.defs:  # 関数もクラスも、値として渡せる
                     g.edges.append(
                         Edge(
                             ref.scope,

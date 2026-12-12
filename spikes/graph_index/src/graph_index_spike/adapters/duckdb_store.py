@@ -147,7 +147,9 @@ class DuckDBGraphStore:
         SELECT n.id,
           CASE
             WHEN EXISTS (SELECT 1 FROM edges d WHERE d.src = n.id AND d.kind = 'decorated_by'
-                         AND d.status = 'external') THEN 'external_decorator'
+                         AND d.status = 'external'
+                         AND d.raw NOT IN ('staticmethod', 'classmethod', 'property'))
+              THEN 'external_decorator'
             WHEN NOT EXISTS (SELECT 1 FROM edges i WHERE i.dst = n.id
                              AND i.kind IN ('calls', 'depends', 'references', 'decorated_by'))
               THEN 'no_inbound'
