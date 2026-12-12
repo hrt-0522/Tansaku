@@ -24,7 +24,7 @@ uv run graph-index tests/fixtures --trace sample_app.main.create_order
 | `src/graph_index_spike/resolver.py` | 結びつけ役。決まった手順だけで事実から点とつながりを作る |
 | `src/graph_index_spike/application.py` | 読む → 結ぶ → 入口を見つける |
 | `src/graph_index_spike/adapters/treesitter_parser.py` | 読む役の tree-sitter のアダプター |
-| `src/graph_index_spike/adapters/frameworks.py` | FastAPI・pytest・alembic・pydantic・ライブラリの公開の API・`__main__` のアダプター |
+| `src/graph_index_spike/adapters/frameworks.py` | FastAPI・pytest・alembic・pydantic・ライブラリの公開の API・typer・click・project.scripts・`__main__` のアダプター |
 | `src/graph_index_spike/adapters/duckdb_store.py` | 置き場の DuckDB のアダプター（再帰 CTE） |
 | `scripts/compare_jedi.py` | 計測用：呼び出しを Jedi の goto と比べる |
 | `scripts/bench_duckpgq.py` | 計測用：DuckPGQ と比べる（DuckDB 2.0.1 では PGQ の構文が通らず、比べられなかった） |
