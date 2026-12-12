@@ -1,0 +1,31 @@
+# PR の決まりの検査（docs/development/contributing.md・ADR 0021）
+# 軽いので、文書だけの PR でも回す
+name: pr-rules
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  pr-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: "tools/pr_rules/uv.lock"
+      - name: ブランチ名・タイトル・Closes #N・Issue を確かめる
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: uv run --project tools/pr_rules --locked --no-dev check-pr-rules --event "$GITHUB_EVENT_PATH"
