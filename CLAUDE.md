@@ -14,7 +14,7 @@
 
 ## 文書の約束
 
-- 人と AI が読む文書は md が正本（`docs/` の下。種類ごとのフォルダ：product・architecture・design・development・operations・adr）。AI が読むだけの文書は `notes/` に md で置く
+- 人と AI が読む文書は md が正本（`docs/` の下。種類ごとのフォルダ：product・architecture・design・development・operations・adr・spikes）。スパイクのコードは `spikes/<名前>/`。AI が読むだけの文書は `notes/` に md で置く
 - 人に見せる文書は平易な日本語で、1 文を短く
 - 設計の判断をしたら、その PR で `docs/adr/NNNN-<名前>.md` を 1 枚足し、一覧に 1 行足す。書いたら消さず、変えるときは新しい 1 枚を足す
 - 文書の鮮度：コードを変えた PR は、対応する文書も同じ PR で直す

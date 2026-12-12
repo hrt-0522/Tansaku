@@ -9,7 +9,7 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 | 種類 | 置き場所 | いつ直すか |
 | --- | --- | --- |
 | 今を表す | [product/](product/requirements.md)、[architecture/](architecture/README.md)、[design/](design/README.md)、[development/](development/contributing.md)、[operations/](operations/README.md) | コードを変えた PR で一緒に直し、いつも最新にする（CI の「文書の鮮度」は基本設計で作る。[開発の約束](development/contributing.md)）。経緯や「いつ決めたか」は書かず、ADR に任せる |
-| 記録 | [adr/](adr/README.md)、障害の振り返り（`operations/incidents/`。起きたら作る） | 書き足すだけ。決めたことが変わったら新しい ADR を足し、前の ADR は「置き換えた」にして残す |
+| 記録 | [adr/](adr/README.md)、[スパイク報告（spikes/）](spikes/README.md)、障害の振り返り（`operations/incidents/`。起きたら作る） | 書き足すだけ。決めたことが変わったら新しい ADR を足し、前の ADR は「置き換えた」にして残す |
 | 時点の見通し | [product/roadmap/](product/roadmap/README.md)（日付の名前のファイル） | ある日付の時点で見た先の話。あとから書き換えない。新しい見通しは新しいファイルにし、一覧に「いまのバージョン」と、前のバージョンがどうなったかを書く |
 | 進み具合 | [GitHub Issue](https://github.com/hrt-0522/code-reading-assistant/issues) | 残タスクは Issue だけで持つ。どの変更も Issue を起票してから始める（[開発の約束](development/contributing.md)） |
 
@@ -37,7 +37,7 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 | アーキテクチャ | 実行時の振る舞い | 主な場面での動き（取り込み → 地図 → 機能 → 流れ → 段） | arc42 6 節 | まだ：基本設計（`design/overview.md`） |
 | アーキテクチャ | 配置 | どこで何が動くか（今の Mac と、将来のバックエンド） | arc42 7 節 | まだ：基本設計（`architecture/deployment.md`） |
 | アーキテクチャ | 横断の考え方 | 鍵・誤りの扱い・LLM の出力の確かめ方・記録 | arc42 8 節 | まだ：基本設計（`architecture/crosscutting.md`） |
-| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（一覧は空。書く予定の判断を並べた）：まだ：基本設計 |
+| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（一覧は空。書く予定の判断を並べた）：まだ：基本設計。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
 | アーキテクチャ | リスクと技術的負債 | 分かっている問題と借り | arc42 11 節 | [企画書：リスク](product/proposal.md#リスク)。1 本に分ける：まだ：基本設計（`architecture/risks.md`） |
 | アーキテクチャ | 用語集 | この道具の言葉（地図・入口・機能・段・結べない呼び出し・候補など） | arc42 12 節 | [要件定義書：言葉](product/requirements.md#4-言葉)。1 本に分ける：まだ：基本設計（`architecture/glossary.md`） |
 | 詳細設計 | データの形 | コードの地図の形（点とつながりの種類）・バージョン・残す期間 | ― | まだ：詳細設計（`design/data.md`） |
@@ -62,7 +62,7 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 
 要件定義書を確定したら、次の順で作る。
 
-1. スパイク（`spikes/`）：Python の静的解析の道具の比べ、DuckDB の再帰 CTE と DuckPGQ での追い方、見本のリポジトリの選び方
+1. スパイク（`spikes/`）：Python の静的解析の道具の比べ、DuckDB の再帰 CTE と DuckPGQ での追い方、見本のリポジトリの選び方。1 本目は [tree-sitter と DuckDB でコードの地図を作る](spikes/2026-12-12-graph-index.md)（2026-12-12）
 2. 基本設計：`architecture/` の文書（文脈と範囲・解決の方針・構成要素・配置・横断の考え方・リスク・用語集）と `design/overview.md`
 3. 最初の ADR（[adr/README.md](adr/README.md) の「書く予定の判断」）
 4. 評価の設計・セキュリティ・テストの方針・CI と自動マージの仕組み
