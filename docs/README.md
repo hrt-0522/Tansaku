@@ -8,7 +8,7 @@ Code Reading Assistant そのものを作るための文書。置き方は Textb
 
 | 種類 | 置き場所 | いつ直すか |
 | --- | --- | --- |
-| 今を表す | [product/](product/requirements.md)、[architecture/](architecture/README.md)、[design/](design/README.md)、[development/](development/contributing.md)、[operations/](operations/README.md) | コードを変えた PR で一緒に直し、いつも最新にする（CI の「文書の鮮度」は基本設計で作る。[開発の約束](development/contributing.md)）。経緯や「いつ決めたか」は書かず、ADR に任せる |
+| 今を表す | [product/](product/requirements.md)、[architecture/](architecture/README.md)、[design/](design/README.md)、[development/](development/contributing.md)、[operations/](operations/README.md) | コードを変えた PR で一緒に直し、いつも最新にする（CI の「文書の鮮度」の検査が確かめる。[開発の約束](development/contributing.md#ある仕組み)）。経緯や「いつ決めたか」は書かず、ADR に任せる |
 | 記録 | [adr/](adr/README.md)、[スパイク報告（spikes/）](spikes/README.md)、障害の振り返り（`operations/incidents/`。起きたら作る） | 書き足すだけ。決めたことが変わったら新しい ADR を足し、前の ADR は「置き換えた」にして残す |
 | 時点の見通し | [product/roadmap/](product/roadmap/README.md)（日付の名前のファイル） | ある日付の時点で見た先の話。あとから書き換えない。新しい見通しは新しいファイルにし、一覧に「いまのバージョン」と、前のバージョンがどうなったかを書く |
 | 進み具合 | [GitHub Issue](https://github.com/hrt-0522/code-reading-assistant/issues) | 残タスクは Issue だけで持つ。どの変更も Issue を起票してから始める（[開発の約束](development/contributing.md)） |

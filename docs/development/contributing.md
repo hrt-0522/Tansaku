@@ -49,6 +49,7 @@ CI の料金を抑えつつ、意図しない壊れ方を見逃さないよう�
 | 仕組み | すること | 場所 |
 |---|---|---|
 | PR の決まりの検査 | ブランチ名の形（`<type>/<Issue 番号>-<英小文字のケバブケース>`）、タイトルが Conventional Commits の形、本文の `Closes #番号`、ブランチ名の番号が Closes に入っていること、その Issue があって開いていることを確かめ、外れたら落とす。文書だけの PR でも回す（[ADR 0021](../adr/0021-pr-rules-on-every-pr.md)） | [pr-rules.yml](../../.github/workflows/pr-rules.yml)・[tools/pr_rules/](../../tools/pr_rules/src/pr_rules/rules.py) |
+| 文書の鮮度 | 文書でないファイル（テストと lock を除く）を変えたのに、`docs/` の下も `.md` も直していない PR を落とす。直さなくてよいときは PR の本文に `文書の変更なし：<理由>` を書く | [pr-rules.yml](../../.github/workflows/pr-rules.yml)・[freshness.py](../../tools/pr_rules/src/pr_rules/freshness.py) |
 
 ### まだ無い仕組み（基本設計で決めて作る）
 
@@ -58,7 +59,6 @@ CI の料金を抑えつつ、意図しない壊れ方を見逃さないよう�
 |---|---|---|
 | CI（GitHub Actions） | 単体テスト・lint・型検査・層の向きの検査（import-linter）・文書の検査。今あるのは最低限の [ci.yml](../../.github/workflows/ci.yml) だけ（`spikes/*/` と `tools/*/` ごとに ruff とテスト。文書だけの変更では動かない） | Textbook Creator の `.github/workflows/ci.yml` |
 | 自動マージ | CI が全部通った PR を squash でマージする。並べて出した PR は 1 本ずつ順に進める | Textbook Creator の `.github/workflows/automerge.yml` |
-| 文書の鮮度 | コードを変えたのに文書を直していない PR を落とす。直さなくてよいときは PR の本文に `文書の変更なし：<理由>` | Textbook Creator の `scripts/check_docs_freshness.py` |
 
 ## コミットのメッセージ
 

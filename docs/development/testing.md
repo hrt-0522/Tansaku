@@ -37,8 +37,8 @@ meta:
 
 | 場面 | 回すもの |
 |---|---|
-| 文書だけの変更 | テストは回さない。PR の決まりの検査（軽い）だけ回す（[ADR 0021](../adr/0021-pr-rules-on-every-pr.md)） |
-| PR | PR の決まりの検査・ruff・mypy・import-linter と、影響のあるテスト。`smoke` は毎回 |
+| 文書だけの変更 | テストは回さない。PR の決まりの検査と文書の鮮度（軽い）だけ回す（[ADR 0021](../adr/0021-pr-rules-on-every-pr.md)） |
+| PR | PR の決まりの検査・文書の鮮度・ruff・mypy・import-linter と、影響のあるテスト。`smoke` は毎回 |
 | main にマージしたあと | テストを全部と、地図の評価 |
 
 ## 4. 影響のあるテストの選び方
