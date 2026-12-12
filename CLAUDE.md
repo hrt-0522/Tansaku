@@ -6,18 +6,19 @@
 
 | もの | 場所 | 読み手 |
 |---|---|---|
-| 企画書 | `docs/proposal.md` | 人と AI（案 v0.2） |
-| 要件定義書 | `docs/requirements.md` | 人と AI（案 v0.2） |
-| 文書の一覧（32 本の標準の型） | `docs/documents.md` | 人と AI |
+| 文書の決まりと目次（32 本の標準の型） | `docs/README.md` | 人と AI |
+| 企画書 | `docs/product/proposal.md` | 人と AI（案 v0.2） |
+| 要件定義書 | `docs/product/requirements.md`（利用者と関係者・品質・制約は同じフォルダの別の文書） | 人と AI（案 v0.2） |
+| 開発の約束 | `docs/development/contributing.md` | 人と AI |
 | 設計判断の記録 | `docs/adr/README.md` | 人と AI |
 
 ## 文書の約束
 
-- 人と AI が読む文書は md が正本（`docs/*.md`）。AI が読むだけの文書は `notes/` に md で置く
+- 人と AI が読む文書は md が正本（`docs/` の下。種類ごとのフォルダ：product・architecture・design・development・operations・adr）。AI が読むだけの文書は `notes/` に md で置く
 - 人に見せる文書は平易な日本語で、1 文を短く
 - 設計の判断をしたら、その PR で `docs/adr/NNNN-<名前>.md` を 1 枚足し、一覧に 1 行足す。書いたら消さず、変えるときは新しい 1 枚を足す
 - 文書の鮮度：コードを変えた PR は、対応する文書も同じ PR で直す
-- 文書の一覧の「場所」の列は、ある・まだ・要らない のどれかを必ず書く
+- 目次（`docs/README.md`）の「場所」の列は、ある・まだ・要らない のどれかを必ず書く
 
 ## 絶対に守ること（要件定義書より）
 
@@ -25,7 +26,7 @@
 - 決まった手順はプログラムに。LLM は判断と言葉にすることだけ
 - 対象のコードは動かさない。鍵を地図とログに残さない
 
-## 開発の約束（絶対に守る。詳しくは `docs/contributing.md`）
+## 開発の約束（絶対に守る。詳しくは `docs/development/contributing.md`）
 
 - **どの変更も Issue を起票してから始める**。文書だけの小さな変更でも飛ばさない
 - 進め方：Issue → ブランチ（`<type>/<Issue 番号>-<名前>`）→ 単体テストを先に書いて落ちることを確かめる → 実装 → 手元で確かめる → PR（`Closes #N`）→ CI → main に自動で squash マージ。手順を飛ばさない
