@@ -50,7 +50,7 @@ CI の料金を抑えつつ、意図しない壊れ方を見逃さないよう�
 
 | 仕組み | すること | 参考 |
 |---|---|---|
-| CI（GitHub Actions） | 単体テスト・lint・型検査・層の向きの検査（import-linter）・文書の検査 | Textbook Creator の `.github/workflows/ci.yml` |
+| CI（GitHub Actions） | 単体テスト・lint・型検査・層の向きの検査（import-linter）・文書の検査。今あるのは最低限の [ci.yml](../../.github/workflows/ci.yml) だけ（`spikes/*/` ごとに ruff とテスト。文書だけの変更では動かない） | Textbook Creator の `.github/workflows/ci.yml` |
 | PR の決まりの検査 | ブランチ名の形、本文の `Closes #番号`、その Issue があって開いていること、PR のタイトルが Conventional Commits の形であることを確かめ、外れたら CI を落とす | Textbook Creator の `scripts/check_pr_rules.py` |
 | 自動マージ | CI が全部通った PR を squash でマージする。並べて出した PR は 1 本ずつ順に進める | Textbook Creator の `.github/workflows/automerge.yml` |
 | 文書の鮮度 | コードを変えたのに文書を直していない PR を落とす。直さなくてよいときは PR の本文に `文書の変更なし：<理由>` | Textbook Creator の `scripts/check_docs_freshness.py` |
@@ -111,4 +111,13 @@ docs: 開発の約束を docs/development/contributing.md に書く
 
 ## 出す前に確かめること
 
-コードを作り始めたら、ここに手元で回すコマンド（テスト・lint・型検査・層の向き）を書く。CI と同じものを手元で回してから push する。
+CI と同じものを手元で回してから push する。製品のコードを作り始めたら、型検査と層の向きの検査を足す。
+
+スパイク（`spikes/<名前>/`）では、そのフォルダで次を回す。
+
+```sh
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest -q
+```
