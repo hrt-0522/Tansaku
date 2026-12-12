@@ -66,4 +66,4 @@ def test_文書だけなら_ci_を待たない():
 def test_コードを変えたら_ci_の_projects_も要る():
     from pr_rules.automerge import required_checks
 
-    assert "projects" in required_checks(["docs/a.md", "tools/x/a.py"])
+    assert {"product", "projects"} <= set(required_checks(["docs/a.md", "tools/x/a.py"]))
