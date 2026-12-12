@@ -116,3 +116,17 @@ def test_module_level_references(graph):
 def test_calling_a_parameter_is_unresolved(graph):
     edges = _edges(graph, f"{M}.util.retry.wrapper")
     assert [(e.raw, e.status, e.reason) for e in edges] == [("fn", "unresolved", "parameter")]
+
+
+def test_nested_projects_use_their_own_source_roots():
+    # pyproject.toml・setup.cfg のあるフォルダと、その src/ を名前の根にする
+    from pathlib import Path
+
+    from graph_index_spike.application import index_repository
+
+    g = index_repository(Path(__file__).parent / "fixtures_nested")
+    ids = {n.id for n in g.nodes}
+    assert {"mypkg.core.f", "toolpkg.a.g", "tests.test_core.test_f", "run"} <= ids
+    calls = {(e.src, e.dst, e.status) for e in g.edges if e.kind == "calls"}
+    assert ("tests.test_core.test_f", "mypkg.core.f", "resolved") in calls
+    assert ("run", "toolpkg.a.g", "resolved") in calls

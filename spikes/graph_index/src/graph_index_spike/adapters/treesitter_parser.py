@@ -59,6 +59,8 @@ _LITERALS = {
     "false": "bool",
 }
 
+_PROJECT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg")
+
 _LANG = Language(tree_sitter_python.language())
 
 
@@ -371,22 +373,42 @@ class TreeSitterParser:
         self._parser = Parser(_LANG)
         self.errors: list[str] = []
 
-    def iter_files(self, root: Path):
-        for p in sorted(root.rglob("*.py")):
-            rel = p.relative_to(root)
-            if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts[:-1]):
-                continue
-            yield p, rel
+    @staticmethod
+    def _skipped(rel: Path) -> bool:
+        return any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts[:-1])
 
-    def parse_file(self, path: Path, rel: Path) -> ModuleFacts:
+    def source_roots(self, root: Path) -> list[Path]:
+        """名前の根。pyproject.toml などのあるフォルダと、その src/。深いものから並べる。"""
+        roots = {root}
+        for marker in _PROJECT_MARKERS:
+            for m in root.rglob(marker):
+                if self._skipped(m.relative_to(root)):
+                    continue
+                roots.add(m.parent)
+                if (m.parent / "src").is_dir():
+                    roots.add(m.parent / "src")
+        return sorted(roots, key=lambda p: len(p.parts), reverse=True)
+
+    def iter_files(self, root: Path):
+        """(ファイル, いちばん近い名前の根からの相対パス) を返す。"""
+        roots = self.source_roots(root)
+        for p in sorted(root.rglob("*.py")):
+            if self._skipped(p.relative_to(root)):
+                continue
+            base = next(r for r in roots if p.is_relative_to(r))
+            yield p, p.relative_to(base), p.relative_to(root)
+
+    def parse_file(self, path: Path, rel: Path, shown: Path | None = None) -> ModuleFacts:
+        """rel は名前の根からの相対パス（モジュールの名前になる）。shown は見せるパス。"""
+        shown = shown or rel
         src = path.read_bytes()
         tree = self._parser.parse(src)
         if tree.root_node.has_error:
-            self.errors.append(rel.as_posix())
+            self.errors.append(shown.as_posix())
         mod, is_pkg = module_name(rel)
-        facts = ModuleFacts(mod, rel.as_posix(), is_pkg, tree.root_node.end_point[0] + 1)
+        facts = ModuleFacts(mod, shown.as_posix(), is_pkg, tree.root_node.end_point[0] + 1)
         _Visitor(facts).visit(tree.root_node, mod)
         return facts
 
     def parse(self, root: Path) -> list[ModuleFacts]:
-        return [self.parse_file(p, rel) for p, rel in self.iter_files(root)]
+        return [self.parse_file(p, rel, shown) for p, rel, shown in self.iter_files(root)]
