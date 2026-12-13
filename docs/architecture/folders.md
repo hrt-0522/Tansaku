@@ -1,6 +1,6 @@
 ---
 title: 構成要素：フォルダ
-kicker: CODE READING ASSISTANT · フォルダ
+kicker: TANSAKU · フォルダ
 lead: 製品のコードの置き場所。層とフォルダを 1 対 1 にする。
 numbered: true
 meta:
@@ -13,7 +13,7 @@ meta:
 ```text
 code-reading-assistant/
 ├── pyproject.toml            # サーバー・CLI・MCP の Python のパッケージ（uv）
-├── src/code_reading_assistant/
+├── src/tansaku/
 │   ├── domain/               # 地図の形・機能・流れ・段・抜けの決まり
 │   ├── languages/
 │   │   └── python/           # Python の事実の形と結びつけの手順
@@ -39,7 +39,7 @@ code-reading-assistant/
 
 ## 決まり
 
-- パッケージの名前は仮に `code_reading_assistant`。製品の名前（U-08）が決まったら替える
+- パッケージの名前は `tansaku`、コマンドの名前も `tansaku`（[ADR 0027](../adr/0027-name-tansaku.md)）
 - スパイクと開発の道具のコードは、製品のコードから import しない。道具はそれぞれの uv のプロジェクトにする。使うものは、テストを付けて `src/` に移す
 - Web の画面の技術（言語・道具）は、画面の詳細設計で決める（未決：#26）
 - 見本の小さなリポジトリ（テストの入力）は `tests/fixtures/` に置き、lint と型検査から外す

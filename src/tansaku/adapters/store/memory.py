@@ -5,8 +5,8 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterable
 
-from code_reading_assistant.domain.map import CodeMap, EdgeKind, MapKey
-from code_reading_assistant.domain.reach import reach
+from tansaku.domain.map import CodeMap, EdgeKind, MapKey
+from tansaku.domain.reach import reach
 
 
 class MemoryGraphStore:

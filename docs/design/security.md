@@ -1,6 +1,6 @@
 ---
 title: セキュリティ
-kicker: CODE READING ASSISTANT · セキュリティ
+kicker: TANSAKU · セキュリティ
 lead: 守るもの・入口・脅威・手当て・残るリスク。対象のコードを動かさず、コードと鍵を漏らさない。
 numbered: true
 meta:

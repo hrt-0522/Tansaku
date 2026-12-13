@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 
-from code_reading_assistant.domain.audit import Unreached
-from code_reading_assistant.domain.map import CodeMap, EdgeKind, EdgeStatus, Node, NodeKind
+from tansaku.domain.audit import Unreached
+from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus, Node, NodeKind
 
 _WALK = frozenset(
     {

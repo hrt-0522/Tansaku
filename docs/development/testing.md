@@ -1,6 +1,6 @@
 ---
 title: テストの方針
-kicker: CODE READING ASSISTANT · テストの方針
+kicker: TANSAKU · テストの方針
 lead: テストの種類の使い分けと、CI でいつ何を回すか。
 numbered: true
 meta:

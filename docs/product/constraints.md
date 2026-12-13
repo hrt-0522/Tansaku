@@ -1,7 +1,7 @@
 ---
 title: 制約
-kicker: CODE READING ASSISTANT · 制約
-lead: Code Reading Assistant を作るときに選べないことと、企画の段で合意した技術の前提。
+kicker: TANSAKU · 制約
+lead: Tansaku を作るときに選べないことと、企画の段で合意した技術の前提。
 numbered: true
 meta:
   - [版, v1.0（2026-12-13。確定）]

@@ -1,7 +1,7 @@
 """入口から地図をたどる（置き場に寄らない手順。DuckDB の置き場と答えを比べる元）。"""
 
-from code_reading_assistant.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, Node, NodeKind
-from code_reading_assistant.domain.reach import reach
+from tansaku.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, Node, NodeKind
+from tansaku.domain.reach import reach
 
 WALK = frozenset({EdgeKind.CALLS, EdgeKind.DEPENDS})
 

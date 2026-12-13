@@ -1,6 +1,6 @@
 ---
 title: 評価の設計
-kicker: CODE READING ASSISTANT · 評価の設計
+kicker: TANSAKU · 評価の設計
 lead: 抜けのなさと、名付け・説明の良さを、外から確かめる仕組み。
 numbered: true
 meta:

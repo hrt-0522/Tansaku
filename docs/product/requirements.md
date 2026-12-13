@@ -1,10 +1,10 @@
 ---
-title: Code Reading Assistant 要件定義書
-kicker: CODE READING ASSISTANT · 要件定義書
+title: Tansaku 要件定義書
+kicker: TANSAKU · 要件定義書
 lead: リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せるシステムが、何をするか。
 numbered: true
 meta:
-  - [版, v1.1（2026-12-13。言葉の正本を用語集に移した。v1.0 は v0.2 を本人が確かめて確定にしたもの）]
+  - [版, v1.2（2026-12-13。製品の名前を Tansaku（探索）に決めた。v1.1 は言葉の正本を用語集に移した。v1.0 は v0.2 を本人が確かめて確定にしたもの）]
   - [状態, 確定。未決事項（11 節）は基本設計で決め、決めたら版を上げる]
   - [関係する文書, '[企画書](proposal.md)・[文書の目次](../README.md)・[設計判断の記録（ADR）](../adr/README.md)']
   - [参考, 'Application Creator の要件定義書と、Textbook Creator の機能の要件（docs/product/requirements.md）の型']
@@ -12,7 +12,7 @@ meta:
 
 ## 1. この文書について
 
-Code Reading Assistant ができることの全部と、守る品質・選べないことを表す正本。なぜ作るかと、ほかの手段との違いは [企画書](proposal.md) にある。
+Tansaku ができることの全部と、守る品質・選べないことを表す正本。なぜ作るかと、ほかの手段との違いは [企画書](proposal.md) にある。
 
 どう作るか（構成・API の形・データの形・画面）は書かない。それは基本設計と詳細設計で書く。ただし、企画の段で合意した技術の向きは、[制約](constraints.md) に「前提」として書く。
 
@@ -295,4 +295,4 @@ Code Reading Assistant ができることの全部と、守る品質・選べな
 | U-05 | 層の名前の既定の組（例：API・サービス・ドメイン・置き場）と、利用者が層の決まりを書けるか | 7.6 |
 | U-06 | ユーティリティ・ログとみなす決まり | 7.5 |
 | U-07 | 対象の Python の版の範囲、ノートブック（`.ipynb`）を含めるか | 7.2 |
-| U-08 | 製品の名前とライセンス | README |
+| U-08 | 製品のライセンス（名前は Tansaku（探索）に決めた。[ADR 0027](../adr/0027-name-tansaku.md)） | README |

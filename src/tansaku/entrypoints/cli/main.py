@@ -13,10 +13,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from code_reading_assistant.application.usecases.audit import unreachable_functions
-from code_reading_assistant.application.usecases.flow import flow
-from code_reading_assistant.domain.map import CodeMap, EdgeKind
-from code_reading_assistant.entrypoints.composition import index
+from tansaku.application.usecases.audit import unreachable_functions
+from tansaku.application.usecases.flow import flow
+from tansaku.domain.map import CodeMap, EdgeKind
+from tansaku.entrypoints.composition import index
 
 
 def _print(data: Any, as_json: bool, lines: list[str]) -> None:
@@ -99,18 +99,23 @@ def _unreachable(m: CodeMap, as_json: bool) -> int:
     return 0
 
 
+def default_cache_dir() -> Path:
+    """既定の地図の置き場：TANSAKU_CACHE_DIR か ~/.cache/tansaku。"""
+    env = os.environ.get("TANSAKU_CACHE_DIR")
+    return Path(env) if env else Path.home() / ".cache" / "tansaku"
+
+
 def _cache_dir(args: argparse.Namespace) -> Path | None:
-    """地図の置き場。--no-cache なら残さない。既定は CRA_CACHE_DIR か ~/.cache/code-reading-assistant。"""
+    """地図の置き場。--no-cache なら残さない。"""
     if args.no_cache:
         return None
     if args.cache_dir is not None:
         return Path(args.cache_dir)
-    env = os.environ.get("CRA_CACHE_DIR")
-    return Path(env) if env else Path.home() / ".cache" / "code-reading-assistant"
+    return default_cache_dir()
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="cra", description=__doc__)
+    parser = argparse.ArgumentParser(prog="tansaku", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name, text in [
         ("map", "地図の数"),

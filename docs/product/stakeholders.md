@@ -1,7 +1,7 @@
 ---
 title: 利用者と関係者
-kicker: CODE READING ASSISTANT · 利用者と関係者
-lead: Code Reading Assistant を誰が、どんな場面で使い、何を期待するか。関係する外のサービスも書く。
+kicker: TANSAKU · 利用者と関係者
+lead: Tansaku を誰が、どんな場面で使い、何を期待するか。関係する外のサービスも書く。
 numbered: true
 meta:
   - [版, v1.0（2026-12-13。確定）]

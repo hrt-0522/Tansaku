@@ -1,6 +1,6 @@
 ---
 title: 全体の動き
-kicker: CODE READING ASSISTANT · 全体の動き
+kicker: TANSAKU · 全体の動き
 lead: 主な場面で、どの役と口が、どの順で動くか。
 numbered: true
 meta:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from collections.abc import Iterable
 
-from code_reading_assistant.domain.map import CodeMap, EdgeKind
+from tansaku.domain.map import CodeMap, EdgeKind
 
 
 def reach(
