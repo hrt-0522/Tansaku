@@ -444,3 +444,25 @@ def test_Git_の鍵は取り込みに渡る(
     finally:
         mp.undo()
     assert seen["token"] == TOKEN
+
+
+def test_フォルダの木とモジュールの札(client: TestClient, map_id: str) -> None:
+    tree = client.get(f"/api/maps/{map_id}/tree").json()
+    assert any(f["path"] == "sample_app/" for f in tree["items"])
+    card = client.get(f"/api/maps/{map_id}/module", params={"id": f"{M}.services.orders"})
+    assert card.status_code == 200
+    assert card.json()["file"] == "sample_app/services/orders.py"
+    res = client.get(f"/api/maps/{map_id}/module", params={"id": "nope"})
+    assert res.status_code == 404
+    assert res.json()["error"]["code"] == "module_not_found"
+
+
+def test_ソースは地図のファイルの行だけを返す(client: TestClient, map_id: str) -> None:
+    res = client.get(
+        f"/api/maps/{map_id}/source", params={"file": "sample_app/main.py", "start": 1, "end": 2}
+    )
+    assert res.status_code == 200
+    assert res.json()["lines"][0].startswith("from fastapi")
+    bad = client.get(f"/api/maps/{map_id}/source", params={"file": "../../pyproject.toml"})
+    assert bad.status_code == 404
+    assert bad.json()["error"]["code"] == "file_not_in_map"

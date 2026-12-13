@@ -5,7 +5,7 @@ import { Nav } from "./Nav";
 test("見方を読む順に並べ、選んだものに印を付ける", () => {
   render(<Nav current="features" onSelect={() => {}} />);
   const names = screen.getAllByRole("button").map((b) => b.getAttribute("data-view"));
-  expect(names.slice(0, 6)).toEqual(["roadmap", "arch", "features", "entries", "flow", "io"]);
+  expect(names.slice(0, 7)).toEqual(["guide", "roadmap", "arch", "features", "entries", "flow", "io"]);
   expect(screen.getByRole("button", { name: /機能一覧/ })).toHaveAttribute("aria-current", "page");
 });
 

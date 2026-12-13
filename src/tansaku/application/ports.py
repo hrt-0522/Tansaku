@@ -140,6 +140,12 @@ class RepositorySource(Protocol):
     def prepare(self, spec: Spec) -> Workspace: ...
 
 
+class SourceFiles(Protocol):
+    """取り込んだフォルダのファイルの中身（画面でソースを見せるため。LLM には送らない）。"""
+
+    def read_text(self, root: Path, rel: str) -> str: ...
+
+
 class SourceSnapshot(Protocol):
     """取り込んだ中身の指紋。同じ中身なら同じ指紋（地図の鍵の commit に使う。ADR 0026）。"""
 

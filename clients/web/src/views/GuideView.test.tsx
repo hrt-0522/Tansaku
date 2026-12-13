@@ -1,0 +1,41 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import { api } from "../api";
+import { GuideView } from "./GuideView";
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(api, "tree").mockResolvedValue({
+    items: [
+      { path: "app/", depth: 0, files: 1, functions: 2, classes: 0, all_files: 3, all_functions: 9, layer: "api" },
+      { path: "app/services/", depth: 1, files: 2, functions: 7, classes: 1, all_files: 2, all_functions: 7, layer: "service" },
+    ],
+  });
+  vi.spyOn(api, "layers").mockResolvedValue({
+    layers: [{ id: "service", title: "サービス", role: "業務の手順", rank: 2, modules: ["app.services.a"], by: "program" }],
+    violations: [],
+  });
+});
+
+test("段 1 は、やることと問いを出し、書くまで地図の答えを伏せる", async () => {
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  expect(await screen.findByTitle("app/services/")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /構造からアーキテクチャを推測する/ })).toBeInTheDocument();
+  expect(screen.queryByText("業務の手順")).not.toBeInTheDocument();
+  const reveal = screen.getByRole("button", { name: "地図の答えと比べる" });
+  expect(reveal).toBeDisabled();
+  await userEvent.type(screen.getByLabelText(/あなたの予想/), "services が業務の中身");
+  await userEvent.click(reveal);
+  expect(await screen.findByText(/業務の手順/)).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem("tansaku:guide:m")!).answers["arch"]).toBe("services が業務の中身");
+});
+
+test("段を移れて、進み具合を出す", async () => {
+  vi.spyOn(api, "roadmap").mockResolvedValue({ functions: 1, reachable: 1, covered: 1, steps: [] });
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  await screen.findByTitle("app/services/");
+  expect(screen.getByText(/答えた問い 0/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /2 責務/ }));
+  expect(screen.getByRole("heading", { name: /モジュールの責務を言葉にする/ })).toBeInTheDocument();
+});

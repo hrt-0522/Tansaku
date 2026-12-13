@@ -188,3 +188,14 @@ def _item(src: Path, rel: str) -> Item | None:
     if stat.S_ISDIR(st.st_mode):
         return Item(rel=rel, size=0, read=lambda: b"", submodule=True)
     return Item(rel=rel, size=st.st_size, read=p.read_bytes)
+
+
+class LocalSourceFiles:
+    """手元（作業フォルダ）のファイルを読む。root の外を指す名前は読まない。"""
+
+    def read_text(self, root: Path, rel: str) -> str:
+        base = root.resolve()
+        path = (base / rel).resolve()
+        if not path.is_relative_to(base):
+            raise PermissionError(rel)
+        return path.read_text(encoding="utf-8", errors="replace")

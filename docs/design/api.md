@@ -35,6 +35,9 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
 | `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)）。`aside` はテスト・見本・スパイクの機能か（名前とファイルの場所で決める） | `operations.features_view` |
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
+| `GET /api/maps/{id}/tree` | 本体（テスト・見本・スパイクのほか）のフォルダの木。`path`・`depth`・`files`・`functions`・`classes`・`all_files`・`all_functions`（下のフォルダも含む）・`layer`（多い層）。ガイドの段 1（[ADR 0042](../adr/0042-guide-screen-and-source-view.md)） | `guide.tree` |
+| `GET /api/maps/{id}/module?id=` | モジュールの札：`defs`（関数・クラスの名前と行）・`uses`（呼ぶ先のモジュール）・`used_by`（呼ぶ元）・`externals`・`entries`・`layer`。ガイドの段 2 | `guide.module_card` |
+| `GET /api/maps/{id}/source?file=&start=&end=` | 地図にあるファイルの行（一度に 400 行まで）。ワークスペースの中だけを読み、LLM には送らない。地図に無いファイルは `file_not_in_map`（404） | `guide.source_lines` |
 | `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）だけから答える（ADR 0035・0040）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか） | `chat.ask`（`usecases/chat.py`） |
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
