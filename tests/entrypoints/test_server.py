@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
-from tansaku.application.ports import LlmFailed, ToolSpec
+from tansaku.application.ports import LlmFailed, StoreBusy, ToolSpec
 from tansaku.application.usecases.credentials import CredentialStoreUnavailable
 from tansaku.entrypoints.server.app import create_app
 
@@ -251,3 +251,17 @@ def test_空の質問は_400(client: TestClient, map_id: str) -> None:
     client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
     res = client.post(f"/api/maps/{map_id}/chat", json={"question": "  "})
     assert res.status_code == 400
+
+
+def test_地図のファイルが使われていれば_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tansaku.entrypoints.server.app as server
+
+    def busy(*_a: object, **_k: object) -> None:
+        raise StoreBusy("ほかの Tansaku が地図のファイルを使っています")
+
+    monkeypatch.setattr(server, "index", busy)
+    res = client.post("/api/maps", json={"path": SAMPLE})
+    assert res.status_code == 503
+    assert res.json()["error"]["code"] == "cache_busy"

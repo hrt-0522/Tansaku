@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
-from tansaku.application.ports import ChatModel, CredentialStore, LlmFailed
+from tansaku.application.ports import ChatModel, CredentialStore, LlmFailed, StoreBusy
 from tansaku.application.usecases import chat
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
@@ -132,7 +132,10 @@ def create_app(
         if not root.is_dir():
             raise ApiError(400, "path_not_found", f"フォルダが無い：{req.path}")
         root = root.resolve()
-        code_map = index(root, cache_dir)
+        try:
+            code_map = index(root, cache_dir)
+        except StoreBusy as exc:
+            raise ApiError(503, "cache_busy", str(exc)) from None
         loaded = _Loaded(map_id_for(root), root, code_map)
         with lock:
             maps[loaded.id] = loaded

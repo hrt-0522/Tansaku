@@ -56,6 +56,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |
+| `cache_busy` | 503 | 地図のファイル（`maps.duckdb`）を、ほかの Tansaku のプロセスが使っている。10 秒まで待ってやり直してから返す（Issue #90） |
 | `no_credential` | 409 | LLM の認証が入っていない。チャットは LLM を呼ばない（手元のログインに落ちない） |
 | `llm_failed` | 502 | LLM が答えを返せなかった（回数の上限・つながらないなど）。文に認証の値は入れない |
 | `invalid_credential` | 400 | 入れた LLM の認証がおかしい。文に値は入れない |
