@@ -16,7 +16,7 @@ from tansaku.application.usecases.architecture import UNCLASSIFIED, module_layer
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus, NodeKind, Origin
 
-MAX_LINES = 400
+MAX_LINES = 3000  # エディターでファイル全体を出す。これより長いファイルは start で続きを読む
 _USE_KINDS = frozenset({EdgeKind.CALLS, EdgeKind.DEPENDS, EdgeKind.REFERENCES})
 
 

@@ -65,7 +65,7 @@ def test_source_lines_は地図のファイルの行を返す(code_map: CodeMap)
 
 
 def test_source_lines_は行の範囲を丸め_上限で切る(code_map: CodeMap) -> None:
-    text = "\n".join(str(i) for i in range(1, 1001))
+    text = "\n".join(str(i) for i in range(1, guide.MAX_LINES + 501))
     files = FakeFiles({"sample_app/util.py": text})
     got = guide.source_lines(code_map, Path("/r"), files, "sample_app/util.py", start=-5)
     assert got["start"] == 1

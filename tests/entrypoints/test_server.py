@@ -487,6 +487,22 @@ def test_推測した構造を依存と比べる(client: TestClient, map_id: str
     assert bad.json()["error"]["code"] == "invalid_groups"
 
 
+def test_エディターの見方の問い合わせ(client: TestClient, map_id: str) -> None:
+    base = f"/api/maps/{map_id}"
+    files = client.get(f"{base}/files").json()["items"]
+    assert any(f["path"] == "sample_app/main.py" for f in files)
+    o = client.get(f"{base}/outline", params={"file": "sample_app/main.py"}).json()
+    assert o["module"] == f"{M}.main"
+    assert client.get(f"{base}/outline", params={"file": "x.py"}).status_code == 404
+    links = client.get(f"{base}/links", params={"node": f"{M}.main.create_order"}).json()
+    assert links["node"]["name"] == "create_order"
+    assert client.get(f"{base}/links", params={"node": "nope"}).status_code == 404
+    un = client.get(f"{base}/unresolved").json()
+    assert un["total"] == 2
+    g = client.get(f"{base}/layer-graph").json()
+    assert g["edges"]
+
+
 # --- 永続化（ADR 0043）---
 
 

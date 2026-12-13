@@ -6,7 +6,7 @@ import { Status, useAsync } from "../useAsync";
 
 type Props = { mapId: string; file: string; focus?: [number, number]; title?: string };
 
-const WINDOW = 300; // サーバーは一度に 400 行まで返す。深いところは少し前から取る
+const WINDOW = 2500; // サーバーは一度に 3000 行まで返す。深いところは少し前から取る
 
 export function SourceView({ mapId, file, focus, title }: Props) {
   const from = focus && focus[0] > WINDOW ? focus[0] - 20 : undefined;

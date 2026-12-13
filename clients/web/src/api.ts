@@ -133,6 +133,36 @@ export type Reflexion = {
   absences: { src: string; dst: string }[];
   unassigned_modules: number;
 };
+export type FileEntry = { path: string; module: string; functions: number; classes: number; aside: boolean };
+export type CallRef = {
+  line: number;
+  src: string;
+  raw: string | null;
+  dst: string | null;
+  status: string;
+  reason: string | null;
+  kind: string;
+  target: string | null;
+  origin: string;
+  dst_file: string | null;
+  dst_line: number | null;
+};
+export type Outline = {
+  file: string;
+  module: string;
+  defs: { id: string; kind: string; name: string; line: number; line_end: number; parent: string | null }[];
+  calls: CallRef[];
+};
+export type Links = {
+  node: { id: string; kind: string; name: string; file: string; line: number; line_end: number; module: string };
+  callers: { src: string; name: string; file: string; line: number; status: string }[];
+  callees: CallRef[];
+};
+export type UnresolvedCall = { src: string; raw: string | null; reason: string | null; explain: string; file: string; line: number };
+export type LayerGraph = {
+  layers: { id: string; title: string; role: string; rank: number | null; modules: number }[];
+  edges: { src: string; dst: string; count: number; direction: "down" | "skip" | "reverse" | "side" | "free"; examples: DepExample[] }[];
+};
 export type SourceLines = { file: string; start: number; end: number; total: number; lines: string[] };
 
 export type ChatContext = { view: string; entry?: string; zoom?: number };
@@ -179,12 +209,17 @@ export const api = {
   flow: (id: string, entry: string, o: { zoom?: number; external?: boolean; depth?: number } = {}) =>
     call<FlowView>(`/api/maps/${id}/flow${q({ entry, zoom: o.zoom, external: o.external ? "true" : undefined, depth: o.depth })}`),
   io: (id: string, entry: string) => call<IoView>(`/api/maps/${id}/io${q({ entry })}`),
-  unreachable: (id: string) => call<Page<Unreached>>(`/api/maps/${id}/unreachable`),
+  unreachable: (id: string, p: { offset?: number; limit?: number } = {}) => call<Page<Unreached>>(`/api/maps/${id}/unreachable${q(p)}`),
   roadmap: (id: string, all?: boolean) => call<Roadmap>(`/api/maps/${id}/roadmap${all ? "?all=true" : ""}`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
   tree: (id: string) => call<{ items: Folder[] }>(`/api/maps/${id}/tree`),
   module: (id: string, module: string) => call<ModuleCard>(`/api/maps/${id}/module${q({ id: module })}`),
+  files: (id: string) => call<{ items: FileEntry[] }>(`/api/maps/${id}/files`),
+  outline: (id: string, file: string) => call<Outline>(`/api/maps/${id}/outline${q({ file })}`),
+  links: (id: string, node: string) => call<Links>(`/api/maps/${id}/links${q({ node })}`),
+  unresolved: (id: string, p: { offset?: number; limit?: number } = {}) => call<Page<UnresolvedCall>>(`/api/maps/${id}/unresolved${q(p)}`),
+  layerGraph: (id: string) => call<LayerGraph>(`/api/maps/${id}/layer-graph`),
   reflexion: (id: string, body: { groups: { name: string; places: string[] }[]; arrows: { src: string; dst: string }[] }) =>
     call<Reflexion>(`/api/maps/${id}/reflexion`, { method: "POST", body: JSON.stringify(body) }),
   source: (id: string, file: string, start?: number) => call<SourceLines>(`/api/maps/${id}/source${q({ file, start })}`),

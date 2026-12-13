@@ -178,6 +178,14 @@ function Side(p: { n: number; ask?: Ask; facts?: ReactNode; next?: ReactNode }) 
               ))}
             </ul>
           </div>
+          <details className="basis">
+            <summary>この段の根拠（研究）</summary>
+            <ul className="small">
+              {t.basis.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </details>
           {p.facts && (
             <div className="facts">
               <span className="pill prog">地図で分かること（プログラム）</span>

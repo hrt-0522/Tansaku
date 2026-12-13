@@ -26,3 +26,14 @@ test("地図が無くても設定は開ける", () => {
   expect(parseRoute("#/settings")).toEqual({ view: "settings", zoom: 2 });
   expect(formatRoute({ view: "settings", zoom: 2 })).toBe("#/settings");
 });
+
+test("コードの見方はファイルと行を URL に持つ（ブラウザの戻る・進むで行き来できる）", () => {
+  const r = { mapId: "x", view: "code" as const, file: "app/main.py", line: 12, zoom: 2 as const };
+  expect(formatRoute(r)).toBe("#/m/x/code?file=app%2Fmain.py&line=12");
+  expect(parseRoute(formatRoute(r))).toEqual(r);
+});
+
+test("地図の穴の見方は、開くタブを持つ", () => {
+  const r = { mapId: "x", view: "gaps" as const, tab: "unresolved", zoom: 2 as const };
+  expect(parseRoute(formatRoute(r))).toEqual(r);
+});

@@ -31,7 +31,7 @@ from tansaku.application.ports import (
     RepoTooLarge,
     StoreBusy,
 )
-from tansaku.application.usecases import chat, guide
+from tansaku.application.usecases import chat, code, guide
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
@@ -313,6 +313,39 @@ def create_app(
             return guide.module_card(get(map_id).code_map, id)
         except KeyError:
             raise ApiError(404, "module_not_found", f"モジュールが地図に無い：{id}") from None
+
+    @app.get("/api/maps/{map_id}/files")
+    def get_files(map_id: str) -> dict[str, Any]:
+        """地図のファイル（エディターのファイルの木）。"""
+        return {"items": code.files(get(map_id).code_map)}
+
+    @app.get("/api/maps/{map_id}/outline")
+    def get_outline(map_id: str, file: str) -> dict[str, Any]:
+        """ファイルの定義と、行ごとの呼び出し（行き先つき）。"""
+        try:
+            return code.outline(get(map_id).code_map, file)
+        except code.NotInMap:
+            raise ApiError(404, "file_not_in_map", f"地図に無いファイル：{file}") from None
+
+    @app.get("/api/maps/{map_id}/links")
+    def get_links(map_id: str, node: str) -> dict[str, Any]:
+        """点の呼ぶ元と呼ぶ先。"""
+        try:
+            return code.links(get(map_id).code_map, node)
+        except KeyError:
+            raise ApiError(404, "node_not_found", f"点が地図に無い：{node}") from None
+
+    @app.get("/api/maps/{map_id}/unresolved")
+    def get_unresolved(
+        map_id: str, offset: int = 0, limit: int = ops.DEFAULT_LIMIT
+    ) -> dict[str, Any]:
+        """結べない呼び出しと、その理由。"""
+        return code.unresolved(get(map_id).code_map, offset=offset, limit=limit)
+
+    @app.get("/api/maps/{map_id}/layer-graph")
+    def get_layer_graph(map_id: str) -> dict[str, Any]:
+        """層どうしのつながりと向き（アーキテクチャの図）。"""
+        return code.layer_graph(get(map_id).code_map)
 
     @app.post("/api/maps/{map_id}/reflexion")
     def post_reflexion(map_id: str, req: ReflexionRequest) -> dict[str, Any]:
