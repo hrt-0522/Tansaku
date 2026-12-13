@@ -29,7 +29,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps` | 作った地図の一覧 | ― |
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
-| `GET /api/maps/{id}/flow?entry=&depth=` | 入口からの流れ（`rows`）と、出てくる点の場所（`nodes`） | `operations.flow_view` |
+| `GET /api/maps/{id}/flow?entry=&zoom=&external=&depth=` | 入口からの流れを段で絞ったもの（`rows`・`hidden`・`collapsed`）と、出てくる点の場所（`nodes`）。`zoom` は 1（層をまたぐ呼び出しだけ。飛ばした点は `via`）か 2（既定。全部）。外の呼び出しは既定で畳み、`collapsed.external` に数を出す。`external=true` で出す | `operations.flow_view`（`usecases/zoom.py`） |
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
 | `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)） | `operations.features_view` |
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
@@ -50,9 +50,10 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `path_not_found` | 400 | `POST /api/maps` のフォルダが無い |
 | `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
+| `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |
 
 ## 4. まだ無いもの
 
-- 入出力（#67）、段での絞り込み（#68）、LLM の認証の設定（#71）、チャット（#72）
+- 入出力（#67）、段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、LLM の認証の設定（#71）、チャット（#72）
 - CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
 - Git の URL からの取り込み（FR-IN-02）

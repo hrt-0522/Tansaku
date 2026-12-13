@@ -82,3 +82,18 @@ def test_roadmap_view_は段を読む順に出す(code_map: CodeMap) -> None:
     assert view["functions"] >= view["reachable"]
     for s in view["steps"]:
         assert {"id", "title", "why", "how", "items", "omitted"} <= set(s)
+
+
+def test_flow_view_は段_1_で層をまたぐ呼び出しだけを出す(code_map: CodeMap) -> None:
+    view = ops.flow_view(code_map, f"{M}.main.create_order", zoom=1)
+    assert view["zoom"] == 1
+    assert view["rows"]
+    assert all(r["dst"] is not None for r in view["rows"])
+    assert view["hidden"] > 0
+
+
+def test_flow_view_は外を畳んで数を出す(code_map: CodeMap) -> None:
+    shut = ops.flow_view(code_map, f"{M}.main.create_order")
+    opened = ops.flow_view(code_map, f"{M}.main.create_order", external=True)
+    n = shut["collapsed"].get("external", 0)
+    assert len(opened["rows"]) == len(shut["rows"]) + n

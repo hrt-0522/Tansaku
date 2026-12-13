@@ -200,7 +200,13 @@ def features(code_map: CodeMap) -> list[Feature]:
     return out
 
 
-def layers(code_map: CodeMap) -> LayersView:
+def module_of(node_id: str, by_id: dict[str, Node]) -> str:
+    """点の入っているモジュールの id。"""
+    return _module_of(node_id, by_id)
+
+
+def module_layers(code_map: CodeMap) -> dict[str, str]:
+    """モジュールの id → 層の id。"""
     by_id = {n.id: n for n in code_map.nodes}
     api_by_entry = {
         _module_of(e.node_id, by_id)
@@ -214,6 +220,12 @@ def layers(code_map: CodeMap) -> LayersView:
             if n.id in api_by_entry and layer not in ("test", "migration"):
                 layer = "api"
             layer_of[n.id] = layer
+    return layer_of
+
+
+def layers(code_map: CodeMap) -> LayersView:
+    by_id = {n.id: n for n in code_map.nodes}
+    layer_of = module_layers(code_map)
     rank = {lid: r for lid, _, _, r in LAYERS}
     violations = []
     for e in code_map.edges:
