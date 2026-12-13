@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from code_reading_assistant.domain.map import CodeMap, Edge
-from code_reading_assistant.entrypoints.composition import index
+from tansaku.domain.map import CodeMap, Edge
+from tansaku.entrypoints.composition import index
 
 M = "sample_app"
 

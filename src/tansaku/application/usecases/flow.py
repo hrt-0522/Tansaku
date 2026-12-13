@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from code_reading_assistant.domain.map import CodeMap, Edge, EdgeKind
-from code_reading_assistant.domain.reach import reach
+from tansaku.domain.map import CodeMap, Edge, EdgeKind
+from tansaku.domain.reach import reach
 
 FLOW_KINDS = frozenset(
     {EdgeKind.CALLS, EdgeKind.DEPENDS, EdgeKind.REFERENCES, EdgeKind.DECORATED_BY}

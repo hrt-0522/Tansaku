@@ -8,22 +8,22 @@ from pathlib import Path
 import pytest
 
 LAYERS = [
-    "code_reading_assistant.domain",
-    "code_reading_assistant.languages",
-    "code_reading_assistant.languages.python",
-    "code_reading_assistant.application",
-    "code_reading_assistant.application.ports",
-    "code_reading_assistant.application.usecases",
-    "code_reading_assistant.adapters",
-    "code_reading_assistant.adapters.source",
-    "code_reading_assistant.adapters.parsing",
-    "code_reading_assistant.adapters.frameworks",
-    "code_reading_assistant.adapters.store",
-    "code_reading_assistant.adapters.llm",
-    "code_reading_assistant.entrypoints",
-    "code_reading_assistant.entrypoints.server",
-    "code_reading_assistant.entrypoints.cli",
-    "code_reading_assistant.entrypoints.mcp",
+    "tansaku.domain",
+    "tansaku.languages",
+    "tansaku.languages.python",
+    "tansaku.application",
+    "tansaku.application.ports",
+    "tansaku.application.usecases",
+    "tansaku.adapters",
+    "tansaku.adapters.source",
+    "tansaku.adapters.parsing",
+    "tansaku.adapters.frameworks",
+    "tansaku.adapters.store",
+    "tansaku.adapters.llm",
+    "tansaku.entrypoints",
+    "tansaku.entrypoints.server",
+    "tansaku.entrypoints.cli",
+    "tansaku.entrypoints.mcp",
 ]
 
 ROOT = Path(__file__).resolve().parents[2]

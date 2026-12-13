@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from code_reading_assistant.entrypoints.cli.main import main
+from tansaku.entrypoints.cli.main import main
 
 SAMPLE = str(Path(__file__).parents[1] / "fixtures" / "sample_repo")
 M = "sample_app"
@@ -16,7 +16,7 @@ def _cache_in_tmp(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """テストでは利用者のホームに地図を残さない。"""
-    monkeypatch.setenv("CRA_CACHE_DIR", str(tmp_path_factory.mktemp("cra-cache")))
+    monkeypatch.setenv("TANSAKU_CACHE_DIR", str(tmp_path_factory.mktemp("tansaku-cache")))
 
 
 def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
@@ -76,7 +76,24 @@ def test_cache_dir_に地図を残して使い回す(
 def test_no_cache_なら残さない(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CRA_CACHE_DIR", str(tmp_path / "c"))
+    monkeypatch.setenv("TANSAKU_CACHE_DIR", str(tmp_path / "c"))
     code, _ = run(capsys, "map", SAMPLE, "--no-cache")
     assert code == 0
     assert not (tmp_path / "c").exists()
+
+
+def test_コマンドの名前は_tansaku() -> None:
+    import tomllib
+
+    root = Path(__file__).parents[2]
+    data = tomllib.loads((root / "pyproject.toml").read_text())
+    assert data["project"]["name"] == "tansaku"
+    assert data["project"]["scripts"] == {"tansaku": "tansaku.entrypoints.cli.main:main"}
+
+
+def test_既定の置き場は_tansaku(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from tansaku.entrypoints.cli.main import default_cache_dir
+
+    monkeypatch.delenv("TANSAKU_CACHE_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert default_cache_dir() == tmp_path / ".cache" / "tansaku"

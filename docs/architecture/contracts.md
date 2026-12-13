@@ -1,6 +1,6 @@
 ---
 title: 構成要素：層をまたぐ約束
-kicker: CODE READING ASSISTANT · 層をまたぐ約束
+kicker: TANSAKU · 層をまたぐ約束
 lead: アプリケーションの口（ポート）と、口を通るものの形。詳しい型は詳細設計（データの形・API）で決める。
 numbered: true
 meta:
@@ -33,5 +33,5 @@ meta:
 - 地図は、作ったコミットと、地図の形の版（スキーマの版）に結び付ける
 - 置き場の口は、置き場の道具の言葉（SQL など）を外に出さない
 - LLM の答えに入っている点の id は、呼ぶ側が地図にあるか確かめる。無いものは捨て、捨てた数を出す（[横断の考え方](crosscutting.md#llm-の出力の確かめ方)）
-- 口の形は `src/code_reading_assistant/application/ports.py` に置く（今あるのは GraphStore・SourceParser・FrameworkAdapter）。既定の道具の組（読む役と 8 つのフレームワークのアダプター）は `entrypoints/composition.py` で組み立てる。アダプターどうしで分け合う決まり（読まないフォルダ）は `languages/python/layout.py` に置く。同じ口のアダプターは、同じ口の約束のテスト（`tests/contract/`）を通す。置き場はメモリの偽物と DuckDB が同じ答えを返す
+- 口の形は `src/tansaku/application/ports.py` に置く（今あるのは GraphStore・SourceParser・FrameworkAdapter）。既定の道具の組（読む役と 8 つのフレームワークのアダプター）は `entrypoints/composition.py` で組み立てる。アダプターどうしで分け合う決まり（読まないフォルダ）は `languages/python/layout.py` に置く。同じ口のアダプターは、同じ口の約束のテスト（`tests/contract/`）を通す。置き場はメモリの偽物と DuckDB が同じ答えを返す
 - 口の形を変えるときは、ADR を足す

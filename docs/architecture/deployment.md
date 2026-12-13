@@ -1,6 +1,6 @@
 ---
 title: 配置
-kicker: CODE READING ASSISTANT · 配置
+kicker: TANSAKU · 配置
 lead: どこで何が動くか。今は本人の Mac だけ。配る段でバックエンドにも置ける形にする。
 numbered: true
 meta:

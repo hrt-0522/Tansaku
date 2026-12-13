@@ -1,6 +1,6 @@
 # 開発の文書
 
-Code Reading Assistant そのものを作るための文書。置き方は Textbook Creator（`docs/README.md`）と同じにする。使い方の手引きは、最初の版を出すときに足す。
+Tansaku そのものを作るための文書。置き方は Textbook Creator（`docs/README.md`）と同じにする。使い方の手引きは、最初の版を出すときに足す。
 
 ## 鮮度の決まり
 

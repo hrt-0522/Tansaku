@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from code_reading_assistant.domain.audit import Unreached
-from code_reading_assistant.domain.map import CodeMap
-from code_reading_assistant.languages.python import coverage
+from tansaku.domain.audit import Unreached
+from tansaku.domain.map import CodeMap
+from tansaku.languages.python import coverage
 
 
 def unreachable_functions(code_map: CodeMap) -> list[Unreached]:

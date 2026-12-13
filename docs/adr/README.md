@@ -1,6 +1,6 @@
 ---
 title: 設計判断の記録（ADR）
-kicker: CODE READING ASSISTANT · 設計判断の記録
+kicker: TANSAKU · 設計判断の記録
 lead: なぜそう決めたかの記録。1 枚に 1 つの判断を書く。書いたら消さず、変えるときは新しい 1 枚を足す。
 numbered: false
 meta:
@@ -49,6 +49,7 @@ Application Creator の ADR と同じ形にする。
 | [0024](0024-reach-using-key.md) | 置き場でたどるときは USING KEY で点ごとに 1 行だけ持つ | 決めた | 2026-12-13 |
 | [0025](0025-project-prefix-on-collision.md) | 名前がぶつかるプロジェクトのモジュールに、プロジェクトの場所を付ける | 決めた | 2026-12-13 |
 | [0026](0026-map-cache-by-content.md) | 地図を DuckDB に残し、中身の指紋が同じなら使い回す | 決めた | 2026-12-13 |
+| [0027](0027-name-tansaku.md) | 製品の名前を Tansaku（探索）にする | 決めた | 2026-12-13 |
 | [0028](0028-fewer-actions-minutes.md) | Actions のジョブをまとめ、落ちたときの自動マージを動かさない | 決めた | 2026-12-13 |
 
 ## 企画とスパイクの判断との対応

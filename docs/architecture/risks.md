@@ -1,6 +1,6 @@
 ---
 title: リスクと技術的負債
-kicker: CODE READING ASSISTANT · リスク
+kicker: TANSAKU · リスク
 lead: 分かっている問題と借り。企画書のリスクと、スパイクで分かったことをまとめる。
 numbered: true
 meta:

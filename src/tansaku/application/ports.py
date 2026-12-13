@@ -9,9 +9,9 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Protocol
 
-from code_reading_assistant.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
-from code_reading_assistant.languages.python.facts import ModuleFacts
-from code_reading_assistant.languages.python.resolver import Resolver
+from tansaku.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
+from tansaku.languages.python.facts import ModuleFacts
+from tansaku.languages.python.resolver import Resolver
 
 
 class GraphStore(Protocol):

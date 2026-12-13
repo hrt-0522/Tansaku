@@ -1,6 +1,6 @@
 ---
 title: 解決の方針
-kicker: CODE READING ASSISTANT · 解決の方針
+kicker: TANSAKU · 解決の方針
 lead: 全体の考え方を 1 枚で。地図が正本、プログラムが先、LLM は判断と言葉だけ。
 numbered: true
 meta:

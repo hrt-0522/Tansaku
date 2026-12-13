@@ -1,6 +1,6 @@
 ---
 title: 横断の考え方
-kicker: CODE READING ASSISTANT · 横断の考え方
+kicker: TANSAKU · 横断の考え方
 lead: 層をまたいで守る決まり。鍵・誤りの扱い・LLM の出力の確かめ方・同じ答え・記録。
 numbered: true
 meta:

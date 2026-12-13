@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from code_reading_assistant.adapters.frameworks.builtin import (
+from tansaku.adapters.frameworks.builtin import (
     AlembicAdapter,
     CliAdapter,
     FastAPIAdapter,
@@ -14,12 +14,12 @@ from code_reading_assistant.adapters.frameworks.builtin import (
     PytestAdapter,
     ScriptAdapter,
 )
-from code_reading_assistant.adapters.parsing.treesitter_python import TreeSitterParser
-from code_reading_assistant.adapters.source.local import LocalSnapshot
-from code_reading_assistant.adapters.store.duckdb_store import DuckDbGraphStore
-from code_reading_assistant.application.ports import FrameworkAdapter
-from code_reading_assistant.application.usecases.indexing import index_cached, index_repository
-from code_reading_assistant.domain.map import CodeMap
+from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
+from tansaku.adapters.source.local import LocalSnapshot
+from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
+from tansaku.application.ports import FrameworkAdapter
+from tansaku.application.usecases.indexing import index_cached, index_repository
+from tansaku.domain.map import CodeMap
 
 
 def default_frameworks(root: Path) -> list[FrameworkAdapter]:

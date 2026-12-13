@@ -8,14 +8,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from code_reading_assistant.application.ports import (
+from tansaku.application.ports import (
     FrameworkAdapter,
     GraphStore,
     SourceParser,
     SourceSnapshot,
 )
-from code_reading_assistant.domain.map import CodeMap, MapKey, check_map
-from code_reading_assistant.languages.python.resolver import Resolver
+from tansaku.domain.map import CodeMap, MapKey, check_map
+from tansaku.languages.python.resolver import Resolver
 
 SCHEMA_VERSION = 1
 """地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""

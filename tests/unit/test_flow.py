@@ -1,7 +1,7 @@
 """案内役：入口から流れを取り出す（docs/design/overview.md の 3）。"""
 
-from code_reading_assistant.application.usecases.flow import flow
-from code_reading_assistant.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, Node, NodeKind
+from tansaku.application.usecases.flow import flow
+from tansaku.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, Node, NodeKind
 
 
 def n(i: str) -> Node:

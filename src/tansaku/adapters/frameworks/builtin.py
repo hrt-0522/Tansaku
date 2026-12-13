@@ -6,8 +6,8 @@ import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
-from code_reading_assistant.domain.map import Edge, EdgeKind, EdgeStatus, EntryPoint
-from code_reading_assistant.languages.python.facts import (
+from tansaku.domain.map import Edge, EdgeKind, EdgeStatus, EntryPoint
+from tansaku.languages.python.facts import (
     Attr,
     Call,
     DefFact,
@@ -17,8 +17,8 @@ from code_reading_assistant.languages.python.facts import (
     Str,
     Subscript,
 )
-from code_reading_assistant.languages.python.layout import SKIP_DIRS, project_prefix, split_prefix
-from code_reading_assistant.languages.python.resolver import R, Resolver, expr_text
+from tansaku.languages.python.layout import SKIP_DIRS, project_prefix, split_prefix
+from tansaku.languages.python.resolver import R, Resolver, expr_text
 
 _ROUTE_METHODS = {
     "get",

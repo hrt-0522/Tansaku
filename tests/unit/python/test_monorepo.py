@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from code_reading_assistant.domain.map import CodeMap, EdgeKind, EdgeStatus
-from code_reading_assistant.entrypoints.composition import index
+from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus
+from tansaku.entrypoints.composition import index
 
 ROOT = Path(__file__).parents[2] / "fixtures" / "monorepo"
 

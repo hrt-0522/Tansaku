@@ -1,6 +1,6 @@
 ---
 title: 構成要素：層
-kicker: CODE READING ASSISTANT · 層
+kicker: TANSAKU · 層
 lead: このシステム自身の層と、層の向き。ポートとアダプターの形にする。
 numbered: true
 meta:

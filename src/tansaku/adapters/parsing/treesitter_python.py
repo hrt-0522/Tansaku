@@ -8,7 +8,7 @@ from pathlib import Path
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
-from code_reading_assistant.languages.python.facts import (
+from tansaku.languages.python.facts import (
     Ann,
     AssignFact,
     Attr,
@@ -28,7 +28,7 @@ from code_reading_assistant.languages.python.facts import (
     Str,
     Subscript,
 )
-from code_reading_assistant.languages.python.layout import (
+from tansaku.languages.python.layout import (
     PROJECT_MARKERS,
     SKIP_DIRS,
     project_prefix,
