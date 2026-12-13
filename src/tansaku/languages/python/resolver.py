@@ -9,8 +9,8 @@ from __future__ import annotations
 import builtins
 from dataclasses import dataclass, field
 
-from code_reading_assistant.domain.map import CodeMap as Graph
-from code_reading_assistant.domain.map import Edge, EdgeKind, EdgeStatus, Node, NodeKind
+from tansaku.domain.map import CodeMap as Graph
+from tansaku.domain.map import Edge, EdgeKind, EdgeStatus, Node, NodeKind
 
 CONTAINS = EdgeKind.CONTAINS
 IMPORTS = EdgeKind.IMPORTS
@@ -22,7 +22,7 @@ RESOLVED = EdgeStatus.RESOLVED
 CANDIDATE = EdgeStatus.CANDIDATE
 UNRESOLVED = EdgeStatus.UNRESOLVED
 EXTERNAL = EdgeStatus.EXTERNAL
-from code_reading_assistant.languages.python.facts import (
+from tansaku.languages.python.facts import (
     Ann,
     AssignFact,
     Attr,

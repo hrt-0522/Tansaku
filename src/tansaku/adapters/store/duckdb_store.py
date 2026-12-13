@@ -10,7 +10,7 @@ from typing import Any
 import duckdb
 import pyarrow as pa
 
-from code_reading_assistant.domain.map import (
+from tansaku.domain.map import (
     CodeMap,
     Confidence,
     Edge,

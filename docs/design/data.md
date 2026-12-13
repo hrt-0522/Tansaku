@@ -1,12 +1,12 @@
 ---
 title: データの形
-kicker: CODE READING ASSISTANT · データの形
+kicker: TANSAKU · データの形
 lead: コードの地図の形（点・つながり・入口）と、その決まり。地図の鍵と版。
 numbered: true
 meta:
   - [型, 詳細設計（データの形）]
   - [関係する文書, '[用語集](../architecture/glossary.md)・[横断の考え方](../architecture/crosscutting.md)・[ADR 0007](../adr/0007-edge-status.md)・[ADR 0023](../adr/0023-llm-edges-are-candidates.md)']
-  - [コード, '`src/code_reading_assistant/domain/map.py`・`domain/reach.py`・`adapters/store/`']
+  - [コード, '`src/tansaku/domain/map.py`・`domain/reach.py`・`adapters/store/`']
 ---
 
 ## 1. 点（Node）

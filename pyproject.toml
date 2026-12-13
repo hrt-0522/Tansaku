@@ -1,5 +1,5 @@
 [project]
-name = "code-reading-assistant"
+name = "tansaku"
 version = "0.0.1"
 description = "リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる"
 readme = "README.md"
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cra = "code_reading_assistant.entrypoints.cli.main:main"
+tansaku = "tansaku.entrypoints.cli.main:main"
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
@@ -45,38 +45,38 @@ exclude = ["tests/fixtures"]
 
 # 層の向き（docs/architecture/layers.md・ADR 0003）
 [tool.importlinter]
-root_package = "code_reading_assistant"
+root_package = "tansaku"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "層の向き：入口 → アダプター → アプリケーション → 言語 → ドメイン"
 type = "layers"
 layers = [
-    "code_reading_assistant.entrypoints",
-    "code_reading_assistant.adapters",
-    "code_reading_assistant.application",
-    "code_reading_assistant.languages",
-    "code_reading_assistant.domain",
+    "tansaku.entrypoints",
+    "tansaku.adapters",
+    "tansaku.application",
+    "tansaku.languages",
+    "tansaku.domain",
 ]
 
 [[tool.importlinter.contracts]]
 name = "アダプターどうしは import しない"
 type = "independence"
 modules = [
-    "code_reading_assistant.adapters.source",
-    "code_reading_assistant.adapters.parsing",
-    "code_reading_assistant.adapters.frameworks",
-    "code_reading_assistant.adapters.store",
-    "code_reading_assistant.adapters.llm",
+    "tansaku.adapters.source",
+    "tansaku.adapters.parsing",
+    "tansaku.adapters.frameworks",
+    "tansaku.adapters.store",
+    "tansaku.adapters.llm",
 ]
 
 [[tool.importlinter.contracts]]
 name = "中心は外の道具を import しない"
 type = "forbidden"
 source_modules = [
-    "code_reading_assistant.domain",
-    "code_reading_assistant.languages",
-    "code_reading_assistant.application",
+    "tansaku.domain",
+    "tansaku.languages",
+    "tansaku.application",
 ]
 forbidden_modules = [
     "tree_sitter",
@@ -96,7 +96,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "製品のコードはスパイクを import しない"
 type = "forbidden"
-source_modules = ["code_reading_assistant"]
+source_modules = ["tansaku"]
 forbidden_modules = ["graph_index_spike"]
 allow_indirect_imports = true
 

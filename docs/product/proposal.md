@@ -1,6 +1,6 @@
 ---
-title: Code Reading Assistant 企画書
-kicker: CODE READING ASSISTANT · 企画書
+title: Tansaku 企画書
+kicker: TANSAKU · 企画書
 lead: リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる。コードを読む人のための AI エージェントのシステム。
 numbered: true
 meta:
@@ -12,7 +12,7 @@ meta:
 
 ## この文書について
 
-Code Reading Assistant が何を作り、なぜ作り、何をやらないかを表す。できることの全部と番号は [要件定義書](requirements.md) にある。どう作るか（構成・API・データの形）は、まだ書かない（基本設計で書く。[文書の目次](../README.md)）。
+Tansaku が何を作り、なぜ作り、何をやらないかを表す。できることの全部と番号は [要件定義書](requirements.md) にある。どう作るか（構成・API・データの形）は、まだ書かない（基本設計で書く。[文書の目次](../README.md)）。
 
 この文書は「今を表す」文書。中身を変えるときは本人に確かめ、大事な判断なら ADR を足す。
 

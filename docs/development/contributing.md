@@ -1,6 +1,6 @@
 ---
 title: 開発の約束
-kicker: CODE READING ASSISTANT · 開発の約束
+kicker: TANSAKU · 開発の約束
 lead: 直すときの手順と、ブランチ・コミット・PR の書き方、出す前に確かめること。どの変更もこの手順で進め、飛ばさない。
 numbered: true
 meta:

@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from code_reading_assistant.adapters.store.duckdb_store import DuckDbGraphStore
-from code_reading_assistant.adapters.store.memory import MemoryGraphStore
-from code_reading_assistant.application.ports import GraphStore
-from code_reading_assistant.domain.map import (
+from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
+from tansaku.adapters.store.memory import MemoryGraphStore
+from tansaku.application.ports import GraphStore
+from tansaku.domain.map import (
     CodeMap,
     Confidence,
     Edge,
@@ -20,7 +20,7 @@ from code_reading_assistant.domain.map import (
     NodeKind,
     Origin,
 )
-from code_reading_assistant.domain.reach import reach
+from tansaku.domain.reach import reach
 
 pytestmark = pytest.mark.contract
 

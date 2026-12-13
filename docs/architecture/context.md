@@ -1,6 +1,6 @@
 ---
 title: 文脈と範囲
-kicker: CODE READING ASSISTANT · 文脈と範囲
+kicker: TANSAKU · 文脈と範囲
 lead: このシステムと、外にあるものとのつながり。
 numbered: true
 meta:

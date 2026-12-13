@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from code_reading_assistant.adapters.parsing.treesitter_python import TreeSitterParser
-from code_reading_assistant.adapters.source.local import LocalSnapshot
-from code_reading_assistant.adapters.store.memory import MemoryGraphStore
-from code_reading_assistant.application.usecases.indexing import SCHEMA_VERSION, index_cached
-from code_reading_assistant.domain.map import CodeMap
+from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
+from tansaku.adapters.source.local import LocalSnapshot
+from tansaku.adapters.store.memory import MemoryGraphStore
+from tansaku.application.usecases.indexing import SCHEMA_VERSION, index_cached
+from tansaku.domain.map import CodeMap
 
 SAMPLE = Path(__file__).parents[2] / "fixtures" / "sample_repo"
 

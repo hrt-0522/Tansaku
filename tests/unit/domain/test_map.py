@@ -2,7 +2,7 @@
 
 import pytest
 
-from code_reading_assistant.domain.map import (
+from tansaku.domain.map import (
     CodeMap,
     Confidence,
     Edge,

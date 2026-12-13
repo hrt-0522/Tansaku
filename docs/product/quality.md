@@ -1,7 +1,7 @@
 ---
 title: 品質の要件
-kicker: CODE READING ASSISTANT · 品質の要件
-lead: Code Reading Assistant に求める品質を、ISO/IEC 25010 の品質特性ごとの目標で表す。
+kicker: TANSAKU · 品質の要件
+lead: Tansaku に求める品質を、ISO/IEC 25010 の品質特性ごとの目標で表す。
 numbered: true
 meta:
   - [版, v1.0（2026-12-13。確定。数字の目標は基本設計で足す）]

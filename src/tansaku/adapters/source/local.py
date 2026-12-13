@@ -9,7 +9,7 @@ import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 
-from code_reading_assistant.languages.python.layout import PROJECT_MARKERS, SKIP_DIRS
+from tansaku.languages.python.layout import PROJECT_MARKERS, SKIP_DIRS
 
 
 def _skipped(rel: Path) -> bool:
