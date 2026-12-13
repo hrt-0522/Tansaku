@@ -37,7 +37,13 @@ from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
-from tansaku.entrypoints.composition import index_workspace, open_source, workspaces_dir
+from tansaku.entrypoints.composition import (
+    index_and_remember,
+    list_records,
+    load_record,
+    open_source,
+    workspaces_dir,
+)
 
 
 class ApiError(Exception):
@@ -54,6 +60,7 @@ class _Loaded:
     root: Path
     code_map: CodeMap
     origin: Origin
+    updated_at: str | None = None
 
 
 class MapRequest(BaseModel):
@@ -153,9 +160,19 @@ def create_app(
         )
 
     def get(map_id: str) -> _Loaded:
+        """メモリに無ければ、置き場（DuckDB）の記録から読み戻す（ADR 0043）。"""
         loaded = maps.get(map_id)
         if loaded is None:
-            raise ApiError(404, "map_not_found", f"地図が無い：{map_id}")
+            try:
+                found = load_record(cache_dir, map_id)
+            except StoreBusy as exc:
+                raise ApiError(503, "cache_busy", str(exc)) from None
+            if found is None:
+                raise ApiError(404, "map_not_found", f"地図が無い：{map_id}")
+            rec, code_map = found
+            loaded = _Loaded(rec.id, Path(rec.root), code_map, rec.origin, rec.updated_at)
+            with lock:
+                maps[map_id] = loaded
         return loaded
 
     def head(loaded: _Loaded) -> dict[str, Any]:
@@ -165,6 +182,7 @@ def create_app(
             "name": loaded.root.name,
             "summary": ops.summary(loaded.code_map),
             "origin": asdict(loaded.origin),
+            "updated_at": loaded.updated_at,
         }
 
     @app.get("/api/health")
@@ -190,7 +208,7 @@ def create_app(
             ws = open_source(
                 spec, work_dir, lambda host: cred.git_token(secrets, host), remote=remote
             )
-            code_map = index_workspace(ws, cache_dir)
+            code_map, rec = index_and_remember(ws, cache_dir, map_id_for_spec(spec), ops.summary)
         except FileNotFoundError:
             raise ApiError(400, "path_not_found", f"フォルダが無い：{text}") from None
         except GitAuthFailed as exc:
@@ -203,14 +221,35 @@ def create_app(
             raise ApiError(503, "git_unavailable", str(exc)) from None
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
-        loaded = _Loaded(map_id_for_spec(spec), ws.root, code_map, ws.origin)
+        loaded = _Loaded(
+            map_id_for_spec(spec), ws.root, code_map, ws.origin, rec.updated_at if rec else None
+        )
         with lock:
             maps[loaded.id] = loaded
         return head(loaded)
 
     @app.get("/api/maps")
     def list_maps() -> dict[str, Any]:
-        items = [head(m) for m in sorted(maps.values(), key=lambda m: str(m.root))]
+        """置き場に残した記録（新しい順）と、置き場を持たないときのメモリの地図。"""
+        try:
+            records = list_records(cache_dir)
+        except StoreBusy as exc:
+            raise ApiError(503, "cache_busy", str(exc)) from None
+        items = [
+            {
+                "id": r.id,
+                "root": r.root,
+                "name": Path(r.root).name,
+                "summary": r.summary,
+                "origin": asdict(r.origin),
+                "updated_at": r.updated_at,
+            }
+            for r in records
+        ]
+        seen = {i["id"] for i in items}
+        items += [
+            head(m) for m in sorted(maps.values(), key=lambda m: str(m.root)) if m.id not in seen
+        ]
         return {"total": len(items), "items": items}
 
     @app.get("/api/maps/{map_id}")

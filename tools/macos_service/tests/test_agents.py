@@ -45,7 +45,7 @@ def test_logs_go_to_files_under_library_logs() -> None:
 
 def test_plists_carry_no_secrets_only_path() -> None:
     for p in (server_plist(layout()), update_plist(layout())):
-        assert set(p["EnvironmentVariables"]) == {"PATH"}
+        assert set(p["EnvironmentVariables"]) <= {"PATH", "TANSAKU_DATA_DIR"}
         text = plistlib.dumps(p).decode().lower()
         for word in ("token", "api_key", "secret", "password"):
             assert word not in text
@@ -72,3 +72,19 @@ def test_plists_serialize() -> None:
 def test_path_env_keeps_tool_dirs_first_and_drops_duplicates() -> None:
     got = path_env(["/opt/homebrew/bin/npm", "/opt/homebrew/bin/node", "/Users/me/.local/bin/uv"])
     assert got == "/opt/homebrew/bin:/Users/me/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+def test_server_uses_the_data_dir_of_the_dev_clone() -> None:
+    lay = Layout.default(
+        Path("/Users/me"),
+        uv="/u/uv",
+        path="/usr/bin",
+        uid=501,
+        data_dir=Path("/Users/me/dev/tansaku/data"),
+    )
+    env = server_plist(lay)["EnvironmentVariables"]
+    assert env["TANSAKU_DATA_DIR"] == "/Users/me/dev/tansaku/data"
+
+
+def test_without_data_dir_the_server_env_is_only_path() -> None:
+    assert set(server_plist(layout())["EnvironmentVariables"]) == {"PATH"}

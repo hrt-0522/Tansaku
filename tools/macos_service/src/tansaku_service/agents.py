@@ -26,9 +26,12 @@ class Layout:
     path: str
     uid: int
     port: int = PORT
+    data_dir: Path | None = None  # Tansaku のデータの置き場（ADR 0043）。None は Tansaku の既定
 
     @classmethod
-    def default(cls, home: Path, *, uv: str, path: str, uid: int) -> Layout:
+    def default(
+        cls, home: Path, *, uv: str, path: str, uid: int, data_dir: Path | None = None
+    ) -> Layout:
         data = home / ".local" / "share" / "tansaku"
         return cls(
             app_dir=data / "app",
@@ -38,6 +41,7 @@ class Layout:
             uv=uv,
             path=path,
             uid=uid,
+            data_dir=data_dir,
         )
 
     def plist_path(self, label: str) -> Path:
@@ -56,6 +60,13 @@ def path_env(tools: Iterable[str]) -> str:
     return ":".join(dirs)
 
 
+def _server_env(layout: Layout) -> dict[str, str]:
+    env = {"PATH": layout.path}
+    if layout.data_dir is not None:
+        env["TANSAKU_DATA_DIR"] = str(layout.data_dir)
+    return env
+
+
 def server_plist(layout: Layout) -> dict[str, Any]:
     """サーバー（API と画面）：ログインで起動し、落ちたら起き直す。127.0.0.1 だけで待つ。"""
     return {
@@ -72,7 +83,7 @@ def server_plist(layout: Layout) -> dict[str, Any]:
             str(layout.port),
         ],
         "WorkingDirectory": str(layout.app_dir),
-        "EnvironmentVariables": {"PATH": layout.path},
+        "EnvironmentVariables": _server_env(layout),
         "RunAtLoad": True,
         "KeepAlive": True,
         "ThrottleInterval": 10,

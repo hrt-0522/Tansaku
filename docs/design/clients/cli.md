@@ -26,7 +26,7 @@ uv run tansaku roadmap <フォルダ>                 # 読み方のロードマ
 
 どのコマンドも `--json` で JSON を出す。
 
-地図は `maps.duckdb` に残し、読むファイルの中身が同じなら作り直さず使い回す（[ADR 0026](../../adr/0026-map-cache-by-content.md)）。場所は `--cache-dir`、無ければ環境変数 `TANSAKU_CACHE_DIR`、無ければ `~/.cache/tansaku`。`--no-cache` で残さず毎回作る。
+地図は `maps.duckdb` に残し、読むファイルの中身が同じなら作り直さず使い回す（[ADR 0026](../../adr/0026-map-cache-by-content.md)）。置き場は `--data-dir`、無ければ環境変数 `TANSAKU_DATA_DIR`、無ければリポジトリの `data/`（ソースから動かすとき。入れたものなら `~/.local/share/tansaku/data`）。前の名前の `--cache-dir`・`TANSAKU_CACHE_DIR` も受ける。前の置き場 `~/.cache/tansaku` に残っていれば最初に移す（[ADR 0043](../../adr/0043-data-dir-in-duckdb.md)）。`--no-cache` で残さず毎回作る。
 
 ## 2. 流れの出し方
 
