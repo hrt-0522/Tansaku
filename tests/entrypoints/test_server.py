@@ -466,3 +466,22 @@ def test_ソースは地図のファイルの行だけを返す(client: TestClie
     bad = client.get(f"/api/maps/{map_id}/source", params={"file": "../../pyproject.toml"})
     assert bad.status_code == 404
     assert bad.json()["error"]["code"] == "file_not_in_map"
+
+
+def test_推測した構造を依存と比べる(client: TestClient, map_id: str) -> None:
+    body = {
+        "groups": [
+            {"name": "全体", "places": ["sample_app/"]},
+            {"name": "処理", "places": ["sample_app/services/"]},
+        ],
+        "arrows": [{"src": "全体", "dst": "処理"}],
+    }
+    res = client.post(f"/api/maps/{map_id}/reflexion", json=body)
+    assert res.status_code == 200
+    assert res.json()["matches"][0]["src"] == "全体"
+    bad = client.post(
+        f"/api/maps/{map_id}/reflexion",
+        json={"groups": body["groups"], "arrows": [{"src": "全体", "dst": "無い"}]},
+    )
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "invalid_groups"

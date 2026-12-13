@@ -5,12 +5,22 @@ import { useState, type ReactNode } from "react";
 import { api, type Feature, type Folder, type ModuleCard } from "../api";
 import { Loc } from "../components/Loc";
 import { SourceView } from "../components/SourceView";
+import { EMPTY_STRUCTURE, StructureCheck, type Structure } from "../components/StructureCheck";
 import type { ViewId, Zoom } from "../route";
 import { Status, useAsync } from "../useAsync";
 import { FlowView } from "./FlowView";
 import { IoView } from "./IoView";
 
-type Saved = { step: number; answers: Record<string, string>; revealed: string[]; module?: string; entry?: string };
+type Stop = { file: string; line: number };
+type Saved = {
+  step: number;
+  answers: Record<string, string>;
+  revealed: string[];
+  module?: string;
+  entry?: string;
+  structure?: Structure;
+  trail?: Record<string, Stop[]>; // 入口ごとの、たどった道（ソースを開いた場所の並び）
+};
 
 const store = (mapId: string) => `tansaku:guide:${mapId}`;
 const load = (mapId: string): Saved => ({
@@ -86,14 +96,37 @@ export function GuideView({ mapId, onOpen }: Props) {
         </ol>
         <span className="small muted">答えた問い {answered}</span>
       </div>
-      {step.n === 1 && <Step1 mapId={mapId} ask={ask("arch")} next={() => go(2)} />}
+      {step.n === 1 && (
+        <Step1
+          mapId={mapId}
+          ask={ask("arch")}
+          structure={saved.structure ?? EMPTY_STRUCTURE}
+          onStructure={(structure) => save({ structure })}
+          next={() => go(2)}
+        />
+      )}
       {step.n === 2 && (
         <Step2 mapId={mapId} module={saved.module} onModule={(module) => save({ module })} ask={ask} next={() => go(3)} />
       )}
       {step.n === 3 && (
         <Step3 mapId={mapId} entry={saved.entry} onEntry={(entry) => save({ entry })} ask={ask} next={() => go(4)} />
       )}
-      {step.n === 4 && <Step4 mapId={mapId} entry={saved.entry} ask={ask} back={() => go(3)} next={() => go(5)} />}
+      {step.n === 4 && (
+        <Step4
+          mapId={mapId}
+          entry={saved.entry}
+          ask={ask}
+          trail={(saved.entry && saved.trail?.[saved.entry]) || []}
+          onStop={(stop) => {
+            if (!saved.entry) return;
+            const prev = saved.trail?.[saved.entry] ?? [];
+            if (prev.some((x) => x.file === stop.file && x.line === stop.line)) return;
+            save({ trail: { ...saved.trail, [saved.entry]: [...prev, stop] } });
+          }}
+          back={() => go(3)}
+          next={() => go(5)}
+        />
+      )}
       {step.n === 5 && <Step5 mapId={mapId} entry={saved.entry} ask={ask} back={() => go(3)} next={() => go(6)} onOpen={onOpen} />}
       {step.n === 6 && <Step6 mapId={mapId} ask={ask} again={() => go(3)} />}
     </div>
@@ -158,8 +191,11 @@ function Question({ ask, question, answer }: { ask: Ask; question: string; answe
 }
 
 // 段 1：フォルダの木
-function Step1({ mapId, ask, next }: { mapId: string; ask: Ask; next: () => void }) {
+type Step1Props = { mapId: string; ask: Ask; structure: Structure; onStructure: (s: Structure) => void; next: () => void };
+
+function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
   const tree = useAsync(() => api.tree(mapId), [mapId]);
+  const [src, setSrc] = useState<{ file: string; focus: [number, number] }>();
   const layers = useAsync(() => api.layers(mapId), [mapId]);
   const answer = (
     <Status s={layers}>
@@ -198,16 +234,26 @@ function Step1({ mapId, ask, next }: { mapId: string; ask: Ask; next: () => void
           </button>
         }
       />
-      <section className="guide-material card">
+      <section className="guide-material">
         <h3>フォルダの木（本体だけ。テスト・見本・スパイクは外しています）</h3>
         <Status s={tree}>
           {(t) => (
-            <FolderTree
-              items={t.items}
-              layers={ask.revealed ? Object.fromEntries((layers.data?.layers ?? []).map((ly) => [ly.id, ly.title])) : undefined}
-            />
+            <>
+              <FolderTree
+                items={t.items}
+                layers={ask.revealed ? Object.fromEntries((layers.data?.layers ?? []).map((ly) => [ly.id, ly.title])) : undefined}
+              />
+              <StructureCheck
+                mapId={mapId}
+                folders={t.items}
+                value={structure}
+                onChange={onStructure}
+                onSource={(file, line) => setSrc({ file, focus: [line, line] })}
+              />
+            </>
           )}
         </Status>
+        {src && <SourceView mapId={mapId} file={src.file} focus={src.focus} title="食い違い・合うつながりの場所" />}
       </section>
     </div>
   );
@@ -453,10 +499,28 @@ function NeedEntry({ n, back }: { n: number; back: () => void }) {
 }
 
 // 段 4：入口から追う
-function Step4(p: { mapId: string; entry?: string; ask: (id: string) => Ask; back: () => void; next: () => void }) {
+type Step4Props = {
+  mapId: string;
+  entry?: string;
+  ask: (id: string) => Ask;
+  trail: Stop[];
+  onStop: (s: Stop) => void;
+  back: () => void;
+  next: () => void;
+};
+
+function Step4(p: Step4Props) {
   const [zoom, setZoom] = useState<Zoom>(1);
   const [src, setSrc] = useState<{ file: string; focus: [number, number] }>();
   const head = useAsync(() => (p.entry ? api.flow(p.mapId, p.entry, { zoom: 1, depth: 0 }) : Promise.resolve(undefined)), [p.mapId, p.entry]);
+  // 入口から届く関数（段 2 の流れの点）と、そのうちソースを開いたもの
+  const full = useAsync(() => (p.entry ? api.flow(p.mapId, p.entry, { zoom: 2 }) : Promise.resolve(undefined)), [p.mapId, p.entry]);
+  const funcs = Object.values(full.data?.nodes ?? {}).filter((n) => n.kind === "function");
+  const seen = funcs.filter((n) => p.trail.some((t) => t.file === n.file && t.line >= n.line && t.line <= n.line_end));
+  const open = (file: string, line: number) => {
+    setSrc({ file, focus: [line, line] });
+    p.onStop({ file, line });
+  };
   if (!p.entry) return <NeedEntry n={4} back={p.back} />;
   const entryNode = head.data?.entry;
   const shown = src ?? (entryNode && { file: entryNode.file, focus: [entryNode.line, entryNode.line_end] as [number, number] });
@@ -486,7 +550,7 @@ function Step4(p: { mapId: string; entry?: string; ask: (id: string) => Ask; bac
               zoom={zoom}
               onZoom={setZoom}
               onPick={() => {}}
-              onSource={(file, line) => setSrc({ file, focus: [line, line] })}
+              onSource={open}
               bare
             />
           </div>
@@ -498,8 +562,27 @@ function Step4(p: { mapId: string; entry?: string; ask: (id: string) => Ask; bac
         }
       />
       <section className="guide-material">
-        {entryNode && <Loc file={entryNode.file} line={entryNode.line} />}
+        <div className="chips">
+          {entryNode && <Loc file={entryNode.file} line={entryNode.line} onOpen={() => setSrc(undefined)} />}
+          {full.data && (
+            <span className="pill">
+              届く関数 {funcs.length} のうち {seen.length} を見た
+            </span>
+          )}
+        </div>
         {shown && <SourceView mapId={p.mapId} file={shown.file} focus={shown.focus} title={src ? "押した場所" : "入口"} />}
+        {p.trail.length > 0 && (
+          <section className="card trail">
+            <h3>たどった道</h3>
+            <ol className="small">
+              {p.trail.map((t, i) => (
+                <li key={i}>
+                  <Loc file={t.file} line={t.line} onOpen={(file, line) => setSrc({ file, focus: [line, line] })} />
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
       </section>
     </div>
   );

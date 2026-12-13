@@ -67,6 +67,21 @@ class GitTokenRequest(BaseModel):
     value: str
 
 
+class Group(BaseModel):
+    name: str
+    places: list[str]
+
+
+class Arrow(BaseModel):
+    src: str
+    dst: str
+
+
+class ReflexionRequest(BaseModel):
+    groups: list[Group]
+    arrows: list[Arrow]
+
+
 class LlmRequest(BaseModel):
     kind: str
     value: str
@@ -259,6 +274,16 @@ def create_app(
             return guide.module_card(get(map_id).code_map, id)
         except KeyError:
             raise ApiError(404, "module_not_found", f"モジュールが地図に無い：{id}") from None
+
+    @app.post("/api/maps/{map_id}/reflexion")
+    def post_reflexion(map_id: str, req: ReflexionRequest) -> dict[str, Any]:
+        """推測した構造（まとまりと使う向き）を、実際の依存と比べる（ガイドの段 1）。"""
+        code_map = get(map_id).code_map
+        groups = {g.name: g.places for g in req.groups}
+        try:
+            return guide.reflexion(code_map, groups, [(a.src, a.dst) for a in req.arrows])
+        except ValueError as exc:
+            raise ApiError(400, "invalid_groups", str(exc)) from None
 
     @app.get("/api/maps/{map_id}/source")
     def get_source(

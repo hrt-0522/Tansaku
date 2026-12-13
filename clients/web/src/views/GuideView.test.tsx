@@ -39,3 +39,20 @@ test("段を移れて、進み具合を出す", async () => {
   await userEvent.click(screen.getByRole("button", { name: /2 責務/ }));
   expect(screen.getByRole("heading", { name: /モジュールの責務を言葉にする/ })).toBeInTheDocument();
 });
+
+test("段 4 は、届く関数のうち見た数を出す", async () => {
+  localStorage.setItem("tansaku:guide:m", JSON.stringify({ step: 4, answers: {}, revealed: [], entry: "app.api.r", trail: { "app.api.r": [{ file: "a.py", line: 3 }] } }));
+  const node = (id: string, line: number, line_end: number) => ({ id, kind: "function", name: id, file: "a.py", line, line_end });
+  vi.spyOn(api, "flow").mockResolvedValue({
+    entry: node("app.api.r", 1, 5),
+    zoom: 2,
+    hidden: 0,
+    collapsed: {},
+    rows: [],
+    nodes: { "app.api.r": node("app.api.r", 1, 5), "app.crud.c": node("app.crud.c", 10, 12) },
+  });
+  vi.spyOn(api, "source").mockResolvedValue({ file: "a.py", start: 1, end: 1, total: 1, lines: ["x"] });
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  expect(await screen.findByText("届く関数 2 のうち 1 を見た")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "たどった道" })).toBeInTheDocument();
+});
