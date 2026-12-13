@@ -1,0 +1,53 @@
+// 本物のソースを行番号つきで出す。見る範囲（focus）を光らせ、そこまでスクロールする
+import { useEffect, useRef } from "react";
+import { api } from "../api";
+import { Status, useAsync } from "../useAsync";
+
+type Props = { mapId: string; file: string; focus?: [number, number]; title?: string };
+
+const WINDOW = 300; // サーバーは一度に 400 行まで返す。深いところは少し前から取る
+
+export function SourceView({ mapId, file, focus, title }: Props) {
+  const from = focus && focus[0] > WINDOW ? focus[0] - 20 : undefined;
+  const s = useAsync(() => (from ? api.source(mapId, file, from) : api.source(mapId, file)), [mapId, file, from]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current?.querySelector("tr.hl");
+    if (el && box.current) {
+      box.current.scrollTop = (el as HTMLElement).offsetTop - 40;
+    }
+  }, [s.data, focus?.[0]]);
+  return (
+    <section className="source" aria-label="ソース">
+      <div className="source-head">
+        {title && <strong className="small">{title}</strong>}
+        <span className="mono small wrap">{file}</span>
+        {s.data && s.data.end < s.data.total && (
+          <span className="small muted">
+            {s.data.start}–{s.data.end} 行 / {s.data.total}
+          </span>
+        )}
+      </div>
+      <div className="source-body" ref={box}>
+        <Status s={s}>
+          {(src) => (
+            <table className="code">
+              <tbody>
+                {src.lines.map((text, i) => {
+                  const n = src.start + i;
+                  const hl = !!focus && n >= focus[0] && n <= focus[1];
+                  return (
+                    <tr key={n} className={hl ? "hl" : undefined}>
+                      <td className="ln">{n}</td>
+                      <td className="tx">{text || " "}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </Status>
+      </div>
+    </section>
+  );
+}

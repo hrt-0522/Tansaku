@@ -22,7 +22,15 @@ function Target({ row }: { row: FlowRow }) {
   return <span className="mono">「{row.raw}」</span>;
 }
 
-type Props = { mapId: string; entry?: string; zoom: Zoom; onZoom: (z: Zoom) => void; onPick: (entry: string) => void };
+type Props = {
+  mapId: string;
+  entry?: string;
+  zoom: Zoom;
+  onZoom: (z: Zoom) => void;
+  onPick: (entry: string) => void;
+  onSource?: (file: string, line: number) => void; // ガイドでは、押すと横にソースを出す
+  bare?: boolean; // ガイドの中に置くときは見出しを出さない
+};
 
 export function FlowView(props: Props) {
   if (!props.entry) {
@@ -38,16 +46,18 @@ export function FlowView(props: Props) {
   return <FlowBody {...props} entry={props.entry} />;
 }
 
-function FlowBody({ mapId, entry, zoom, onZoom }: Props & { entry: string }) {
+function FlowBody({ mapId, entry, zoom, onZoom, onSource, bare }: Props & { entry: string }) {
   const [external, setExternal] = useState(false);
   const s = useAsync(() => api.flow(mapId, entry, { zoom, external }), [mapId, entry, zoom, external]);
   return (
     <>
       <div className="flow-head">
-        <div>
-          <span className="small muted">入口</span>
-          <h1 className="mono">{entry}</h1>
-        </div>
+        {!bare && (
+          <div>
+            <span className="small muted">入口</span>
+            <h1 className="mono">{entry}</h1>
+          </div>
+        )}
         <div className="segmented" role="group" aria-label="段">
           {ZOOMS.map((z) => (
             <button key={z.z} aria-pressed={zoom === z.z} disabled={!z.ready} title={z.note} onClick={() => onZoom(z.z)}>
@@ -57,18 +67,20 @@ function FlowBody({ mapId, entry, zoom, onZoom }: Props & { entry: string }) {
         </div>
       </div>
       <p className="small muted">{ZOOMS.find((z) => z.z === zoom)?.note}</p>
-      <Status s={s}>{(flow) => <FlowTree flow={flow} external={external} setExternal={setExternal} />}</Status>
+      <Status s={s}>{(flow) => <FlowTree flow={flow} external={external} setExternal={setExternal} onSource={onSource} />}</Status>
     </>
   );
 }
 
-function FlowTree({ flow, external, setExternal }: { flow: Flow; external: boolean; setExternal: (b: boolean) => void }) {
+type TreeProps = { flow: Flow; external: boolean; setExternal: (b: boolean) => void; onSource?: (file: string, line: number) => void };
+
+function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
   const lines = useMemo(() => buildFlowTree(flow.entry.id, flow.rows), [flow]);
   const folded = flow.collapsed.external ?? 0;
   return (
     <>
       <div className="chips">
-        <Loc file={flow.entry.file} line={flow.entry.line} />
+        <Loc file={flow.entry.file} line={flow.entry.line} onOpen={onSource} />
         <span className="pill">つながり {lines.length}</span>
         {flow.zoom === 1 && flow.hidden > 0 && <span className="pill">段 1 で隠した {flow.hidden}</span>}
         {(folded > 0 || external) && flow.zoom === 2 && (
@@ -93,7 +105,7 @@ function FlowTree({ flow, external, setExternal }: { flow: Flow; external: boole
               )}
               {l.row.origin === "llm" && <span className="pill ai">AI の候補</span>}
               <span className="spacer" />
-              {src && <Loc file={src.file} line={l.row.line} />}
+              {src && <Loc file={src.file} line={l.row.line} onOpen={onSource} />}
             </div>
           );
         })}

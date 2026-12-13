@@ -1,5 +1,7 @@
 import type { ViewId } from "../route";
 
+export const GUIDE = { id: "guide" as ViewId, label: "読み方ガイド", sub: "6 つの段で、読む練習をする" };
+
 export const NAV: { id: ViewId; label: string; sub: string }[] = [
   { id: "roadmap", label: "読み方ロードマップ", sub: "迷ったらここから" },
   { id: "arch", label: "アーキテクチャと責務", sub: "層と、モジュールの役目" },
@@ -12,7 +14,16 @@ export const NAV: { id: ViewId; label: string; sub: string }[] = [
 export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: ViewId) => void }) {
   return (
     <nav className="nav" aria-label="見方">
-      <div className="nav-head">見方</div>
+      <button
+        data-view={GUIDE.id}
+        className="nav-item guide-item"
+        aria-current={current === GUIDE.id ? "page" : undefined}
+        onClick={() => onSelect(GUIDE.id)}
+      >
+        <span className="nav-label">{GUIDE.label}</span>
+        <span className="nav-sub">{GUIDE.sub}</span>
+      </button>
+      <div className="nav-head">資料（ガイドの段からも開く）</div>
       {NAV.map((n) => (
         <button
           key={n.id}
@@ -40,9 +51,9 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         <span className="nav-label">設定（LLM の認証）</span>
       </button>
       <p className="nav-foot">
-        迷ったら、上から順に。
+        迷ったら「読み方ガイド」の段 1 から。
         <br />
-        見たい機能があれば「機能一覧」から。
+        資料は、調べたいときに開く。
       </p>
     </nav>
   );

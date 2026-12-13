@@ -102,6 +102,31 @@ export type ModuleUse = { module: string; layer: string; functions: number; file
 export type ExternalUse = { package: string; calls: number; names: string[] };
 export type IoView = { entry: NodeInfo; receives: Received[]; modules: ModuleUse[]; externals: ExternalUse[]; unresolved: number };
 
+export type Folder = {
+  path: string;
+  depth: number;
+  files: number;
+  functions: number;
+  classes: number;
+  all_files: number;
+  all_functions: number;
+  layer: string | null;
+};
+export type ModuleDef = { id: string; kind: string; name: string; line: number; line_end: number; methods: number; callers: number };
+export type ModuleUseEdge = { module: string; layer: string; edges: number };
+export type ModuleCard = {
+  id: string;
+  file: string;
+  line_end: number;
+  layer: string;
+  defs: ModuleDef[];
+  entries: string[];
+  uses: ModuleUseEdge[];
+  used_by: ModuleUseEdge[];
+  externals: { package: string; calls: number }[];
+};
+export type SourceLines = { file: string; start: number; end: number; total: number; lines: string[] };
+
 export type ChatContext = { view: string; entry?: string; zoom?: number };
 export type ChatTurn = { role: "user" | "assistant"; text: string };
 export type ChatAnswer = {
@@ -150,6 +175,9 @@ export const api = {
   roadmap: (id: string, all?: boolean) => call<Roadmap>(`/api/maps/${id}/roadmap${all ? "?all=true" : ""}`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
+  tree: (id: string) => call<{ items: Folder[] }>(`/api/maps/${id}/tree`),
+  module: (id: string, module: string) => call<ModuleCard>(`/api/maps/${id}/module${q({ id: module })}`),
+  source: (id: string, file: string, start?: number) => call<SourceLines>(`/api/maps/${id}/source${q({ file, start })}`),
   chat: (id: string, body: { question: string; context: ChatContext; history: ChatTurn[] }) =>
     call<ChatAnswer>(`/api/maps/${id}/chat`, { method: "POST", body: JSON.stringify(body) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),

@@ -1,7 +1,7 @@
 import { formatRoute, parseRoute } from "./route";
 
 test("空なら地図を選ぶ画面", () => {
-  expect(parseRoute("")).toEqual({ view: "roadmap", zoom: 2 });
+  expect(parseRoute("")).toEqual({ view: "guide", zoom: 2 });
 });
 
 test("地図・見方・入口・段を読む", () => {
@@ -13,8 +13,8 @@ test("地図・見方・入口・段を読む", () => {
   });
 });
 
-test("知らない見方はロードマップにする", () => {
-  expect(parseRoute("#/m/abc/nope").view).toBe("roadmap");
+test("知らない見方はガイドにする", () => {
+  expect(parseRoute("#/m/abc/nope").view).toBe("guide");
 });
 
 test("書いて読むと同じになる", () => {

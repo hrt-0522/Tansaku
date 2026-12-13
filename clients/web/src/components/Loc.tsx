@@ -1,10 +1,14 @@
-// ファイルと行（FR-FL-06）。画面の中のコードの表示はまだ無いので、場所を出してコピーできるようにする
-export function Loc({ file, line }: { file: string; line: number }) {
+// ファイルと行（FR-FL-06）。onOpen があれば押すとソースを出し、無ければ場所をコピーする
+export function Loc({ file, line, onOpen }: { file: string; line: number; onOpen?: (file: string, line: number) => void }) {
   if (!file) return null;
   const short = file.split("/").slice(-1)[0];
   const text = `${file}:${line}`;
   return (
-    <button className="loc mono" title={`${text}（押すとコピー）`} onClick={() => navigator.clipboard?.writeText(text)}>
+    <button
+      className="loc mono"
+      title={onOpen ? `${text}（押すとソースを出す）` : `${text}（押すとコピー）`}
+      onClick={() => (onOpen ? onOpen(file, line) : navigator.clipboard?.writeText(text))}
+    >
       {short}:{line}
     </button>
   );

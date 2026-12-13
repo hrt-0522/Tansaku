@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
+from tansaku.adapters.source.local import LocalSourceFiles
 from tansaku.application.ports import (
     ChatModel,
     CredentialStore,
@@ -30,7 +31,7 @@ from tansaku.application.ports import (
     RepoTooLarge,
     StoreBusy,
 )
-from tansaku.application.usecases import chat
+from tansaku.application.usecases import chat, guide
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
@@ -243,6 +244,34 @@ def create_app(
     @app.get("/api/maps/{map_id}/layers")
     def get_layers(map_id: str) -> dict[str, Any]:
         return ops.layers_view(get(map_id).code_map)
+
+    files = LocalSourceFiles()
+
+    @app.get("/api/maps/{map_id}/tree")
+    def get_tree(map_id: str) -> dict[str, Any]:
+        """本体のフォルダの木（ガイドの段 1）。"""
+        return {"items": guide.tree(get(map_id).code_map)}
+
+    @app.get("/api/maps/{map_id}/module")
+    def get_module(map_id: str, id: str) -> dict[str, Any]:
+        """モジュールの札：定義・呼ぶ先・呼ぶ元（ガイドの段 2）。"""
+        try:
+            return guide.module_card(get(map_id).code_map, id)
+        except KeyError:
+            raise ApiError(404, "module_not_found", f"モジュールが地図に無い：{id}") from None
+
+    @app.get("/api/maps/{map_id}/source")
+    def get_source(
+        map_id: str, file: str, start: int = 1, end: int | None = None
+    ) -> dict[str, Any]:
+        """地図にあるファイルの行。画面に見せるだけで、LLM には送らない。"""
+        loaded = get(map_id)
+        try:
+            return guide.source_lines(
+                loaded.code_map, loaded.root, files, file, start=start, end=end
+            )
+        except (guide.NotInMap, OSError):
+            raise ApiError(404, "file_not_in_map", f"地図に無いファイル：{file}") from None
 
     @app.post("/api/maps/{map_id}/chat")
     async def post_chat(map_id: str, req: ChatRequest) -> dict[str, Any]:
