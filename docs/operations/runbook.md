@@ -18,6 +18,7 @@ meta:
 | LaunchAgent | `~/Library/LaunchAgents/dev.tansaku.server.plist`（サーバー）・`dev.tansaku.update.plist`（更新） |
 | ログ | `~/Library/Logs/Tansaku/server.log`・`update.log` |
 | 動かしている main の sha | `~/.local/share/tansaku/deployed-sha` |
+| 地図とワークスペース | `~/.cache/tansaku/maps.duckdb`・`~/.cache/tansaku/workspaces/`（取り込み元のコピー。全体 10 GiB まで、超えたら古いものから消す。消しても次の取り込みで作り直す） |
 
 - サーバー：ログインで起動し、落ちたら 10 秒おいて起き直す（`KeepAlive`）
 - 更新：5 分おきに `origin/main` を確かめ、進んでいれば取り込み（`git reset --hard`）、Python の依存と画面を作り直し、サーバーを起き直させる。作るのが落ちたら、動いているサーバーはそのままにし、次の回にやり直す
@@ -31,7 +32,7 @@ meta:
 uv run --project tools/macos_service tansaku-service install
 ```
 
-要るもの：`uv`・`git`・`npm`（`node`）。GitHub からの取り込みは、`git` の認証（キーチェーン）をそのまま使う。
+要るもの：`uv`・`git`・`npm`（`node`）。動かす専用のクローンの更新は、`git` の認証（キーチェーン）をそのまま使う。画面から読む非公開のリポジトリは、それとは別に、画面の設定で入れた Git の鍵を使う（手元の git の設定は読まない。[ADR 0041](../adr/0041-workspace-copy.md)）。
 
 ## 3. 様子を見る
 
@@ -48,6 +49,7 @@ tail -f ~/Library/Logs/Tansaku/update.log
 | 画面が開かない | `status` を見る。`server.log` の最後を読む |
 | 何度も起き直している | `server.log` の例外を直して main に入れる。急ぐときは `launchctl kickstart -k gui/$(id -u)/dev.tansaku.server` |
 | main を入れたのに変わらない | `update.log` の「落ちた」を読む。すぐ取り込むなら `launchctl kickstart gui/$(id -u)/dev.tansaku.update` |
+| URL から取り込めない | 画面の誤りの文を見る。`git_auth_failed` なら設定で Git の鍵を入れる。ssh の URL はエージェントの鍵を使うので、LaunchAgent から使えないときは https の URL と鍵にする |
 | 8780 が使われている | `lsof -iTCP:8780 -sTCP:LISTEN` で何が使っているかを見る |
 | plist やクローンが壊れた | `install` をもう一度動かす |
 

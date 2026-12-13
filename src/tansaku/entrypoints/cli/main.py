@@ -1,6 +1,7 @@
-"""CLI：手元のフォルダから地図を作り、数・入口・流れ・届かない関数・読み方のロードマップを出す。
+"""CLI：手元のフォルダか Git の URL から地図を作り、数・入口・流れ・届かない関数・読み方のロードマップを出す。
 
-対象のコードは動かさない（読むだけ）。LLM は使わない。
+取り込み元は Tansaku のワークスペースにコピーしてから読む（ADR 0041）。対象のコードは動かさない。
+LLM は使わない。
 """
 
 from __future__ import annotations
@@ -8,17 +9,20 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from tansaku.application.ports import FetchFailed, GitUnavailable, RepoTooLarge, StoreBusy
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import flow
 from tansaku.application.usecases.operations import roadmap_view
 from tansaku.application.usecases.roadmap import roadmap
+from tansaku.domain.intake import SourceRejected, classify_source
 from tansaku.domain.map import CodeMap, EdgeKind
-from tansaku.entrypoints.composition import index
+from tansaku.entrypoints.composition import index_workspace, open_source, workspaces_dir
 
 
 def _print(data: Any, as_json: bool, lines: list[str]) -> None:
@@ -142,6 +146,32 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _token(host: str) -> str | None:
+    """非公開のリポジトリの鍵：画面で入れたもの（OS のキーチェーン）。無ければ None。"""
+    from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
+    from tansaku.application.usecases.credentials import git_token
+
+    return git_token(KeyringCredentialStore(), host)
+
+
+def _load(args: argparse.Namespace) -> CodeMap | None:
+    """取り込み元をワークスペースに用意して地図を作る。だめなら理由を stderr に出して None。"""
+    cache = _cache_dir(args)
+    work = workspaces_dir(cache)
+    try:
+        spec = classify_source(args.path, args.ref)
+        ws = open_source(spec, work, _token)
+        return index_workspace(ws, cache)
+    except FileNotFoundError:
+        print(f"フォルダが無い：{args.path}", file=sys.stderr)
+    except (SourceRejected, FetchFailed, RepoTooLarge, GitUnavailable, StoreBusy) as exc:
+        print(str(exc), file=sys.stderr)
+    finally:
+        if cache is None:
+            shutil.rmtree(work, ignore_errors=True)
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tansaku", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -153,10 +183,11 @@ def main(argv: list[str] | None = None) -> int:
         ("roadmap", "読み方のロードマップ"),
     ]:
         p = sub.add_parser(name, help=text)
-        p.add_argument("path", type=Path)
+        p.add_argument("path", help="手元のフォルダか Git の URL（https://・ssh://・git@）")
         if name == "flow":
             p.add_argument("entry")
             p.add_argument("--depth", type=int, default=None)
+        p.add_argument("--ref", default=None, help="Git のブランチ・タグ・コミット")
         p.add_argument("--json", action="store_true")
         p.add_argument("--cache-dir", default=None, help="地図を残す場所")
         p.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
@@ -167,7 +198,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "serve":
         return _serve(args)
-    m = index(args.path, _cache_dir(args))
+    m = _load(args)
+    if m is None:
+        return 2
     if args.command == "map":
         return _map(m, args.json)
     if args.command == "entries":

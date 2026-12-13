@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +18,25 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
-from tansaku.application.ports import ChatModel, CredentialStore, LlmFailed, StoreBusy
+from tansaku.application.ports import (
+    ChatModel,
+    CredentialStore,
+    FetchFailed,
+    GitAuthFailed,
+    GitUnavailable,
+    LlmFailed,
+    Origin,
+    RepositorySource,
+    RepoTooLarge,
+    StoreBusy,
+)
 from tansaku.application.usecases import chat
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
+from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
-from tansaku.entrypoints.composition import index
+from tansaku.entrypoints.composition import index_workspace, open_source, workspaces_dir
 
 
 class ApiError(Exception):
@@ -40,10 +52,18 @@ class _Loaded:
     id: str
     root: Path
     code_map: CodeMap
+    origin: Origin
 
 
 class MapRequest(BaseModel):
-    path: str
+    source: str | None = None  # URL か手元のフォルダ（ADR 0041）
+    path: str | None = None  # 前の形。source が無いときだけ使う
+    ref: str | None = None
+
+
+class GitTokenRequest(BaseModel):
+    host: str
+    value: str
 
 
 class LlmRequest(BaseModel):
@@ -74,14 +94,23 @@ def map_id_for(root: Path) -> str:
     return hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
 
 
+def map_id_for_spec(spec: Spec) -> str:
+    """地図の id：手元は元のフォルダ、Git は（リポジトリ・ref）から決まる。"""
+    if isinstance(spec, GitSpec):
+        return hashlib.sha256(f"git:{spec.key}#{spec.ref or ''}".encode()).hexdigest()[:16]
+    return map_id_for(Path(spec.path))
+
+
 def create_app(
     cache_dir: Path | None = None,
     static_dir: Path | None = None,
     credentials: CredentialStore | None = None,
     chat_model: ChatModel | None = None,
+    remote: RepositorySource | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Tansaku", version="0.0.1")
     secrets: CredentialStore = credentials or KeyringCredentialStore()
+    work_dir = workspaces_dir(cache_dir)
     maps: dict[str, _Loaded] = {}
     lock = threading.Lock()
 
@@ -119,6 +148,7 @@ def create_app(
             "root": str(loaded.root),
             "name": loaded.root.name,
             "summary": ops.summary(loaded.code_map),
+            "origin": asdict(loaded.origin),
         }
 
     @app.get("/api/health")
@@ -127,16 +157,37 @@ def create_app(
 
     @app.post("/api/maps")
     def create_map(req: MapRequest) -> dict[str, Any]:
-        """手元のフォルダから地図を作る（中身が同じなら置き場から使い回す）。"""
-        root = Path(req.path).expanduser()
-        if not root.is_dir():
-            raise ApiError(400, "path_not_found", f"フォルダが無い：{req.path}")
-        root = root.resolve()
+        """取り込み元（URL か手元のフォルダ）をワークスペースに用意し、地図を作る（ADR 0041）。
+
+        中身が同じなら置き場から使い回す。
+        """
+        text = req.source or req.path
+        if not text:
+            raise ApiError(
+                400, "invalid_source", "取り込み元（URL か手元のフォルダ）を入れてください"
+            )
         try:
-            code_map = index(root, cache_dir)
+            spec = classify_source(text, req.ref)
+        except SourceRejected as exc:
+            raise ApiError(400, "invalid_source", str(exc)) from None
+        try:
+            ws = open_source(
+                spec, work_dir, lambda host: cred.git_token(secrets, host), remote=remote
+            )
+            code_map = index_workspace(ws, cache_dir)
+        except FileNotFoundError:
+            raise ApiError(400, "path_not_found", f"フォルダが無い：{text}") from None
+        except GitAuthFailed as exc:
+            raise ApiError(401, "git_auth_failed", str(exc)) from None
+        except FetchFailed as exc:
+            raise ApiError(502, "fetch_failed", str(exc)) from None
+        except RepoTooLarge as exc:
+            raise ApiError(413, "repo_too_large", str(exc)) from None
+        except GitUnavailable as exc:
+            raise ApiError(503, "git_unavailable", str(exc)) from None
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
-        loaded = _Loaded(map_id_for(root), root, code_map)
+        loaded = _Loaded(map_id_for_spec(spec), ws.root, code_map, ws.origin)
         with lock:
             maps[loaded.id] = loaded
         return head(loaded)
@@ -226,6 +277,21 @@ def create_app(
     @app.delete("/api/settings/llm")
     def delete_llm() -> dict[str, Any]:
         return cred.clear(secrets)
+
+    @app.get("/api/settings/git")
+    def get_git() -> dict[str, Any]:
+        return cred.git_status(secrets)
+
+    @app.put("/api/settings/git")
+    def put_git(req: GitTokenRequest) -> dict[str, Any]:
+        try:
+            return cred.git_save(secrets, req.host, req.value)
+        except cred.InvalidCredential as exc:
+            raise ApiError(400, "invalid_credential", str(exc)) from None
+
+    @app.delete("/api/settings/git/{host}")
+    def delete_git(host: str) -> dict[str, Any]:
+        return cred.git_clear(secrets, host)
 
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="web")

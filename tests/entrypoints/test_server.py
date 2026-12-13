@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
-from tansaku.application.ports import LlmFailed, StoreBusy, ToolSpec
+from tansaku.application.ports import FetchFailed, LlmFailed, StoreBusy, ToolSpec
 from tansaku.application.usecases.credentials import CredentialStoreUnavailable
 from tansaku.entrypoints.server.app import create_app
 
@@ -261,7 +261,7 @@ def test_地図のファイルが使われていれば_503(
     def busy(*_a: object, **_k: object) -> None:
         raise StoreBusy("ほかの Tansaku が地図のファイルを使っています")
 
-    monkeypatch.setattr(server, "index", busy)
+    monkeypatch.setattr(server, "index_workspace", busy)
     res = client.post("/api/maps", json={"path": SAMPLE})
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "cache_busy"
@@ -270,3 +270,177 @@ def test_地図のファイルが使われていれば_503(
 def test_ロードマップは_all_で全部(client: TestClient, map_id: str) -> None:
     body = client.get(f"/api/maps/{map_id}/roadmap", params={"all": "true"}).json()
     assert all(step["omitted"] == 0 for step in body["steps"])
+
+
+# --- 取り込み元（ADR 0041）---
+
+
+def test_source_で手元のフォルダを渡すとコピーを読む(client: TestClient, tmp_path: Path) -> None:
+    body = client.post("/api/maps", json={"source": SAMPLE}).json()
+    assert body["summary"]["entry_points"] == 4
+    assert body["name"] == "sample_repo"
+    assert body["root"].startswith(str(tmp_path))  # ワークスペース（コピー）
+    assert body["origin"]["kind"] == "local"
+    assert body["origin"]["source"] == str(Path(SAMPLE).resolve())
+    assert set(body["origin"]["excluded"]) >= {"secret", "too_large", "binary", "symlink"}
+
+
+def test_source_が先で_path_は後(client: TestClient, tmp_path: Path) -> None:
+    body = client.post("/api/maps", json={"source": SAMPLE, "path": str(tmp_path / "x")}).json()
+    assert body["origin"]["source"] == str(Path(SAMPLE).resolve())
+
+
+def test_path_だけでも今まで通り(client: TestClient, map_id: str) -> None:
+    again = client.post("/api/maps", json={"source": SAMPLE}).json()
+    assert again["id"] == map_id
+
+
+def test_受けない_URL_は_400(client: TestClient) -> None:
+    for bad in ["file:///etc", "http://github.com/a/b", "https://u:p@example.com/a/b"]:
+        res = client.post("/api/maps", json={"source": bad})
+        assert res.status_code == 400, bad
+        assert res.json()["error"]["code"] == "invalid_source"
+        assert "p@" not in res.json()["error"]["message"]
+
+
+def test_source_も_path_も無ければ_400(client: TestClient) -> None:
+    res = client.post("/api/maps", json={})
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "invalid_source"
+
+
+class FakeRemote:
+    """Git の取り込みの偽物：見本のリポジトリをコピーして返す。"""
+
+    def __init__(self, base: Path) -> None:
+        self.base = base
+        self.seen: list[object] = []
+        self.fail: Exception | None = None
+
+    def prepare(self, spec: object):  # type: ignore[no-untyped-def]
+        import shutil
+
+        from tansaku.application.ports import Origin, Workspace
+        from tansaku.domain.intake import REASONS, GitSpec
+
+        assert isinstance(spec, GitSpec)
+        self.seen.append(spec)
+        if self.fail:
+            raise self.fail
+        root = self.base / spec.name
+        if not root.exists():
+            shutil.copytree(SAMPLE, root)
+        return Workspace(
+            root=root,
+            repo="git:" + spec.key,
+            origin=Origin("git", spec.url, spec.ref, "a" * 40, dict.fromkeys(REASONS, 0), {}),
+        )
+
+
+@pytest.fixture
+def remote(tmp_path: Path) -> FakeRemote:
+    return FakeRemote(tmp_path / "remote")
+
+
+@pytest.fixture
+def git_client(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat, remote: FakeRemote
+) -> TestClient:
+    return TestClient(
+        create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat, remote=remote)
+    )
+
+
+def test_Git_の_URL_から地図を作る(git_client: TestClient, remote: FakeRemote) -> None:
+    res = git_client.post(
+        "/api/maps", json={"source": "https://github.com/acme/shop.git", "ref": "v1"}
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["name"] == "shop"
+    assert body["origin"] == {
+        "kind": "git",
+        "source": "https://github.com/acme/shop.git",
+        "ref": "v1",
+        "commit": "a" * 40,
+        "excluded": body["origin"]["excluded"],
+        "samples": {},
+    }
+    assert body["summary"]["entry_points"] == 4
+    same = git_client.post(
+        "/api/maps", json={"source": "https://github.com/acme/shop", "ref": "v1"}
+    )
+    assert same.json()["id"] == body["id"]
+    other = git_client.post("/api/maps", json={"source": "https://github.com/acme/shop"})
+    assert other.json()["id"] != body["id"]
+
+
+@pytest.mark.parametrize(
+    ("exc", "status", "code"),
+    [
+        ("auth", 401, "git_auth_failed"),
+        ("fetch", 502, "fetch_failed"),
+        ("large", 413, "repo_too_large"),
+        ("nogit", 503, "git_unavailable"),
+    ],
+)
+def test_取り込みの誤り(
+    git_client: TestClient, remote: FakeRemote, exc: str, status: int, code: str
+) -> None:
+    from tansaku.application.ports import FetchFailed, GitAuthFailed, GitUnavailable, RepoTooLarge
+
+    remote.fail = {
+        "auth": GitAuthFailed("鍵が要ります"),
+        "fetch": FetchFailed("つながらない"),
+        "large": RepoTooLarge("大きすぎる"),
+        "nogit": GitUnavailable("git が無い"),
+    }[exc]
+    res = git_client.post("/api/maps", json={"source": "https://github.com/acme/shop"})
+    assert res.status_code == status
+    assert res.json()["error"]["code"] == code
+
+
+TOKEN = "ghp_" + "x" * 36
+
+
+def test_Git_の鍵を入れて末尾_4_文字だけ返す(
+    client: TestClient, secrets: MemoryCredentialStore
+) -> None:
+    assert client.get("/api/settings/git").json() == {"items": []}
+    res = client.put("/api/settings/git", json={"host": "GitHub.com", "value": TOKEN})
+    assert res.status_code == 200
+    assert res.json() == {"items": [{"host": "github.com", "last4": "xxxx"}]}
+    assert TOKEN not in res.text
+    assert TOKEN in secrets.values()
+    assert client.delete("/api/settings/git/github.com").json() == {"items": []}
+    assert TOKEN not in secrets.values()
+
+
+def test_Git_の鍵のおかしな入力は_400(client: TestClient) -> None:
+    for body in [{"host": "-evil", "value": TOKEN}, {"host": "github.com", "value": "a b c"}]:
+        res = client.put("/api/settings/git", json=body)
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == "invalid_credential"
+        assert TOKEN not in res.text
+
+
+def test_Git_の鍵は取り込みに渡る(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    import tansaku.entrypoints.server.app as server
+
+    seen: dict[str, object] = {}
+
+    def fake_open(spec: object, work_dir: Path, token_for, remote=None):  # type: ignore[no-untyped-def]
+        seen["token"] = token_for("github.com")
+        raise FetchFailed("止める")
+
+    c = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    c.put("/api/settings/git", json={"host": "github.com", "value": TOKEN})
+    mp = pytest.MonkeyPatch()
+    mp.setattr(server, "open_source", fake_open)
+    try:
+        c.post("/api/maps", json={"source": "https://github.com/acme/private"})
+    finally:
+        mp.undo()
+    assert seen["token"] == TOKEN

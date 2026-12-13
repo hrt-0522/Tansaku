@@ -64,6 +64,7 @@ Application Creator の ADR と同じ形にする。
 | [0039](0039-macos-launchagent.md) | MacBook では launchd の LaunchAgent で常駐させ、動かす専用のクローンを main に合わせる | 決めた | 2026-12-14 |
 | [0041](0041-predict-then-check.md) | 読む練習は「自分で予想して書く → 地図で確かめる」で進め、答えは地図からプログラムが出す | 決めた | 2026-12-13 |
 | [0040](0040-agent-sdk-without-builtin-tools.md) | チャットの Agent SDK は、組み込みの道具も手元の設定も持たせず、地図の道具だけで動かす | 決めた | 2026-12-14 |
+| [0041](0041-workspace-copy.md) | 取り込み元をワークスペースにコピーしてから読み、Git の URL も受ける | 決めた | 2026-12-14 |
 
 ## 企画とスパイクの判断との対応
 

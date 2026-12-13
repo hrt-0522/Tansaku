@@ -17,6 +17,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 
 - 127.0.0.1 だけで待つ。ほかの機械からは読めない
 - OpenAPI は `GET /openapi.json`、読める形は `GET /docs`（FastAPI が出す）
+- 取り込み元は、置き場の `workspaces/` にコピーしてから読む。元のフォルダは書き換えない（[ADR 0041](../adr/0041-workspace-copy.md)）
 - 地図は CLI と同じ置き場（`--cache-dir`・`TANSAKU_CACHE_DIR`・`~/.cache/tansaku`）に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
 - 作った画面のファイルが `entrypoints/server/web/` にあれば、`/` で配る（[ADR 0033](../adr/0033-web-client-tech.md)）
 
@@ -25,7 +26,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | 操作 | すること | 中で呼ぶもの |
 |---|---|---|
 | `GET /api/health` | 動いているか | ― |
-| `POST /api/maps` `{"path": "<フォルダ>"}` | 手元のフォルダから地図を作り、`id`・`root`・`name`・`summary` を返す。同じフォルダは同じ `id`。画面は Git の URL の取り込み（Issue #94）に合わせて `{"source": 値, "path": 値}` を送る | `composition.index` |
+| `POST /api/maps` `{"source": "<Git の URL か手元のフォルダ>", "ref": "<ブランチ・タグ・40 文字のコミット。無くてよい>"}` | 取り込み元をワークスペースにコピーし（[ADR 0041](../adr/0041-workspace-copy.md)）、地図を作る。返すのは `id`・`root`（ワークスペースの場所）・`name`・`summary`・`origin`。`origin` は `kind`（`git` か `local`）・`source`（渡したもの）・`ref`・`commit`・`excluded`（除いた理由ごとの数：`secret`・`too_large`・`binary`・`symlink`・`submodule`・`ignored`）・`samples`（理由ごとの例。20 まで）。`id` は、手元は元のフォルダ、Git は（リポジトリ・ref）から決まる。前の形の `{"path"}` も受ける（`source` が先。画面は両方を送る） | `composition.open_source`・`composition.index_workspace` |
 | `GET /api/maps` | 作った地図の一覧 | ― |
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
@@ -38,6 +39,9 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
+| `GET /api/settings/git` | 非公開のリポジトリの鍵が入っているホスト。`{"items": [{"host", "last4"}]}` | `credentials.git_status` |
+| `PUT /api/settings/git` | 本文 `{"host": "github.com", "value": "<トークン>"}`。ホストごとにキーチェーンに残す。取り込みのときだけ git の子のプロセスの環境に入れる | `credentials.git_save` |
+| `DELETE /api/settings/git/{host}` | そのホストの鍵を消す | `credentials.git_clear` |
 | `GET /api/maps/{id}/roadmap?all=` | 読み方のロードマップ（[roadmap.md](roadmap.md) の 3 節の形）。`all=true` で上限を外し、全部を返す（画面の「ほか N 件を見る」） | `operations.roadmap_view` |
 
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
@@ -53,6 +57,11 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | code | HTTP | いつ |
 |---|---|---|
 | `path_not_found` | 400 | `POST /api/maps` のフォルダが無い |
+| `invalid_source` | 400 | 受けない取り込み元（`http://`・`file://`・鍵入りの URL・おかしな ref・手元のフォルダに ref など）か、`source` も `path` も無い |
+| `git_auth_failed` | 401 | リポジトリが無いか、非公開で鍵が無い・違う |
+| `repo_too_large` | 413 | 取り込むものが上限（1 GiB・20 万ファイル）を超えた |
+| `fetch_failed` | 502 | 取り込めなかった（つながらない・ref が無い・時間切れ）。文の URL の利用者の部分は伏せる |
+| `git_unavailable` | 503 | git のコマンドが無い |
 | `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |
@@ -67,4 +76,3 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 
 - 入口の返すもの・投げる例外（#81）、段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、答えの点を真ん中の画面で光らせる、MCP からの質問
 - CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
-- Git の URL からの取り込み（FR-IN-02）

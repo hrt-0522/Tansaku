@@ -69,3 +69,39 @@ def test_消すと_使えなくなる(store: MemoryCredentialStore) -> None:
     cred.save(store, "api_key", KEY)
     assert cred.clear(store) == {"configured": False, "kind": None, "last4": None}
     assert store.values() == []
+
+
+# --- Git の鍵（ADR 0041）---
+
+from tansaku.application.usecases import credentials as gc
+
+
+def test_Git_の鍵はホストごと() -> None:
+    from tansaku.adapters.secrets.memory import MemoryCredentialStore
+
+    s = MemoryCredentialStore()
+    gc.git_save(s, "github.com", "ghp_" + "a" * 36)
+    gc.git_save(s, "git.example.com", "glpat-" + "b" * 20)
+    assert gc.git_status(s) == {
+        "items": [
+            {"host": "git.example.com", "last4": "bbbb"},
+            {"host": "github.com", "last4": "aaaa"},
+        ]
+    }
+    assert gc.git_token(s, "github.com") == "ghp_" + "a" * 36
+    assert gc.git_token(s, "gitlab.com") is None
+    gc.git_clear(s, "github.com")
+    assert gc.git_token(s, "github.com") is None
+    assert [i["host"] for i in gc.git_status(s)["items"]] == ["git.example.com"]
+
+
+def test_Git_の鍵の置き場が使えなければ_None() -> None:
+    class Broken:
+        def get(self, name: str) -> str | None:
+            raise gc.CredentialStoreUnavailable("無い")
+
+        def set(self, name: str, value: str) -> None: ...
+
+        def delete(self, name: str) -> None: ...
+
+    assert gc.git_token(Broken(), "github.com") is None

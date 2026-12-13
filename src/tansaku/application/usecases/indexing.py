@@ -47,10 +47,18 @@ def index_repository(
     return code_map
 
 
-def map_key(root: Path, frameworks: Sequence[FrameworkAdapter], snapshot: SourceSnapshot) -> MapKey:
-    """地図の鍵：（フォルダの場所・中身の指紋・形の版・アダプターの組）。"""
+def map_key(
+    root: Path,
+    frameworks: Sequence[FrameworkAdapter],
+    snapshot: SourceSnapshot,
+    repo: str | None = None,
+) -> MapKey:
+    """地図の鍵：（リポジトリ・中身の指紋・形の版・アダプターの組）。
+
+    repo はワークスペースの出どころ（ADR 0041）。無ければフォルダの場所。
+    """
     return MapKey(
-        str(root.resolve()),
+        repo or str(root.resolve()),
         snapshot.fingerprint(root),
         SCHEMA_VERSION,
         tuple(fw.name for fw in frameworks),
@@ -63,9 +71,10 @@ def index_cached(
     frameworks: Sequence[FrameworkAdapter],
     store: GraphStore,
     snapshot: SourceSnapshot,
+    repo: str | None = None,
 ) -> CodeMap:
     """同じ鍵の地図が置き場にあれば使い回す。無ければ作って残す（ADR 0026）。"""
-    key = map_key(root, frameworks, snapshot)
+    key = map_key(root, frameworks, snapshot, repo)
     if store.has(key):
         cached = store.load(key)
         if cached is not None:
