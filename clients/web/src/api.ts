@@ -164,6 +164,20 @@ export type LayerGraph = {
   edges: { src: string; dst: string; count: number; direction: "down" | "skip" | "reverse" | "side" | "free"; examples: DepExample[] }[];
 };
 export type Progress = { items: Record<string, unknown>; updated_at: Record<string, string> };
+export type ModuleInsight = { role: string; detail: string; layer?: string | null; key_defs: string[]; unverified: string[]; origin: "llm" };
+export type Insights = {
+  consent: boolean | null;
+  status: "idle" | "running" | "done" | "failed";
+  progress: { done: number; total: number };
+  error: string | null;
+  overview: { purpose: string; how_to_read: string; start_at: string[]; unverified: string[]; origin: "llm" } | null;
+  modules: Record<string, ModuleInsight>;
+  features: Record<string, { name: string; summary: string; unverified: string[]; origin: "llm" }>;
+  dropped: number;
+  omitted: number;
+  source_sent: boolean;
+  prompt_version?: string;
+};
 export type SourceLines = { file: string; start: number; end: number; total: number; lines: string[] };
 
 export type ChatContext = { view: string; entry?: string; zoom?: number };
@@ -229,6 +243,10 @@ export const api = {
   progress: (id: string) => call<Progress>(`/api/maps/${id}/progress`),
   putProgress: (id: string, key: string, value: unknown) =>
     call<Progress>(`/api/maps/${id}/progress/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
+  insights: (id: string) => call<Insights>(`/api/maps/${id}/insights`),
+  insightsConsent: (id: string, allow: boolean) =>
+    call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow }) }),
+  startInsights: (id: string) => call<Insights>(`/api/maps/${id}/insights`, { method: "POST" }),
   llm: () => call<LlmStatus>("/api/settings/llm"),
   saveLlm: (kind: LlmKind, value: string) =>
     call<LlmStatus>("/api/settings/llm", { method: "PUT", body: JSON.stringify({ kind, value }) }),
