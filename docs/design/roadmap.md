@@ -27,6 +27,8 @@ meta:
 - [Measuring Neural Efficiency of Program Comprehension（ビーコンとチャンキングの fMRI での確かめ）](https://www.se.cs.uni-saarland.de/publications/docs/SPP+17.pdf)
 - [Identifying Key Classes for Initial Software Comprehension（依存のグラフから最初に読むクラスを選ぶ）](https://conf.researchr.org/details/icse-2023/icse-2023-technical-track/29/Identifying-Key-Classes-for-Initial-Software-Comprehension-Can-We-Do-It-Better-)
 
+この表は「何を読むか」を選ぶための根拠。選んだものを「どう読むか」（予想して確かめる問い）と、研究のくわしい出典は [読む練習](reading-practice.md) にある。
+
 ## 2. 選び方
 
 どれも地図だけから決まる。並びの同点は id の順で決め、同じ地図ならいつも同じものが出る。
