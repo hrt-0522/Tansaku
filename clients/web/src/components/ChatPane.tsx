@@ -1,16 +1,21 @@
 // 右のペイン：Claude と話す（ADR 0035）。答えは地図への問い合わせだけから作り、AI の印を付ける
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, type ChatAnswer, type ChatContext, type ChatTurn } from "../api";
+import { api, ApiError, type ChatAnswer, type ChatContext, type ChatTurn, type LlmStatus } from "../api";
 import { Loc } from "./Loc";
 
 type Msg = { role: "user"; text: string } | { role: "assistant"; text: string; a: ChatAnswer } | { role: "error"; text: string; code: string };
 
 const HISTORY = 6;
 
-type Props = { mapId: string; label: string; context: ChatContext; onSettings: () => void };
+type Props = { mapId: string; label: string; context: ChatContext; onSettings: () => void; onClose?: () => void };
 
-export function ChatPane({ mapId, label, context, onSettings }: Props) {
+export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [auth, setAuth] = useState<LlmStatus>();
+  useEffect(() => {
+    api.llm().then(setAuth, () => setAuth({ configured: false, kind: null, last4: null }));
+  }, []);
+  const noAuth = auth !== undefined && !auth.configured;
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -43,12 +48,27 @@ export function ChatPane({ mapId, label, context, onSettings }: Props) {
   return (
     <aside className="chat" aria-label="Claude と話す">
       <div className="chat-head">
-        <strong>Claude と話す</strong>
+        <div className="row">
+          <strong>Claude と話す</strong>
+          {onClose && (
+            <button className="icon-btn" onClick={onClose} aria-label="チャットを閉じる" title="閉じる">
+              ×
+            </button>
+          )}
+        </div>
         <span className="muted small">今見ているもの</span>
         <span className="ctx mono">{label}</span>
       </div>
       <div className="chat-body">
-        {msgs.length === 0 && (
+        {noAuth && (
+          <div className="notice">
+            <p className="small">LLM の認証がまだ入っていません。設定で、Claude の setup token か API キーを入れると話せます。</p>
+            <button className="secondary" onClick={onSettings}>
+              設定を開く
+            </button>
+          </div>
+        )}
+        {msgs.length === 0 && !noAuth && (
           <p className="muted small">地図への問い合わせだけから答えます。コードの本文は送りません。今見ているものを添えて聞きます。</p>
         )}
         {msgs.map((m, i) => (
@@ -61,8 +81,15 @@ export function ChatPane({ mapId, label, context, onSettings }: Props) {
         <label className="sr-only" htmlFor="q">
           質問
         </label>
-        <input id="q" placeholder="この画面について聞く" value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} />
-        <button type="submit" disabled={busy || q.trim() === ""}>
+        <input
+          id="q"
+          placeholder={noAuth ? "認証を入れると使えます" : "この画面について聞く"}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          maxLength={2000}
+          disabled={noAuth}
+        />
+        <button type="submit" disabled={busy || noAuth || q.trim() === ""}>
           送る
         </button>
       </form>

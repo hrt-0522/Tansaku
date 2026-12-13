@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type MapHead } from "./api";
 import { ChatPane } from "./components/ChatPane";
 import { NAV, Nav } from "./components/Nav";
+import { Splitter, usePaneWidth } from "./components/Splitter";
 import { TopBar } from "./components/TopBar";
 import { formatRoute, parseRoute, type Route } from "./route";
 import { ArchView } from "./views/ArchView";
@@ -23,8 +24,18 @@ function useRoute(): [Route, (r: Route) => void] {
   return [route, (r) => (location.hash = formatRoute(r))];
 }
 
+const NAV_W = { initial: 240, min: 180, max: 360 };
+const CHAT_W = { initial: 340, min: 260, max: 640 };
+
 export function App() {
   const [route, go] = useRoute();
+  const [navW, setNavW] = usePaneWidth("nav", NAV_W.initial, NAV_W.min, NAV_W.max);
+  const [chatW, setChatW] = usePaneWidth("chat", CHAT_W.initial, CHAT_W.min, CHAT_W.max);
+  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("tansaku:chat") !== "closed");
+  const showChat = (open: boolean) => {
+    setChatOpen(open);
+    localStorage.setItem("tansaku:chat", open ? "open" : "closed");
+  };
   const [head, setHead] = useState<MapHead>();
   const [lost, setLost] = useState(false);
   useEffect(() => {
@@ -62,7 +73,10 @@ export function App() {
     <div className="app">
       <TopBar head={head} onHome={home} onSettings={() => go({ ...route, view: "settings" })} />
       <div className="body">
-        <Nav current={route.view} onSelect={(view) => go({ ...route, view })} />
+        <div className="pane" style={{ width: navW }}>
+          <Nav current={route.view} onSelect={(view) => go({ ...route, view })} />
+        </div>
+        <Splitter label="左の見方の幅" value={navW} min={NAV_W.min} max={NAV_W.max} onChange={setNavW} />
         <main className="main">
           {route.view === "roadmap" && <RoadmapView mapId={route.mapId} onFlow={flow} />}
           {route.view === "arch" && <ArchView mapId={route.mapId} />}
@@ -74,22 +88,34 @@ export function App() {
               entry={route.entry}
               zoom={route.zoom}
               onZoom={(zoom) => go({ ...route, zoom })}
-              onPick={() => go({ ...route, view: "entries" })}
+              onPick={(entry) => go({ ...route, entry })}
             />
           )}
           {route.view === "io" && (
-            <IoView mapId={route.mapId} entry={route.entry} onPick={() => go({ ...route, view: "entries" })} onFlow={flow} />
+            <IoView mapId={route.mapId} entry={route.entry} onPick={(entry) => go({ ...route, entry })} onFlow={flow} />
           )}
           {route.view === "settings" && (
             <SettingsView />
           )}
         </main>
-        <ChatPane
-          mapId={route.mapId}
-          label={context}
-          context={{ view: route.view, entry: route.entry, zoom: route.zoom }}
-          onSettings={() => go({ ...route, view: "settings" })}
-        />
+        {chatOpen ? (
+          <>
+            <Splitter label="右のチャットの幅" value={chatW} min={CHAT_W.min} max={CHAT_W.max} onChange={setChatW} reverse />
+            <div className="pane" style={{ width: chatW }}>
+              <ChatPane
+                mapId={route.mapId}
+                label={context}
+                context={{ view: route.view, entry: route.entry, zoom: route.zoom }}
+                onSettings={() => go({ ...route, view: "settings" })}
+                onClose={() => showChat(false)}
+              />
+            </div>
+          </>
+        ) : (
+          <button className="chat-rail" onClick={() => showChat(true)} aria-label="Claude と話すを開く">
+            Claude と話す
+          </button>
+        )}
       </div>
     </div>
   );

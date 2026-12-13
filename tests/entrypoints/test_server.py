@@ -265,3 +265,8 @@ def test_地図のファイルが使われていれば_503(
     res = client.post("/api/maps", json={"path": SAMPLE})
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "cache_busy"
+
+
+def test_ロードマップは_all_で全部(client: TestClient, map_id: str) -> None:
+    body = client.get(f"/api/maps/{map_id}/roadmap", params={"all": "true"}).json()
+    assert all(step["omitted"] == 0 for step in body["steps"])

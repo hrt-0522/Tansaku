@@ -12,7 +12,7 @@ from typing import Any
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.inout import entry_io
-from tansaku.application.usecases.roadmap import roadmap
+from tansaku.application.usecases.roadmap import NO_LIMITS, is_aside_module, roadmap
 from tansaku.application.usecases.zoom import zoom_flow
 from tansaku.domain.map import CodeMap, EdgeKind, Node, NodeKind
 
@@ -180,9 +180,9 @@ def unreachable(code_map: CodeMap, *, offset: int = 0, limit: int | None = None)
     return _page(items, offset, limit)
 
 
-def roadmap_view(code_map: CodeMap) -> dict[str, Any]:
-    """読み方のロードマップ（docs/design/roadmap.md の 3 節の形）。"""
-    r = roadmap(code_map)
+def roadmap_view(code_map: CodeMap, *, all_items: bool = False) -> dict[str, Any]:
+    """読み方のロードマップ（docs/design/roadmap.md の 3 節の形）。all_items で上限を外す。"""
+    r = roadmap(code_map, NO_LIMITS if all_items else None)
     return {
         "functions": r.functions,
         "reachable": r.reachable,
@@ -204,7 +204,11 @@ def roadmap_view(code_map: CodeMap) -> dict[str, Any]:
 
 def features_view(code_map: CodeMap) -> dict[str, Any]:
     """機能の一覧（LLM を使わない分。ADR 0037）。"""
-    items = [dict(f.__dict__) for f in architecture.features(code_map)]
+    paths = {n.id: n.path for n in code_map.nodes}
+    items = [
+        {**f.__dict__, "aside": is_aside_module(f.module, paths.get(f.module, ""))}
+        for f in architecture.features(code_map)
+    ]
     return _page(items, 0, None)
 
 

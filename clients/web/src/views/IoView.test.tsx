@@ -47,9 +47,11 @@ test("外のライブラリの名前は 4 つまで出し、残りは開ける",
   expect(screen.getByText("Session")).toBeInTheDocument();
 });
 
-test("入口が無ければ選ぶところへ", async () => {
-  const pick = vi.fn();
-  render(<IoView mapId="m" onPick={pick} onFlow={() => {}} />);
-  await userEvent.click(screen.getByRole("button", { name: /エントリーポイントから選ぶ/ }));
-  expect(pick).toHaveBeenCalled();
+test("入口が無ければ、何を見る画面かと、入口の選び方を出す", async () => {
+  vi.spyOn(api, "roadmap").mockResolvedValue({ functions: 0, reachable: 0, covered: 0, steps: [] });
+  vi.spyOn(api, "entries").mockResolvedValue({ total: 0, offset: 0, limit: 500, items: [] });
+  render(<IoView mapId="m" onPick={() => {}} onFlow={() => {}} />);
+  expect(screen.getByText(/受け取るもの/)).toBeInTheDocument();
+  expect(await screen.findByText(/おすすめできる入口がありません/)).toBeInTheDocument();
+  expect(screen.getByLabelText("入口を探す")).toBeInTheDocument();
 });

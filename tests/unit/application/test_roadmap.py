@@ -1,6 +1,6 @@
 """読み方のロードマップ：地図からプログラムが、何から・どの順で・どの粒度で読むかを選ぶ。"""
 
-from tansaku.application.usecases.roadmap import Limits, roadmap
+from tansaku.application.usecases.roadmap import Limits, is_aside_module, roadmap
 from tansaku.domain.map import (
     CodeMap,
     Confidence,
@@ -188,3 +188,23 @@ def test_見本は確かめる段で使う() -> None:
     assert ("docs_src.tutorial.demo", "app.api.read") in [
         (i.node_id, i.target) for i in r.step("check").items
     ]
+
+
+def test_モノレポの名前でも_テスト・見本・スパイクは全体の形に入れない() -> None:
+    m = sample()
+    for i in [
+        "spikes/graph_index/tests.test_x",
+        "tests/fixtures/cli/cliapp.main",
+        "spikes/graph_index/graph_index_spike.cli",
+    ]:
+        m.nodes.append(mod(i))
+        m.nodes.append(fn(i + ".f"))
+    r = roadmap(m)
+    got = ids(r, "overview")
+    assert not any(g.startswith(("spikes", "tests")) for g in got), got
+
+
+def test_名前に出ないフォルダでも_ファイルの場所でテスト・見本とみなす() -> None:
+    assert is_aside_module("pkg_c", "tests/fixtures/monorepo/c/pkg_c/__init__.py")
+    assert is_aside_module("scripts.compare", "spikes/graph_index/scripts/compare.py")
+    assert not is_aside_module("app.main", "src/app/main.py")

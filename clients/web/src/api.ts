@@ -80,6 +80,7 @@ export type Feature = {
   entries: string[];
   reach: number;
   named_by: string;
+  aside: boolean; // テスト・使い方の見本・スパイクの機能
 };
 
 export type Layer = { id: string; title: string; role: string; rank: number | null; modules: string[]; by: string };
@@ -135,7 +136,9 @@ const q = (params: Record<string, string | number | undefined>) => {
 };
 
 export const api = {
-  createMap: (path: string) => call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ path }) }),
+  // source は GitHub の URL か手元のフォルダ。今のサーバーは path を読むので両方を送る（Issue #94）
+  createMap: (source: string) =>
+    call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
   listMaps: () => call<Page<MapHead>>("/api/maps"),
   map: (id: string) => call<MapHead>(`/api/maps/${id}`),
   entries: (id: string, p: { framework?: string; offset?: number; limit?: number } = {}) =>
@@ -144,7 +147,7 @@ export const api = {
     call<FlowView>(`/api/maps/${id}/flow${q({ entry, zoom: o.zoom, external: o.external ? "true" : undefined, depth: o.depth })}`),
   io: (id: string, entry: string) => call<IoView>(`/api/maps/${id}/io${q({ entry })}`),
   unreachable: (id: string) => call<Page<Unreached>>(`/api/maps/${id}/unreachable`),
-  roadmap: (id: string) => call<Roadmap>(`/api/maps/${id}/roadmap`),
+  roadmap: (id: string, all?: boolean) => call<Roadmap>(`/api/maps/${id}/roadmap${all ? "?all=true" : ""}`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
   chat: (id: string, body: { question: string; context: ChatContext; history: ChatTurn[] }) =>

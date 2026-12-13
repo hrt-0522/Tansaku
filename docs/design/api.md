@@ -25,20 +25,20 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | 操作 | すること | 中で呼ぶもの |
 |---|---|---|
 | `GET /api/health` | 動いているか | ― |
-| `POST /api/maps` `{"path": "<フォルダ>"}` | 手元のフォルダから地図を作り、`id`・`root`・`name`・`summary` を返す。同じフォルダは同じ `id` | `composition.index` |
+| `POST /api/maps` `{"path": "<フォルダ>"}` | 手元のフォルダから地図を作り、`id`・`root`・`name`・`summary` を返す。同じフォルダは同じ `id`。画面は Git の URL の取り込み（Issue #94）に合わせて `{"source": 値, "path": 値}` を送る | `composition.index` |
 | `GET /api/maps` | 作った地図の一覧 | ― |
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
 | `GET /api/maps/{id}/flow?entry=&zoom=&external=&depth=` | 入口からの流れを段で絞ったもの（`rows`・`hidden`・`collapsed`）と、出てくる点の場所（`nodes`）。`zoom` は 1（層をまたぐ呼び出しだけ。飛ばした点は `via`）か 2（既定。全部）。外の呼び出しは既定で畳み、`collapsed.external` に数を出す。`external=true` で出す | `operations.flow_view`（`usecases/zoom.py`） |
 | `GET /api/maps/{id}/io?entry=` | 入口の入出力と依存（ADR 0038）。`receives`（本文の形 `body`・依存の注入 `depends`。注入の先の注入は `depth` 2 以上）、`modules`（届く点の入ったモジュール・層・数）、`externals`（外のライブラリを一番上の名前でまとめ、呼ぶ数と名前）、`unresolved`（結べないつながりの数） | `operations.io_view`（`usecases/inout.py`） |
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
-| `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)） | `operations.features_view` |
+| `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)）。`aside` はテスト・見本・スパイクの機能か（名前とファイルの場所で決める） | `operations.features_view` |
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
 | `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）だけから答える（ADR 0035・0040）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか） | `chat.ask`（`usecases/chat.py`） |
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
-| `GET /api/maps/{id}/roadmap` | 読み方のロードマップ（[roadmap.md](roadmap.md) の 3 節の形） | `operations.roadmap_view` |
+| `GET /api/maps/{id}/roadmap?all=` | 読み方のロードマップ（[roadmap.md](roadmap.md) の 3 節の形）。`all=true` で上限を外し、全部を返す（画面の「ほか N 件を見る」） | `operations.roadmap_view` |
 
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
 - `summary` は `files`（モジュールの数）・`nodes`（種類ごと）・`calls`（状態ごと）・`entry_points`・`frameworks`（フレームワークごとの入口の数）・`unreached_functions`

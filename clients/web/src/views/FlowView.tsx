@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, type FlowRow, type FlowView as Flow } from "../api";
+import { EntryPicker } from "../components/EntryPicker";
 import { Loc } from "../components/Loc";
 import { buildFlowTree } from "../flowTree";
 import type { Zoom } from "../route";
@@ -21,18 +22,17 @@ function Target({ row }: { row: FlowRow }) {
   return <span className="mono">「{row.raw}」</span>;
 }
 
-type Props = { mapId: string; entry?: string; zoom: Zoom; onZoom: (z: Zoom) => void; onPick: () => void };
+type Props = { mapId: string; entry?: string; zoom: Zoom; onZoom: (z: Zoom) => void; onPick: (entry: string) => void };
 
 export function FlowView(props: Props) {
   if (!props.entry) {
     return (
-      <div className="view-head">
-        <h1>処理フローの追跡</h1>
-        <p className="muted">入口を選ぶと、そこからの流れを出します。</p>
-        <button className="secondary" onClick={props.onPick}>
-          エントリーポイントから選ぶ
-        </button>
-      </div>
+      <EntryPicker mapId={props.mapId} title="処理フローの追跡" what="流れ" onPick={props.onPick}>
+        <p className="muted">
+          入口（URL やコマンドなど、外から呼ばれる関数）を 1 つ選ぶと、そこから呼ばれる関数を、呼ばれる順に木で出します。
+          はじめは「段 1」で層をまたぐところだけを見て、全体の筋をつかみます。分かってきたら「段 2」で関数を全部見ます。
+        </p>
+      </EntryPicker>
     );
   }
   return <FlowBody {...props} entry={props.entry} />;
