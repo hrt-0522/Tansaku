@@ -16,7 +16,9 @@ test("押すと見方が変わる", async () => {
   expect(seen).toEqual(["entries"]);
 });
 
-test("問題モードはまだ押せない", () => {
-  render(<Nav current="roadmap" onSelect={() => {}} />);
-  expect(screen.getByRole("button", { name: /問題モード/ })).toBeDisabled();
+test("問題モードを開ける", async () => {
+  const seen: string[] = [];
+  render(<Nav current="guide" onSelect={(v) => seen.push(v)} />);
+  await userEvent.click(screen.getByRole("button", { name: /問題モード/ }));
+  expect(seen).toEqual(["quiz"]);
 });

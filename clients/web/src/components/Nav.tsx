@@ -37,10 +37,14 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         </button>
       ))}
       <hr />
-      <button className="nav-item" disabled data-view="quiz">
-        <span className="nav-label">
-          問題モード <span className="pill">あとで</span>
-        </span>
+      <button
+        className="nav-item"
+        data-view="quiz"
+        aria-current={current === "quiz" ? "page" : undefined}
+        onClick={() => onSelect("quiz")}
+      >
+        <span className="nav-label">問題モード</span>
+        <span className="nav-sub">ガイドの段で、予想してから確かめる</span>
       </button>
       <button
         className="nav-item"

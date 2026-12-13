@@ -1,0 +1,21 @@
+import { highlightLines } from "./highlight";
+
+test("行ごとに色の付いた HTML を返し、行をまたぐ文字列も閉じ直す", () => {
+  const out = highlightLines(['def f():', '    """一行目', '    二行目"""', "    return 1"], "a.py");
+  expect(out).toHaveLength(4);
+  expect(out[0]).toContain('<span class="hljs-keyword">def</span>');
+  // 2 行目と 3 行目は、どちらも文字列の色の中にある
+  expect(out[1]).toMatch(/<span class="hljs-string">.*一行目<\/span>$/);
+  expect(out[2]).toMatch(/^<span class="hljs-string">.*二行目/);
+  expect(out[3]).toContain('<span class="hljs-keyword">return</span>');
+});
+
+test("HTML の文字は逃がす", () => {
+  const [line] = highlightLines(["x = '<b>'"], "a.py");
+  expect(line).toContain("&lt;b&gt;");
+  expect(line).not.toContain("<b>");
+});
+
+test("Python でないファイルは色を付けず、逃がすだけ", () => {
+  expect(highlightLines(["a < b"], "pyproject.toml")).toEqual(["a &lt; b"]);
+});
