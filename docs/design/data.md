@@ -27,6 +27,7 @@ meta:
 | status | `resolved`・`candidate`・`unresolved`・`external`（[ADR 0007](../adr/0007-edge-status.md)） |
 | reason | なぜその状態か（`getattr`・`dict_dispatch`・`inherited`・`super`・`llm` など）。定義し直しは、最初の定義から 2 つ目からの定義への `depends`・`resolved`・`redefinition` |
 | raw・line | 元の書き方と行（結べないつながりを見せるため） |
+| target | 外のつながりが指す名前（例 `sqlmodel.Session.add`・`builtins.len`）。入出力の「外のライブラリ」に使う（[ADR 0038](../adr/0038-entry-io-from-map.md)） |
 | origin | 誰が足したか：`program` か `llm` |
 | confidence | 確からしさ：`high`・`medium`・`low`（LLM が足したときに要る） |
 
@@ -67,6 +68,6 @@ meta:
 ## 7. 地図の鍵と版
 
 - 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
-- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 1
+- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 2（外のつながりに `target` を足した。[ADR 0038](../adr/0038-entry-io-from-map.md)）
 - 手元のフォルダでは、コミットの代わりに中身の指紋（読む役が開くファイルの相対パスと中身の sha256）を入れ、リポジトリはフォルダの絶対パスにする。同じ鍵の地図があれば作り直さず使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
 - 残す期間は、置き場の詳細設計で決める

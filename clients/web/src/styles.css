@@ -132,3 +132,11 @@ td { padding: 8px 14px; border-top: 1px solid var(--line2); }
 @media (max-width: 900px) {
   .nav, .chat { max-width: none; flex-basis: 100%; border: 0; border-bottom: 1px solid var(--line); }
 }
+.pill.warn { background: #fdecea; color: #b3261e; margin-left: 6px; }
+span.chip { min-height: 0; padding: 2px 8px; }
+.ext { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ext:first-of-type { border-top: 0; }
+.io-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(360px, 1.5fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
+.io-grid th, .nowrap { white-space: nowrap; }
+@media (max-width: 1200px) { .io-grid { grid-template-columns: 1fr; } }
+.io-grid .card { min-width: 0; overflow-x: auto; }

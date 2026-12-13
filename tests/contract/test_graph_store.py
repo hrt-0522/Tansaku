@@ -52,7 +52,9 @@ def sample() -> CodeMap:
                 confidence=Confidence.LOW,
             ),
             Edge("d", None, EdgeKind.CALLS, EdgeStatus.UNRESOLVED, reason="dynamic", raw="f()"),
-            Edge("e", None, EdgeKind.CALLS, EdgeStatus.EXTERNAL, raw="print"),
+            Edge(
+                "e", None, EdgeKind.CALLS, EdgeStatus.EXTERNAL, raw="print", target="builtins.print"
+            ),
             Edge("f", "a", EdgeKind.IMPORTS, EdgeStatus.RESOLVED),
         ],
         entry_points=[
