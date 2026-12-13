@@ -61,6 +61,7 @@ Application Creator の ADR と同じ形にする。
 | [0036](0036-redefinition-node-ids.md) | 同じ名前で定義し直した関数は行で区別し、最初の定義から結ぶ | 決めた | 2026-12-13 |
 | [0037](0037-features-and-layers-without-llm.md) | LLM を使わない機能は入口のモジュールでまとめ、層はモジュールの名前で分ける | 決めた | 2026-12-13 |
 | [0038](0038-entry-io-from-map.md) | 入口の入出力と依存は地図から数え、外のつながりに指す名前を残す | 決めた | 2026-12-13 |
+| [0039](0039-macos-launchagent.md) | MacBook では launchd の LaunchAgent で常駐させ、動かす専用のクローンを main に合わせる | 決めた | 2026-12-14 |
 
 ## 企画とスパイクの判断との対応
 

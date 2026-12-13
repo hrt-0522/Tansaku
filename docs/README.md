@@ -49,7 +49,7 @@ Tansaku そのものを作るための文書。置き方は Textbook Creator（`
 | 詳細設計 | 評価の設計 | 抜けのなさ（見本のリポジトリとの比べ）と、名付け・説明の採点 | ― | ある（[evaluation.md](design/evaluation.md)） |
 | 詳細設計 | セキュリティ | 守るもの（社内のコード・鍵）・入口・脅威・手当て・残るリスク | 脅威モデル | ある（[security.md](design/security.md)） |
 | 品質の確かめ | テストの方針 | テストの種類の使い分けと、CI で回すもの | ― | ある（[testing.md](development/testing.md)） |
-| 運用 | 運用の手順 | 起動・更新・止まったときの対応 | 手順書 | まだ：最初の版を動かす前（`operations/runbook.md`） |
+| 運用 | 運用の手順 | 起動・更新・止まったときの対応 | 手順書 | ある：[operations/runbook.md](operations/runbook.md) |
 | 運用 | 監視の目標 | 何を見て、どうなったら知らせるか | SLO | まだ：バックエンドで動かす前（`operations/slo.md`） |
 | 運用 | 障害の振り返り | 起きたこと・原因・直したこと | ポストモーテム | まだ：起きたら（`operations/incidents/`） |
 | 運用 | リリースとバージョン | バージョンの付け方と変更の記録 | ― | まだ：最初の版を出す前（`development/releases.md`） |

@@ -1,0 +1,65 @@
+import plistlib
+from pathlib import Path
+
+from tansaku_service.agents import SERVER_LABEL, UPDATE_LABEL, Layout
+from tansaku_service.cli import install, uninstall
+from tansaku_service.deploy import Failed
+
+
+class FakeRunner:
+    def __init__(self, loaded: bool = False) -> None:
+        self.calls: list[list[str]] = []
+        self.loaded = loaded
+
+    def __call__(self, args: list[str], cwd: Path | None = None) -> str:
+        self.calls.append(args)
+        if args[:2] == ["launchctl", "bootout"] and not self.loaded:
+            raise Failed("読み込まれていない")
+        if "rev-parse" in args:
+            return "abc\n"
+        return ""
+
+
+def lay(tmp_path: Path) -> Layout:
+    return Layout.default(tmp_path, uv="uv", path="/usr/bin", uid=501)
+
+
+def test_install_clones_builds_writes_agents_and_loads_them(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    run = FakeRunner()
+    install(layout, "https://github.com/o/r.git", run, wait=lambda _: True)
+    flat = [" ".join(c) for c in run.calls]
+    assert any(c.startswith("git clone") and c.endswith(str(layout.app_dir)) for c in flat)
+    assert any("npm run build" in c for c in flat)
+    for label in (SERVER_LABEL, UPDATE_LABEL):
+        path = layout.plist_path(label)
+        assert plistlib.loads(path.read_bytes())["Label"] == label
+        assert f"launchctl bootstrap gui/501 {path}" in flat
+    assert layout.log_dir.is_dir()
+    assert layout.state_file.read_text().strip() == "abc"
+
+
+def test_install_again_reuses_clone_and_reloads(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    (layout.app_dir / ".git").mkdir(parents=True)
+    run = FakeRunner(loaded=True)
+    install(layout, "https://github.com/o/r.git", run, wait=lambda _: True)
+    flat = [" ".join(c) for c in run.calls]
+    assert not any(c.startswith("git clone") for c in flat)
+    boot = [i for i, c in enumerate(flat) if "bootout" in c]
+    strap = [i for i, c in enumerate(flat) if "bootstrap" in c]
+    assert boot and strap and max(boot) < min(strap)
+
+
+def test_uninstall_unloads_and_removes_agents_but_keeps_clone(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    layout.agents_dir.mkdir(parents=True)
+    (layout.app_dir / ".git").mkdir(parents=True)
+    for label in (SERVER_LABEL, UPDATE_LABEL):
+        layout.plist_path(label).write_bytes(b"")
+    run = FakeRunner(loaded=True)
+    uninstall(layout, run)
+    assert not layout.plist_path(SERVER_LABEL).exists()
+    assert not layout.plist_path(UPDATE_LABEL).exists()
+    assert layout.app_dir.is_dir()
+    assert sum("bootout" in " ".join(c) for c in run.calls) == 2
