@@ -95,3 +95,25 @@ def test_流れの段_3_はまだ_400(client: TestClient, map_id: str) -> None:
     )
     assert res.status_code == 400
     assert res.json()["error"]["code"] == "zoom_not_ready"
+def test_機能一覧(client: TestClient, map_id: str) -> None:
+    body = client.get(f"/api/maps/{map_id}/features").json()
+    assert body["total"] == len(body["items"])
+    assert sum(len(f["entries"]) for f in body["items"]) == 4
+    assert {"id", "name", "module", "framework", "entries", "reach", "named_by"} <= set(
+        body["items"][0]
+    )
+
+
+def test_層(client: TestClient, map_id: str) -> None:
+    body = client.get(f"/api/maps/{map_id}/layers").json()
+    assert body["layers"][0]["id"] == "api"
+    assert "violations" in body
+
+
+def test_画面のファイルを配る(tmp_path: Path) -> None:
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<!doctype html><title>t</title>", encoding="utf-8")
+    c = TestClient(create_app(cache_dir=tmp_path, static_dir=web))
+    assert "<title>t</title>" in c.get("/").text
+    assert c.get("/api/health").json() == {"status": "ok"}
