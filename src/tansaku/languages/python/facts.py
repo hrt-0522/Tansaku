@@ -87,6 +87,7 @@ class DefFact:
     param_types: dict[str, Expr] = field(default_factory=dict)  # 型注釈
     returns: Expr | None = None  # 戻り値の型注釈
     signature_calls: list[Call] = field(default_factory=list)  # 既定値・型注釈の中の呼び出し
+    redefines: str | None = None  # 同じ名前で定義し直したとき、最初の定義の qualname
 
 
 @dataclass
