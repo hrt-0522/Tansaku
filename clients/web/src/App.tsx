@@ -9,6 +9,7 @@ import { EntriesView } from "./views/EntriesView";
 import { FeaturesView } from "./views/FeaturesView";
 import { FlowView } from "./views/FlowView";
 import { Placeholder } from "./views/Placeholder";
+import { SettingsView } from "./views/SettingsView";
 import { RoadmapView } from "./views/RoadmapView";
 import { StartView } from "./views/StartView";
 
@@ -70,7 +71,7 @@ export function App() {
             <Placeholder title="入出力と依存関係" text="選んだ入口が受け取るもの・返すもの・頼るモジュールを出します。もうすぐ使えます。" />
           )}
           {route.view === "settings" && (
-            <Placeholder title="設定：LLM の認証" text="Tansaku 用に発行したセットアップトークンか API キーを入れます。もうすぐ使えます。" />
+            <SettingsView />
           )}
         </main>
         <ChatPane context={context} />

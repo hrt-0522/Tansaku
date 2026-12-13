@@ -132,3 +132,11 @@ td { padding: 8px 14px; border-top: 1px solid var(--line2); }
 @media (max-width: 900px) {
   .nav, .chat { max-width: none; flex-basis: 100%; border: 0; border-bottom: 1px solid var(--line); }
 }
+.settings { max-width: 640px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 12px; }
+.settings .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kinds { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.kind-opt { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.kind-opt input { margin-top: 4px; }
+.block { display: block; margin-top: 2px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field input { padding: 8px 10px; border: 1px solid #d5d5cf; border-radius: 8px; font-size: 14px; }

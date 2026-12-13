@@ -12,10 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
+from tansaku.application.ports import CredentialStore
+from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.map import CodeMap
@@ -41,13 +45,23 @@ class MapRequest(BaseModel):
     path: str
 
 
+class LlmRequest(BaseModel):
+    kind: str
+    value: str
+
+
 def map_id_for(root: Path) -> str:
     """地図の id：フォルダの場所から決まる。同じフォルダなら同じ id。"""
     return hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
 
 
-def create_app(cache_dir: Path | None = None, static_dir: Path | None = None) -> FastAPI:
+def create_app(
+    cache_dir: Path | None = None,
+    static_dir: Path | None = None,
+    credentials: CredentialStore | None = None,
+) -> FastAPI:
     app = FastAPI(title="Tansaku", version="0.0.1")
+    secrets: CredentialStore = credentials or KeyringCredentialStore()
     maps: dict[str, _Loaded] = {}
     lock = threading.Lock()
 
@@ -55,6 +69,22 @@ def create_app(cache_dir: Path | None = None, static_dir: Path | None = None) ->
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message}}
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _bad_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI の既定は入れた値（input）を返す。認証の値を返さないように、場所だけ出す
+        where = ", ".join(".".join(str(x) for x in e.get("loc", ())) for e in exc.errors())
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"code": "invalid_request", "message": f"形が違う：{where}"}},
+        )
+
+    @app.exception_handler(cred.CredentialStoreUnavailable)
+    async def _no_keyring(_: Request, exc: cred.CredentialStoreUnavailable) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"error": {"code": "keyring_unavailable", "message": str(exc)}},
         )
 
     def get(map_id: str) -> _Loaded:
@@ -132,6 +162,21 @@ def create_app(cache_dir: Path | None = None, static_dir: Path | None = None) ->
     @app.get("/api/maps/{map_id}/layers")
     def get_layers(map_id: str) -> dict[str, Any]:
         return ops.layers_view(get(map_id).code_map)
+
+    @app.get("/api/settings/llm")
+    def get_llm() -> dict[str, Any]:
+        return cred.status(secrets)
+
+    @app.put("/api/settings/llm")
+    def put_llm(req: LlmRequest) -> dict[str, Any]:
+        try:
+            return cred.save(secrets, req.kind, req.value)
+        except cred.InvalidCredential as exc:
+            raise ApiError(400, "invalid_credential", str(exc)) from None
+
+    @app.delete("/api/settings/llm")
+    def delete_llm() -> dict[str, Any]:
+        return cred.clear(secrets)
 
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="web")

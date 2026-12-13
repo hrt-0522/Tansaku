@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from tansaku.adapters.secrets.memory import MemoryCredentialStore
+from tansaku.application.usecases.credentials import CredentialStoreUnavailable
 from tansaku.entrypoints.server.app import create_app
 
 SAMPLE = str(Path(__file__).parents[1] / "fixtures" / "sample_repo")
@@ -12,8 +14,13 @@ M = "sample_app"
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(cache_dir=tmp_path))
+def secrets() -> MemoryCredentialStore:
+    return MemoryCredentialStore()
+
+
+@pytest.fixture
+def client(tmp_path: Path, secrets: MemoryCredentialStore) -> TestClient:
+    return TestClient(create_app(cache_dir=tmp_path, credentials=secrets))
 
 
 @pytest.fixture
@@ -119,3 +126,56 @@ def test_画面のファイルを配る(tmp_path: Path) -> None:
     c = TestClient(create_app(cache_dir=tmp_path, static_dir=web))
     assert "<title>t</title>" in c.get("/").text
     assert c.get("/api/health").json() == {"status": "ok"}
+
+
+KEY = "sk-ant-" + "api03-" + "k" * 40 + "ABCD"
+
+
+def test_LLM_の認証は_入れる前は無い(client: TestClient) -> None:
+    assert client.get("/api/settings/llm").json() == {
+        "configured": False,
+        "kind": None,
+        "last4": None,
+    }
+
+
+def test_LLM_の認証を入れると_末尾_4_文字だけ返す(
+    client: TestClient, secrets: MemoryCredentialStore
+) -> None:
+    res = client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    assert res.status_code == 200
+    assert res.json() == {"configured": True, "kind": "api_key", "last4": "ABCD"}
+    assert KEY not in res.text
+    assert KEY not in client.get("/api/settings/llm").text
+    assert secrets.values() != []
+
+
+def test_LLM_の認証を消す(client: TestClient) -> None:
+    client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    assert client.delete("/api/settings/llm").json()["configured"] is False
+
+
+def test_おかしな認証は_400_で値を返さない(client: TestClient) -> None:
+    res = client.put("/api/settings/llm", json={"kind": "setup_token", "value": KEY})
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "invalid_credential"
+    assert KEY not in res.text
+
+
+def test_形の崩れた頼みでも_値を返さない(client: TestClient) -> None:
+    res = client.put("/api/settings/llm", json={"value": KEY})  # kind が無い
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "invalid_request"
+    assert KEY not in res.text
+
+
+class _Broken(MemoryCredentialStore):
+    def get(self, name: str) -> str | None:
+        raise CredentialStoreUnavailable("キーチェーンが無い")
+
+
+def test_キーチェーンが使えなければ_503(tmp_path: Path) -> None:
+    c = TestClient(create_app(cache_dir=tmp_path, credentials=_Broken()))
+    res = c.get("/api/settings/llm")
+    assert res.status_code == 503
+    assert res.json()["error"]["code"] == "keyring_unavailable"
