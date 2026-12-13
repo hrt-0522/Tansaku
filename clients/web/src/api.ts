@@ -86,6 +86,19 @@ export type Layer = { id: string; title: string; role: string; rank: number | nu
 export type Violation = { src: string; dst: string; src_layer: string; dst_layer: string; line: number };
 export type LayersView = { layers: Layer[]; violations: Violation[] };
 
+export type Received = {
+  kind: "body" | "depends";
+  id: string | null;
+  raw: string | null;
+  depth: number;
+  status: string;
+  line: number;
+  node: NodeInfo | null;
+};
+export type ModuleUse = { module: string; layer: string; functions: number; file: string | null };
+export type ExternalUse = { package: string; calls: number; names: string[] };
+export type IoView = { entry: NodeInfo; receives: Received[]; modules: ModuleUse[]; externals: ExternalUse[]; unresolved: number };
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -117,6 +130,7 @@ export const api = {
     call<Page<Entry>>(`/api/maps/${id}/entries${q(p)}`),
   flow: (id: string, entry: string, o: { zoom?: number; external?: boolean; depth?: number } = {}) =>
     call<FlowView>(`/api/maps/${id}/flow${q({ entry, zoom: o.zoom, external: o.external ? "true" : undefined, depth: o.depth })}`),
+  io: (id: string, entry: string) => call<IoView>(`/api/maps/${id}/io${q({ entry })}`),
   unreachable: (id: string) => call<Page<Unreached>>(`/api/maps/${id}/unreachable`),
   roadmap: (id: string) => call<Roadmap>(`/api/maps/${id}/roadmap`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),

@@ -97,3 +97,21 @@ def test_flow_view_は外を畳んで数を出す(code_map: CodeMap) -> None:
     opened = ops.flow_view(code_map, f"{M}.main.create_order", external=True)
     n = shut["collapsed"].get("external", 0)
     assert len(opened["rows"]) == len(shut["rows"]) + n
+
+
+def test_io_view_は受け取るもの_頼るモジュール_外のライブラリを出す(code_map: CodeMap) -> None:
+    v = ops.io_view(code_map, f"{M}.main.create_order")
+    assert v["entry"]["id"] == f"{M}.main.create_order"
+    assert [(r["kind"], r["id"]) for r in v["receives"]] == [("depends", f"{M}.db.get_db")]
+    assert v["receives"][0]["node"]["file"].endswith("db.py")
+    mods = [m["module"] for m in v["modules"]]
+    assert mods[0] == f"{M}.main"
+    assert f"{M}.services.orders" in mods
+    assert all(m["functions"] >= 1 for m in v["modules"])
+    assert {x["package"] for x in v["externals"]} >= {"builtins"}
+    assert isinstance(v["unresolved"], int)
+
+
+def test_io_view_で無い入口は_KeyError(code_map: CodeMap) -> None:
+    with pytest.raises(KeyError):
+        ops.io_view(code_map, "nope")

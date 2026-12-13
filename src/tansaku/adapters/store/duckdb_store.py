@@ -34,8 +34,9 @@ CREATE TABLE IF NOT EXISTS nodes (
 );
 CREATE TABLE IF NOT EXISTS edges (
     map_id VARCHAR, src VARCHAR, dst VARCHAR, kind VARCHAR, status VARCHAR, reason VARCHAR,
-    raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR
+    raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR, target VARCHAR
 );
+ALTER TABLE edges ADD COLUMN IF NOT EXISTS target VARCHAR;
 CREATE TABLE IF NOT EXISTS entry_points (
     map_id VARCHAR, node_id VARCHAR, framework VARCHAR, kind VARCHAR, method VARCHAR,
     path VARCHAR
@@ -43,7 +44,18 @@ CREATE TABLE IF NOT EXISTS entry_points (
 """
 
 _NODE_COLS = ["id", "kind", "name", "path", "line_start", "line_end", "parent"]
-_EDGE_COLS = ["src", "dst", "kind", "status", "reason", "raw", "line", "origin", "confidence"]
+_EDGE_COLS = [
+    "src",
+    "dst",
+    "kind",
+    "status",
+    "reason",
+    "raw",
+    "line",
+    "origin",
+    "confidence",
+    "target",
+]
 _ENTRY_COLS = ["node_id", "framework", "kind", "method", "path"]
 _TABLES = ("nodes", "edges", "entry_points")
 
@@ -99,6 +111,7 @@ class DuckDbGraphStore:
                 r[6],
                 Origin(r[7]),
                 Confidence(r[8]) if r[8] is not None else None,
+                r[9],
             )
             for r in self._select("edges", mid, _EDGE_COLS)
         ]

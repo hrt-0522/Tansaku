@@ -97,6 +97,18 @@ def test_流れの段_3_はまだ_400(client: TestClient, map_id: str) -> None:
     assert res.json()["error"]["code"] == "zoom_not_ready"
 
 
+def test_入出力と依存(client: TestClient, map_id: str) -> None:
+    res = client.get(f"/api/maps/{map_id}/io", params={"entry": f"{M}.main.create_order"})
+    assert res.status_code == 200
+    assert res.json()["receives"][0]["id"] == f"{M}.db.get_db"
+
+
+def test_無い入口の入出力は_404(client: TestClient, map_id: str) -> None:
+    res = client.get(f"/api/maps/{map_id}/io", params={"entry": "nope"})
+    assert res.status_code == 404
+    assert res.json()["error"]["code"] == "entry_not_found"
+
+
 def test_機能一覧(client: TestClient, map_id: str) -> None:
     body = client.get(f"/api/maps/{map_id}/features").json()
     assert body["total"] == len(body["items"])

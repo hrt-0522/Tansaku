@@ -144,3 +144,10 @@ def test_無い名前の_import_は結び先なしの未解決にする(tmp_path
     assert [(str(e.status), e.reason, e.dst) for e in edges] == [
         ("unresolved", "missing_symbol", None)
     ]
+
+
+def test_外のつながりは_指す名前を_target_に残す(graph: CodeMap) -> None:
+    validate = _edges(graph, f"{M}.services.orders.OrderService._validate")
+    assert [e.target for e in validate] == ["builtins.ValueError"]
+    imports = {e.raw: e for e in _edges(graph, f"{M}.routers.items", "imports")}
+    assert imports["fastapi.APIRouter"].target == "fastapi.APIRouter"
