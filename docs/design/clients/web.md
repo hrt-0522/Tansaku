@@ -19,7 +19,7 @@ cd ../..
 uv run tansaku serve          # http://127.0.0.1:8765 で画面と API を出す
 ```
 
-画面を直しながら見るときは、`uv run tansaku serve` を立てたまま `npm run dev` を使う（`/api` をサーバーへ回す）。
+ずっと動かしておくときは [運用の手順](../../operations/runbook.md)（http://127.0.0.1:8780）。画面を直しながら見るときは、`uv run tansaku serve` を立てたまま `npm run dev` を使う（`/api` をサーバーへ回す）。
 
 ## 2. 作り
 
