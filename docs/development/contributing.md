@@ -141,6 +141,14 @@ uv run lint-imports
 uv run pytest -q
 ```
 
+画面（`clients/web/`）を変えたら、そのフォルダで次も回す。
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
 
 スパイク（`spikes/<名前>/`）と開発の道具（`tools/<名前>/`）では、そのフォルダで次を回す。
 

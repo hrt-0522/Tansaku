@@ -1,0 +1,50 @@
+---
+title: 入口ごと：Web
+kicker: TANSAKU · Web
+lead: ブラウザの画面。サーバーの API だけを呼ぶ。画面の構成は「画面」の文書、ここは作り方と動かし方。
+numbered: true
+meta:
+  - [型, 詳細設計（入口ごと）]
+  - [関係する文書, '[画面](../ui.md)・[API](../api.md)・[ADR 0033](../../adr/0033-web-client-tech.md)']
+  - [コード, '`clients/web/`']
+---
+
+## 1. 動かし方
+
+```sh
+cd clients/web
+npm ci
+npm run build                 # src/tansaku/entrypoints/server/web/ に作る（リポジトリには入れない）
+cd ../..
+uv run tansaku serve          # http://127.0.0.1:8765 で画面と API を出す
+```
+
+画面を直しながら見るときは、`uv run tansaku serve` を立てたまま `npm run dev` を使う（`/api` をサーバーへ回す）。
+
+## 2. 作り
+
+| 場所 | すること |
+|---|---|
+| `src/api.ts` | API の型と呼び出し。画面はここだけを通してサーバーを呼ぶ |
+| `src/route.ts` | 画面の状態（地図・見方・入口・段）と URL の `#` を行き来する |
+| `src/flowTree.ts` | 流れの行を、呼ぶ先の下に呼ばれる先を並べた木にする。同じ点は 1 回だけ開く |
+| `src/components/` | 上の帯（地図の数）・左の見方・右のチャット・「ほか N 件」・ファイルと行 |
+| `src/views/` | 見方ごとの中身（ロードマップ・アーキテクチャ・機能一覧・エントリーポイント・処理フロー）と、最初の画面 |
+
+- 一覧はサーバーが返す `total` と `items` で出し、残りは「ほか N 件」で開く。画面は自分で落とさない
+- 外の呼び出しは既定で畳み、数を出す
+- ロードマップの「読んだ」の印はブラウザ（localStorage）に残す
+
+## 3. 確かめ方
+
+```sh
+npm run typecheck
+npm test                       # Vitest と Testing Library
+```
+
+CI は、`clients/web/` を変えた PR と main で同じものを回す。
+
+## 4. まだ無いもの
+
+- 段 1・段 3（#68）、入出力と依存関係（#67）、LLM の認証の設定（#71）、チャット（#72）
+- 画面の中のコードの表示（U-03 と一緒に決める）

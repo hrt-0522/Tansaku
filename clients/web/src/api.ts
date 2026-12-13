@@ -1,0 +1,115 @@
+// サーバーの API（docs/design/api.md）。画面はこの API だけを呼ぶ（ADR 0015）。
+
+export type Page<T> = { total: number; offset: number; limit: number | null; items: T[] };
+
+export type Summary = {
+  files: number;
+  nodes: Record<string, number>;
+  calls: Record<string, number>;
+  entry_points: number;
+  frameworks: Record<string, number>;
+  unreached_functions: number;
+};
+
+export type MapHead = { id: string; root: string; name: string; summary: Summary };
+
+export type Entry = {
+  node_id: string;
+  framework: string;
+  kind: string;
+  method: string | null;
+  path: string | null;
+  file: string;
+  line: number;
+};
+
+export type NodeInfo = { id: string; kind: string; name: string; file: string; line: number; line_end: number };
+
+export type FlowRow = {
+  depth: number;
+  src: string;
+  dst: string | null;
+  kind: string;
+  status: string;
+  reason: string | null;
+  raw: string | null;
+  line: number;
+  origin: string;
+  confidence: string | null;
+};
+
+export type FlowView = { entry: NodeInfo; rows: FlowRow[]; nodes: Record<string, NodeInfo> };
+
+export type Unreached = { node_id: string; hint: string; file: string; line: number };
+
+export type RoadmapItem = {
+  order: number;
+  node_id: string;
+  label: string;
+  file: string;
+  line: number;
+  metrics: Record<string, number>;
+  target: string | null;
+};
+
+export type RoadmapStep = {
+  id: string;
+  order: number;
+  title: string;
+  why: string;
+  how: string;
+  items: RoadmapItem[];
+  omitted: number;
+};
+
+export type Roadmap = { functions: number; reachable: number; covered: number; steps: RoadmapStep[] };
+
+export type Feature = {
+  id: string;
+  name: string;
+  module: string;
+  framework: string;
+  entries: string[];
+  reach: number;
+  named_by: string;
+};
+
+export type Layer = { id: string; title: string; role: string; rank: number | null; modules: string[]; by: string };
+export type Violation = { src: string; dst: string; src_layer: string; dst_layer: string; line: number };
+export type LayersView = { layers: Layer[]; violations: Violation[] };
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { headers: { "content-type": "application/json" }, ...init });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = body?.error ?? {};
+    throw new ApiError(res.status, err.code ?? "unknown", err.message ?? res.statusText);
+  }
+  return body as T;
+}
+
+const q = (params: Record<string, string | number | undefined>) => {
+  const s = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) s.set(k, String(v));
+  const t = s.toString();
+  return t ? `?${t}` : "";
+};
+
+export const api = {
+  createMap: (path: string) => call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ path }) }),
+  listMaps: () => call<Page<MapHead>>("/api/maps"),
+  map: (id: string) => call<MapHead>(`/api/maps/${id}`),
+  entries: (id: string, p: { framework?: string; offset?: number; limit?: number } = {}) =>
+    call<Page<Entry>>(`/api/maps/${id}/entries${q(p)}`),
+  flow: (id: string, entry: string, depth?: number) => call<FlowView>(`/api/maps/${id}/flow${q({ entry, depth })}`),
+  unreachable: (id: string) => call<Page<Unreached>>(`/api/maps/${id}/unreachable`),
+  roadmap: (id: string) => call<Roadmap>(`/api/maps/${id}/roadmap`),
+  features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
+  layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
+};

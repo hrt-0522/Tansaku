@@ -119,6 +119,14 @@ def create_app(cache_dir: Path | None = None, static_dir: Path | None = None) ->
     def get_roadmap(map_id: str) -> dict[str, Any]:
         return ops.roadmap_view(get(map_id).code_map)
 
+    @app.get("/api/maps/{map_id}/features")
+    def get_features(map_id: str) -> dict[str, Any]:
+        return ops.features_view(get(map_id).code_map)
+
+    @app.get("/api/maps/{map_id}/layers")
+    def get_layers(map_id: str) -> dict[str, Any]:
+        return ops.layers_view(get(map_id).code_map)
+
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="web")
 
