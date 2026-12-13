@@ -86,6 +86,8 @@ export type Layer = { id: string; title: string; role: string; rank: number | nu
 export type Violation = { src: string; dst: string; src_layer: string; dst_layer: string; line: number };
 export type LayersView = { layers: Layer[]; violations: Violation[] };
 
+export type LlmKind = "setup_token" | "api_key";
+export type LlmStatus = { configured: boolean; kind: LlmKind | null; last4: string | null };
 export type Received = {
   kind: "body" | "depends";
   id: string | null;
@@ -135,4 +137,8 @@ export const api = {
   roadmap: (id: string) => call<Roadmap>(`/api/maps/${id}/roadmap`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
+  llm: () => call<LlmStatus>("/api/settings/llm"),
+  saveLlm: (kind: LlmKind, value: string) =>
+    call<LlmStatus>("/api/settings/llm", { method: "PUT", body: JSON.stringify({ kind, value }) }),
+  deleteLlm: () => call<LlmStatus>("/api/settings/llm", { method: "DELETE" }),
 };

@@ -42,6 +42,21 @@ class GraphStore(Protocol):
     def close(self) -> None: ...
 
 
+class CredentialStore(Protocol):
+    """秘密の値（LLM の認証）の置き場（ADR 0034）。既定は OS のキーチェーン。
+
+    使えないときは CredentialStoreUnavailable を出す。値を文やログに出さない。
+    """
+
+    def get(self, name: str) -> str | None: ...
+
+    def set(self, name: str, value: str) -> None: ...
+
+    def delete(self, name: str) -> None:
+        """無いものを消しても落ちない。"""
+        ...
+
+
 class SourceParser(Protocol):
     """読む役：作業フォルダの Python のファイルを読み、言語の事実を返す。"""
 

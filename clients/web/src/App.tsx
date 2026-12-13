@@ -9,7 +9,7 @@ import { EntriesView } from "./views/EntriesView";
 import { FeaturesView } from "./views/FeaturesView";
 import { FlowView } from "./views/FlowView";
 import { IoView } from "./views/IoView";
-import { Placeholder } from "./views/Placeholder";
+import { SettingsView } from "./views/SettingsView";
 import { RoadmapView } from "./views/RoadmapView";
 import { StartView } from "./views/StartView";
 
@@ -71,7 +71,7 @@ export function App() {
             <IoView mapId={route.mapId} entry={route.entry} onPick={() => go({ ...route, view: "entries" })} onFlow={flow} />
           )}
           {route.view === "settings" && (
-            <Placeholder title="設定：LLM の認証" text="Tansaku 用に発行したセットアップトークンか API キーを入れます。もうすぐ使えます。" />
+            <SettingsView />
           )}
         </main>
         <ChatPane context={context} />
