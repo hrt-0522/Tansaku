@@ -20,6 +20,8 @@ uv run cra unreachable <フォルダ>             # どの入口からも届か�
 
 どのコマンドも `--json` で JSON を出す。
 
+地図は `maps.duckdb` に残し、読むファイルの中身が同じなら作り直さず使い回す（[ADR 0026](../../adr/0026-map-cache-by-content.md)）。場所は `--cache-dir`、無ければ環境変数 `CRA_CACHE_DIR`、無ければ `~/.cache/code-reading-assistant`。`--no-cache` で残さず毎回作る。
+
 ## 2. 流れの出し方
 
 - 入口から、calls・depends・references・decorated_by のつながりでたどる（`application/usecases/flow.py`）
@@ -37,5 +39,5 @@ uv run cra unreachable <フォルダ>             # どの入口からも届か�
 ## 4. まだ無いもの
 
 - 段（ズームの段）での絞り込みと、ログ・ユーティリティを畳むこと（ADR 0014）
-- 地図を置き場（DuckDB）に残して使い回すこと（今は毎回作る）
+- 古い地図の掃除（今は残り続ける）
 - Git の URL を受けること（今は手元のフォルダだけ）

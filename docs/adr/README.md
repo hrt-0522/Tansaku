@@ -48,6 +48,7 @@ Application Creator の ADR と同じ形にする。
 | [0023](0023-llm-edges-are-candidates.md) | LLM が足したつながりは、確からしさ付きの候補にだけする | 決めた | 2026-12-13 |
 | [0024](0024-reach-using-key.md) | 置き場でたどるときは USING KEY で点ごとに 1 行だけ持つ | 決めた | 2026-12-13 |
 | [0025](0025-project-prefix-on-collision.md) | 名前がぶつかるプロジェクトのモジュールに、プロジェクトの場所を付ける | 決めた | 2026-12-13 |
+| [0026](0026-map-cache-by-content.md) | 地図を DuckDB に残し、中身の指紋が同じなら使い回す | 決めた | 2026-12-13 |
 
 ## 企画とスパイクの判断との対応
 

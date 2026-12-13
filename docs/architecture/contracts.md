@@ -13,6 +13,7 @@ meta:
 | 口 | すること | 最初のアダプター | ADR |
 |---|---|---|---|
 | SourceFetcher（取り込み） | 場所（パス・URL）とコミットから、読むだけの作業フォルダを用意する。コミットの id を返す | 手元・Git | ― |
+| SourceSnapshot（中身の指紋） | 読むファイルの中身から指紋を返す。地図の鍵のコミットに使う（今は手元のフォルダだけ。SourceFetcher ができたらその一部にする） | 手元（`adapters/source/local.py`） | [0026](../adr/0026-map-cache-by-content.md) |
 | SourceParser（読む役） | 作業フォルダの Python のファイルを読み、言語の「事実」を返す。読めなかったファイルを理由付きで返す | tree-sitter | [0005](../adr/0005-tree-sitter-parser.md) |
 | FrameworkAdapter（フレームワーク） | prepare：結ぶ前に型を教える。detect：入口とつながりを足す | 8 つ（[ADR 0009](../adr/0009-framework-adapters.md)） | [0009](../adr/0009-framework-adapters.md) |
 | GraphStore（置き場） | 地図を残す・読む。入口から流れをたどる。届かない関数を出す。決まった問い合わせを走らせる | DuckDB | [0011](../adr/0011-duckdb-graph-store.md) |

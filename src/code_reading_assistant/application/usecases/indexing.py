@@ -8,9 +8,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from code_reading_assistant.application.ports import FrameworkAdapter, SourceParser
-from code_reading_assistant.domain.map import CodeMap, check_map
+from code_reading_assistant.application.ports import (
+    FrameworkAdapter,
+    GraphStore,
+    SourceParser,
+    SourceSnapshot,
+)
+from code_reading_assistant.domain.map import CodeMap, MapKey, check_map
 from code_reading_assistant.languages.python.resolver import Resolver
+
+SCHEMA_VERSION = 1
+"""地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""
 
 
 class InvalidMapError(ValueError):
@@ -36,4 +44,32 @@ def index_repository(
     errors = check_map(code_map)
     if errors:
         raise InvalidMapError(errors)
+    return code_map
+
+
+def map_key(root: Path, frameworks: Sequence[FrameworkAdapter], snapshot: SourceSnapshot) -> MapKey:
+    """地図の鍵：（フォルダの場所・中身の指紋・形の版・アダプターの組）。"""
+    return MapKey(
+        str(root.resolve()),
+        snapshot.fingerprint(root),
+        SCHEMA_VERSION,
+        tuple(fw.name for fw in frameworks),
+    )
+
+
+def index_cached(
+    root: Path,
+    parser: SourceParser,
+    frameworks: Sequence[FrameworkAdapter],
+    store: GraphStore,
+    snapshot: SourceSnapshot,
+) -> CodeMap:
+    """同じ鍵の地図が置き場にあれば使い回す。無ければ作って残す（ADR 0026）。"""
+    key = map_key(root, frameworks, snapshot)
+    if store.has(key):
+        cached = store.load(key)
+        if cached is not None:
+            return cached
+    code_map = index_repository(root, parser, frameworks)
+    store.save(key, code_map)
     return code_map

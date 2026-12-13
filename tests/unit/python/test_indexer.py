@@ -131,3 +131,16 @@ def test_nested_projects_use_their_own_source_roots() -> None:
     calls = {(e.src, e.dst, e.status) for e in g.edges if e.kind == "calls"}
     assert ("tests.test_core.test_f", "mypkg.core.f", "resolved") in calls
     assert ("run", "toolpkg.a.g", "resolved") in calls
+
+
+def test_無い名前の_import_は結び先なしの未解決にする(tmp_path: Path) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "util.py").write_text("def other():\n    return 1\n")
+    (pkg / "app.py").write_text("from .util import gone\n")
+    m = index(tmp_path)
+    edges = [e for e in m.edges if e.src == "pkg.app" and str(e.kind) == "imports"]
+    assert [(str(e.status), e.reason, e.dst) for e in edges] == [
+        ("unresolved", "missing_symbol", None)
+    ]

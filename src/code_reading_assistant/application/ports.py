@@ -48,6 +48,12 @@ class SourceParser(Protocol):
     def parse(self, root: Path) -> list[ModuleFacts]: ...
 
 
+class SourceSnapshot(Protocol):
+    """取り込んだ中身の指紋。同じ中身なら同じ指紋（地図の鍵の commit に使う。ADR 0026）。"""
+
+    def fingerprint(self, root: Path) -> str: ...
+
+
 class FrameworkAdapter(Protocol):
     """フレームワークのアダプター（ADR 0009）。"""
 

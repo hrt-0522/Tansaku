@@ -782,16 +782,10 @@ class Resolver:
         for i in range(len(parts) - 1, 0, -1):
             prefix = ".".join(parts[:i])
             if prefix in self.modules:
-                ok = self._binding(prefix, parts[i]) is not None
-                return Edge(
-                    module,
-                    prefix,
-                    IMPORTS,
-                    RESOLVED if ok else UNRESOLVED,
-                    "symbol" if ok else "missing_symbol",
-                    imp.raw,
-                    imp.line,
-                )
+                if self._binding(prefix, parts[i]) is not None:
+                    return Edge(module, prefix, IMPORTS, RESOLVED, "symbol", imp.raw, imp.line)
+                # 結べない名前は結び先を持たない（地図の決まり）
+                return Edge(module, None, IMPORTS, UNRESOLVED, "missing_symbol", imp.raw, imp.line)
         return Edge(module, None, IMPORTS, UNRESOLVED, "missing_module", imp.raw, imp.line)
 
 
