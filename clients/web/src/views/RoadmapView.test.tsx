@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api, type Roadmap } from "../api";
@@ -34,4 +34,13 @@ test("全体の形はフォルダで出し、ほか N 件を開ける", async ()
   await userEvent.click(screen.getByRole("button", { name: "ほか 1 件を見る" }));
   expect(await screen.findByText("lib/")).toBeInTheDocument();
   expect(spy).toHaveBeenLastCalledWith("m", true);
+});
+
+test("読んだ印はサーバーに残す", async () => {
+  localStorage.clear();
+  vi.spyOn(api, "roadmap").mockImplementation(async (_id, all) => map(!!all));
+  render(<RoadmapView mapId="m" onFlow={() => {}} />);
+  const box = await screen.findByRole("checkbox", { name: /読んだ/ });
+  await userEvent.click(box);
+  await waitFor(() => expect(api.putProgress).toHaveBeenCalledWith("m", "roadmap.read", expect.any(Array)));
 });

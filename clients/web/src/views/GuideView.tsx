@@ -8,6 +8,7 @@ import { SourceView } from "../components/SourceView";
 import { EMPTY_STRUCTURE, StructureCheck, type Structure } from "../components/StructureCheck";
 import type { ViewId, Zoom } from "../route";
 import { STEPS } from "../guideText";
+import { useProgress } from "../useProgress";
 import { Status, useAsync } from "../useAsync";
 import { FlowView } from "./FlowView";
 import { IoView } from "./IoView";
@@ -23,13 +24,7 @@ type Saved = {
   trail?: Record<string, Stop[]>; // 入口ごとの、たどった道（ソースを開いた場所の並び）
 };
 
-const store = (mapId: string) => `tansaku:guide:${mapId}`;
-const load = (mapId: string): Saved => ({
-  step: 1,
-  answers: {},
-  revealed: [],
-  ...JSON.parse(localStorage.getItem(store(mapId)) ?? "{}"),
-});
+const DEFAULTS: Saved = { step: 1, answers: {}, revealed: [] };
 
 
 const LAYER: Record<string, string> = {
@@ -49,14 +44,10 @@ const QuizMode = createContext(false);
 type Props = { mapId: string; quiz?: boolean; onOpen: (view: ViewId, entry?: string) => void };
 
 export function GuideView({ mapId, quiz = false, onOpen }: Props) {
-  const [saved, setSaved] = useState<Saved>(() => load(mapId));
-  const save = (patch: Partial<Saved>) => {
-    setSaved((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(store(mapId), JSON.stringify(next));
-      return next;
-    });
-  };
+  // 記録はサーバーに残す（Issue #115。鍵 guide）。前のブラウザの記録は一度だけ移す。
+  const [raw, setRaw, saveError] = useProgress<Partial<Saved>>(mapId, "guide", `tansaku:guide:${mapId}`, DEFAULTS);
+  const saved: Saved = { ...DEFAULTS, ...raw };
+  const save = (patch: Partial<Saved>) => setRaw((prev) => ({ ...DEFAULTS, ...prev, ...patch }));
   const answer = (id: string, text: string) => save({ answers: { ...saved.answers, [id]: text } });
   const reveal = (id: string) => save({ revealed: [...new Set([...saved.revealed, id])] });
   const answered = Object.values(saved.answers).filter((t) => t.trim()).length;
@@ -75,6 +66,7 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
     <div className="guide">
       <div className="view-head">
         <h1>{quiz ? "問題モード" : "読み方ガイド"}</h1>
+        {saveError && <p className="error small">{saveError}</p>}
         {quiz ? (
           <p className="muted">
             ガイドと同じ 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと地図（プログラムが決まった手順で作った事実）の答えを開いて比べます。

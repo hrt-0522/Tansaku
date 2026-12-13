@@ -163,6 +163,7 @@ export type LayerGraph = {
   layers: { id: string; title: string; role: string; rank: number | null; modules: number }[];
   edges: { src: string; dst: string; count: number; direction: "down" | "skip" | "reverse" | "side" | "free"; examples: DepExample[] }[];
 };
+export type Progress = { items: Record<string, unknown>; updated_at: Record<string, string> };
 export type SourceLines = { file: string; start: number; end: number; total: number; lines: string[] };
 
 export type ChatContext = { view: string; entry?: string; zoom?: number };
@@ -225,6 +226,9 @@ export const api = {
   source: (id: string, file: string, start?: number) => call<SourceLines>(`/api/maps/${id}/source${q({ file, start })}`),
   chat: (id: string, body: { question: string; context: ChatContext; history: ChatTurn[] }) =>
     call<ChatAnswer>(`/api/maps/${id}/chat`, { method: "POST", body: JSON.stringify(body) }),
+  progress: (id: string) => call<Progress>(`/api/maps/${id}/progress`),
+  putProgress: (id: string, key: string, value: unknown) =>
+    call<Progress>(`/api/maps/${id}/progress/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),
   saveLlm: (kind: LlmKind, value: string) =>
     call<LlmStatus>("/api/settings/llm", { method: "PUT", body: JSON.stringify({ kind, value }) }),
