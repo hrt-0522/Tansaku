@@ -1,4 +1,4 @@
-"""CLI：手元のフォルダから地図を作り、数・入口・流れ・届かない関数を出す。
+"""CLI：手元のフォルダから地図を作り、数・入口・流れ・届かない関数・読み方のロードマップを出す。
 
 対象のコードは動かさない（読むだけ）。LLM は使わない。
 """
@@ -15,6 +15,7 @@ from typing import Any
 
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import flow
+from tansaku.application.usecases.roadmap import roadmap
 from tansaku.domain.map import CodeMap, EdgeKind
 from tansaku.entrypoints.composition import index
 
@@ -99,6 +100,37 @@ def _unreachable(m: CodeMap, as_json: bool) -> int:
     return 0
 
 
+def _roadmap(m: CodeMap, as_json: bool) -> int:
+    r = roadmap(m)
+    data = {
+        "functions": r.functions,
+        "reachable": r.reachable,
+        "covered": r.covered,
+        "steps": [
+            {
+                "id": s.id,
+                "order": s.order,
+                "title": s.title,
+                "why": s.why,
+                "how": s.how,
+                "items": [i.__dict__ for i in s.items],
+                "omitted": s.omitted,
+            }
+            for s in r.steps
+        ],
+    }
+    lines = [
+        f"関数 {r.functions}・入口から届く {r.reachable}・代表の入口で覆う {r.covered}",
+    ]
+    for s in r.steps:
+        lines += ["", f"{s.order}. {s.title}", f"   なぜ：{s.why}", f"   どう：{s.how}"]
+        lines += [f"   {i.order}) {i.label}" for i in s.items]
+        if s.omitted:
+            lines.append(f"   ほか {s.omitted} 件")
+    _print(data, as_json, lines)
+    return 0
+
+
 def default_cache_dir() -> Path:
     """既定の地図の置き場：TANSAKU_CACHE_DIR か ~/.cache/tansaku。"""
     env = os.environ.get("TANSAKU_CACHE_DIR")
@@ -122,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         ("entries", "入口の一覧"),
         ("flow", "入口からの流れ"),
         ("unreachable", "どの入口からも届かない関数"),
+        ("roadmap", "読み方のロードマップ"),
     ]:
         p = sub.add_parser(name, help=text)
         p.add_argument("path", type=Path)
@@ -139,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
         return _entries(m, args.json)
     if args.command == "flow":
         return _flow(m, args.entry, args.depth, args.json)
+    if args.command == "roadmap":
+        return _roadmap(m, args.json)
     return _unreachable(m, args.json)
 
 
