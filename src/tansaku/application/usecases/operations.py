@@ -1,0 +1,151 @@
+"""入口（Web・CLI・MCP）が同じ形で使う操作（ADR 0015）。
+
+どれも地図だけから、JSON にそのまま出せる形を返す。LLM は使わない。
+一覧は上限で切り、総数（total）を必ず返す（黙って落とさない。docs/design/ui.md の 4）。
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from tansaku.application.usecases.audit import unreachable_functions
+from tansaku.application.usecases.flow import flow
+from tansaku.application.usecases.roadmap import roadmap
+from tansaku.domain.map import CodeMap, EdgeKind, Node, NodeKind
+
+DEFAULT_LIMIT = 50
+
+
+def _page(items: list[dict[str, Any]], offset: int, limit: int | None) -> dict[str, Any]:
+    end = None if limit is None else offset + limit
+    return {"total": len(items), "offset": offset, "limit": limit, "items": items[offset:end]}
+
+
+def _node(n: Node) -> dict[str, Any]:
+    return {
+        "id": n.id,
+        "kind": str(n.kind),
+        "name": n.name,
+        "file": n.path,
+        "line": n.line_start,
+        "line_end": n.line_end,
+    }
+
+
+def summary(code_map: CodeMap) -> dict[str, Any]:
+    """地図の数。画面の上の帯に出す（FR-UI-03）。"""
+    nodes = dict(sorted(Counter(str(n.kind) for n in code_map.nodes).items()))
+    calls = dict(
+        sorted(Counter(str(e.status) for e in code_map.edges if e.kind is EdgeKind.CALLS).items())
+    )
+    frameworks = dict(sorted(Counter(e.framework for e in code_map.entry_points).items()))
+    return {
+        "files": sum(1 for n in code_map.nodes if n.kind is NodeKind.MODULE),
+        "nodes": nodes,
+        "calls": calls,
+        "entry_points": len(code_map.entry_points),
+        "frameworks": frameworks,
+        "unreached_functions": len(unreachable_functions(code_map)),
+    }
+
+
+def entries(
+    code_map: CodeMap,
+    *,
+    framework: str | None = None,
+    offset: int = 0,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """入口の一覧（フレームワーク・種類・パスの順）。"""
+    by_id = {n.id: n for n in code_map.nodes}
+    eps = sorted(
+        (e for e in code_map.entry_points if framework is None or e.framework == framework),
+        key=lambda e: (e.framework, e.kind, e.path or "", e.method or "", e.node_id),
+    )
+    items = []
+    for e in eps:
+        n = by_id.get(e.node_id)
+        items.append(
+            {
+                "node_id": e.node_id,
+                "framework": e.framework,
+                "kind": e.kind,
+                "method": e.method,
+                "path": e.path,
+                "file": n.path if n else "",
+                "line": n.line_start if n else 0,
+            }
+        )
+    return _page(items, offset, limit)
+
+
+def flow_view(code_map: CodeMap, entry: str, *, depth: int | None = None) -> dict[str, Any]:
+    """入口からの流れと、流れに出てくる点の場所。入口が地図に無ければ KeyError。"""
+    rows = flow(code_map, entry, max_depth=depth)
+    by_id = {n.id: n for n in code_map.nodes}
+    used = {entry}
+    out = []
+    for r in rows:
+        e = r.edge
+        used.add(e.src)
+        if e.dst is not None:
+            used.add(e.dst)
+        out.append(
+            {
+                "depth": r.depth,
+                "src": e.src,
+                "dst": e.dst,
+                "kind": str(e.kind),
+                "status": str(e.status),
+                "reason": e.reason,
+                "raw": e.raw,
+                "line": e.line,
+                "origin": str(e.origin),
+                "confidence": None if e.confidence is None else str(e.confidence),
+            }
+        )
+    return {
+        "entry": _node(by_id[entry]),
+        "rows": out,
+        "nodes": {i: _node(by_id[i]) for i in sorted(used) if i in by_id},
+    }
+
+
+def unreachable(code_map: CodeMap, *, offset: int = 0, limit: int | None = None) -> dict[str, Any]:
+    """どの入口からも届かない関数と手がかり。"""
+    by_id = {n.id: n for n in code_map.nodes}
+    items = []
+    for u in unreachable_functions(code_map):
+        n = by_id.get(u.node_id)
+        items.append(
+            {
+                "node_id": u.node_id,
+                "hint": u.hint,
+                "file": n.path if n else "",
+                "line": n.line_start if n else 0,
+            }
+        )
+    return _page(items, offset, limit)
+
+
+def roadmap_view(code_map: CodeMap) -> dict[str, Any]:
+    """読み方のロードマップ（docs/design/roadmap.md の 3 節の形）。"""
+    r = roadmap(code_map)
+    return {
+        "functions": r.functions,
+        "reachable": r.reachable,
+        "covered": r.covered,
+        "steps": [
+            {
+                "id": s.id,
+                "order": s.order,
+                "title": s.title,
+                "why": s.why,
+                "how": s.how,
+                "items": [dict(i.__dict__) for i in s.items],
+                "omitted": s.omitted,
+            }
+            for s in r.steps
+        ],
+    }

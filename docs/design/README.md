@@ -8,7 +8,7 @@
 | 評価の設計 | 抜けのなさと、名付け・説明の採点 | ある（[evaluation.md](evaluation.md)） |
 | セキュリティ | 守るもの・入口・脅威・手当て・残るリスク | ある（[security.md](security.md)） |
 | データの形 | コードの地図の形・バージョン・残す期間 | ある（[data.md](data.md)） |
-| API | 資源と操作、誤りの形 | まだ：詳細設計（`api.md`） |
+| API | 資源と操作、誤りの形 | ある（[api.md](api.md)） |
 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ある（[clients/cli.md](clients/cli.md)。Web・MCP はまだ：詳細設計） |
 | 画面 | 画面と操作 | まだ：詳細設計（`ui.md`） |
 | 観測の設計 | トレース・メトリクス・ログ | まだ：詳細設計（`observability.md`） |
