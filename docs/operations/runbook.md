@@ -52,6 +52,7 @@ tail -f ~/Library/Logs/Tansaku/update.log
 | URL から取り込めない | 画面の誤りの文を見る。`git_auth_failed` なら設定で Git の鍵を入れる。ssh の URL はエージェントの鍵を使うので、LaunchAgent から使えないときは https の URL と鍵にする |
 | 8780 が使われている | `lsof -iTCP:8780 -sTCP:LISTEN` で何が使っているかを見る |
 | plist やクローンが壊れた | `install` をもう一度動かす |
+| `install` の最後に「Bootstrap failed: 5: Input/output error」 | 前のものを launchd が外し終える前に読み込もうとした。`install` は間を空けて 5 回までやり直す。それでも落ちたら少し待って `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.tansaku.server.plist`（`dev.tansaku.update.plist` も） |
 | データの置き場を変えた・plist に `TANSAKU_DATA_DIR` が無い | 開発用のクローンで `install` をもう一度動かす（plist は `install` のときだけ書く） |
 
 ## 5. 外す

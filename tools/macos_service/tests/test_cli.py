@@ -63,3 +63,40 @@ def test_uninstall_unloads_and_removes_agents_but_keeps_clone(tmp_path: Path) ->
     assert not layout.plist_path(UPDATE_LABEL).exists()
     assert layout.app_dir.is_dir()
     assert sum("bootout" in " ".join(c) for c in run.calls) == 2
+
+
+class FlakyBootstrap(FakeRunner):
+    """bootout のすぐあとの bootstrap が、何回か I/O error で落ちる。"""
+
+    def __init__(self, fails: int) -> None:
+        super().__init__(loaded=True)
+        self.fails = fails
+
+    def __call__(self, args: list[str], cwd: Path | None = None) -> str:
+        if args[:2] == ["launchctl", "bootstrap"] and self.fails > 0:
+            self.calls.append(args)
+            self.fails -= 1
+            raise Failed("Bootstrap failed: 5: Input/output error")
+        return super().__call__(args, cwd)
+
+
+def test_install_retries_bootstrap_until_launchd_lets_go(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    (layout.app_dir / ".git").mkdir(parents=True)
+    run = FlakyBootstrap(fails=2)
+    slept: list[float] = []
+    assert install(layout, "x", run, wait=lambda _: True, sleep=slept.append)
+    flat = [" ".join(c) for c in run.calls]
+    for label in (SERVER_LABEL, UPDATE_LABEL):
+        assert f"launchctl bootstrap gui/501 {layout.plist_path(label)}" in flat
+    assert len(slept) == 2
+
+
+def test_install_gives_up_after_a_few_bootstrap_failures(tmp_path: Path) -> None:
+    import pytest
+
+    layout = lay(tmp_path)
+    (layout.app_dir / ".git").mkdir(parents=True)
+    run = FlakyBootstrap(fails=100)
+    with pytest.raises(Failed):
+        install(layout, "x", run, wait=lambda _: True, sleep=lambda _: None)
