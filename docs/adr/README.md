@@ -51,7 +51,10 @@ Application Creator の ADR と同じ形にする。
 | [0026](0026-map-cache-by-content.md) | 地図を DuckDB に残し、中身の指紋が同じなら使い回す | 決めた | 2026-12-13 |
 | [0027](0027-name-tansaku.md) | 製品の名前を Tansaku（探索）にする | 決めた | 2026-12-13 |
 | [0028](0028-fewer-actions-minutes.md) | Actions のジョブをまとめ、落ちたときの自動マージを動かさない | 決めた | 2026-12-13 |
+<<<<<<< HEAD
 | [0029](0029-leak-check.md) | 秘密の値と個人のメールアドレスを PR で検査する | 決めた | 2026-12-13 |
+=======
+>>>>>>> origin/main
 
 ## 企画とスパイクの判断との対応
 
