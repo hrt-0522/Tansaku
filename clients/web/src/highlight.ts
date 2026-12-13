@@ -31,3 +31,21 @@ export function highlightLines(lines: string[], file: string): string[] {
   out.push(cur + "</span>".repeat(open.length));
   return out;
 }
+
+// 色付けした 1 行の HTML の中で、タグの外にある word（名前として一続きのもの）の最初の 1 つを <a> で包む。
+// 呼び出しの名前を押して定義へ飛べるようにするため。見つからなければそのまま返す。
+export function linkify(html: string, word: string, attrs: string): string {
+  if (!word) return html;
+  const re = new RegExp(`(^|[^A-Za-z0-9_])(${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![A-Za-z0-9_])`);
+  const parts = html.split(/(<[^>]+>)/);
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].startsWith("<")) continue;
+    const m = re.exec(parts[i]);
+    if (m) {
+      const at = m.index + m[1].length;
+      parts[i] = `${parts[i].slice(0, at)}<a ${attrs}>${word}</a>${parts[i].slice(at + word.length)}`;
+      return parts.join("");
+    }
+  }
+  return html;
+}

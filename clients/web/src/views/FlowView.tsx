@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { api, type FlowRow, type FlowView as Flow } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
-import { Loc } from "../components/Loc";
+import { Loc, OpenCode } from "../components/Loc";
 import { buildFlowTree } from "../flowTree";
 import type { Zoom } from "../route";
 import { Status, useAsync } from "../useAsync";
@@ -76,7 +76,10 @@ type TreeProps = { flow: Flow; external: boolean; setExternal: (b: boolean) => v
 
 function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
   const lines = useMemo(() => buildFlowTree(flow.entry.id, flow.rows), [flow]);
+  const ctx = useContext(OpenCode);
+  const open = onSource ?? ctx;
   const folded = flow.collapsed.external ?? 0;
+  const name = (id: string) => flow.nodes[id]?.name ?? short(id);
   return (
     <>
       <div className="chips">
@@ -89,14 +92,32 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
           </button>
         )}
       </div>
-      <div className="flow">
+      <p className="small muted">
+        上から、呼ばれる順に並べています。字下げは「その上の関数の中で呼ぶ」ことを表します。番号は、同じ関数の中で何番目に呼ぶかです。
+        名前を押すとその関数の定義を、「〜行目で呼ぶ」を押すと呼んでいる場所を開きます。
+      </p>
+      <div className="flow ctree">
+        <div className="ctree-root">
+          <span className="call-no root">入口</span>
+          <button className="linklike mono strong" onClick={() => open?.(flow.entry.file, flow.entry.line)}>
+            {flow.entry.name}
+          </button>
+        </div>
         {lines.map((l, i) => {
-          const src = flow.nodes[l.row.via ?? l.row.src];
+          const caller = l.row.via ?? l.row.src;
+          const src = flow.nodes[caller];
+          const dst = l.row.dst ? flow.nodes[l.row.dst] : undefined;
           return (
-            <div key={i} className={`flow-row ${l.row.status}`} style={{ paddingLeft: 16 + l.indent * 24 }}>
+            <div key={i} className={`flow-row ctree-row ${l.row.status}`} style={{ marginLeft: 12 + l.indent * 28 }}>
+              <span className="call-no">{l.no}</span>
               <span className={`kind ${l.row.kind}`}>{KIND[l.row.kind] ?? l.row.kind}</span>
-              <Target row={l.row} />
-              {l.row.via && <span className="small muted mono">経由 {short(l.row.via)}</span>}
+              {dst && open ? (
+                <button className="linklike mono strong" onClick={() => open(dst.file, dst.line)}>
+                  {short(l.row.dst!)}
+                </button>
+              ) : (
+                <Target row={l.row} />
+              )}
               {l.row.status !== "resolved" && (
                 <span className={`mark ${l.row.status}`}>
                   {STATUS[l.row.status] ?? l.row.status}
@@ -105,7 +126,12 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
               )}
               {l.row.origin === "llm" && <span className="pill ai">AI の候補</span>}
               <span className="spacer" />
-              {src && <Loc file={src.file} line={l.row.line} onOpen={onSource} />}
+              {src && (
+                <button className="linklike small muted" onClick={() => open?.(src.file, l.row.line)} title={`${src.file}:${l.row.line}`}>
+                  ← {name(caller)} の {l.row.line} 行目で呼ぶ
+                  {l.row.via ? `（経由 ${short(l.row.via)}）` : ""}
+                </button>
+              )}
             </div>
           );
         })}

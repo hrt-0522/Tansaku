@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from tansaku.adapters.frameworks.builtin import (
     AlembicAdapter,
@@ -20,8 +24,13 @@ from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
 from tansaku.adapters.source.git import GitRemoteSource
 from tansaku.adapters.source.local import LocalCopySource, LocalSnapshot
 from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
-from tansaku.application.ports import FrameworkAdapter, RepositorySource, Workspace
-from tansaku.application.usecases.indexing import index_cached, index_repository
+from tansaku.application.ports import (
+    FrameworkAdapter,
+    RepositorySource,
+    SourceRecord,
+    Workspace,
+)
+from tansaku.application.usecases.indexing import index_cached, index_repository, index_with_key
 from tansaku.domain.intake import GitSpec, Spec
 from tansaku.domain.map import CodeMap
 
@@ -88,3 +97,125 @@ def index_workspace(ws: Workspace, cache_dir: Path | None = None) -> CodeMap:
         )
     finally:
         store.close()
+
+
+# --- データの置き場（ADR 0043）---
+
+DATA_ENV = "TANSAKU_DATA_DIR"
+LEGACY_ENV = "TANSAKU_CACHE_DIR"  # 前の名前。当面受ける
+
+
+def checkout_root() -> Path | None:
+    """ソース（git のクローン）から動かしているなら、その根。入れたもの（wheel）なら None。"""
+    root = Path(__file__).resolve().parents[3]
+    if (root / "pyproject.toml").is_file() and (root / ".git").exists():
+        return root
+    return None
+
+
+def resolve_data_dir(
+    explicit: str | None, env: Mapping[str, str], checkout: Path | None, home: Path
+) -> Path:
+    """データの置き場：引数 → TANSAKU_DATA_DIR → TANSAKU_CACHE_DIR → リポジトリの data/ →
+    ~/.local/share/tansaku/data。"""
+    for v in (explicit, env.get(DATA_ENV), env.get(LEGACY_ENV)):
+        if v:
+            return Path(v).expanduser()
+    if checkout is not None:
+        return checkout / "data"
+    return home / ".local" / "share" / "tansaku" / "data"
+
+
+def legacy_dir(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".cache" / "tansaku"
+
+
+def migrate_legacy(old: Path, new: Path) -> list[str]:
+    """前の置き場（~/.cache/tansaku）の地図とワークスペースを、新しい置き場に移す。
+
+    新しい置き場に同じ名前のものがあれば、そのものは移さない（上書きしない）。移した名前を返す。
+    """
+    if not old.is_dir() or old.resolve() == new.resolve():
+        return []
+    moved: list[str] = []
+    for name in ("maps.duckdb", "maps.duckdb.wal", "workspaces"):
+        src, dst = old / name, new / name
+        if src.exists() and not dst.exists():
+            new.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            moved.append(name)
+    return [m for m in moved if not m.endswith(".wal")]
+
+
+def data_dir(explicit: str | None = None) -> Path:
+    """データの置き場を決め、前の置き場に残っていれば移す。"""
+    d = resolve_data_dir(explicit, os.environ, checkout_root(), Path.home())
+    migrate_legacy(legacy_dir(), d)
+    return d
+
+
+def _store(data: Path) -> DuckDbGraphStore:
+    data.mkdir(parents=True, exist_ok=True)
+    return DuckDbGraphStore(data / "maps.duckdb")
+
+
+def index_and_remember(
+    ws: Workspace,
+    data: Path | None,
+    record_id: str,
+    summarize: Callable[[CodeMap], dict[str, Any]],
+) -> tuple[CodeMap, SourceRecord | None]:
+    """ワークスペースの地図を作り（同じ中身なら使い回し）、開いた地図の記録も残す。"""
+    frameworks = default_frameworks(ws.root)
+    if data is None:
+        return index_repository(ws.root, TreeSitterParser(), frameworks), None
+    store = _store(data)
+    try:
+        code_map, key = index_with_key(
+            ws.root, TreeSitterParser(), frameworks, store, LocalSnapshot(), ws.repo
+        )
+        rec = SourceRecord(
+            id=record_id,
+            root=str(ws.root),
+            origin=ws.origin,
+            key=key,
+            summary=summarize(code_map),
+            updated_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+        )
+        store.remember(rec)
+        return code_map, rec
+    finally:
+        store.close()
+
+
+def list_records(data: Path | None) -> list[SourceRecord]:
+    if data is None or not (data / "maps.duckdb").exists():
+        return []
+    store = _store(data)
+    try:
+        return store.records()
+    finally:
+        store.close()
+
+
+def load_record(data: Path | None, record_id: str) -> tuple[SourceRecord, CodeMap] | None:
+    """記録と、その地図を置き場から読む。どちらか無ければ None。"""
+    if data is None or not (data / "maps.duckdb").exists():
+        return None
+    store = _store(data)
+    try:
+        rec = store.record(record_id)
+        if rec is None:
+            return None
+        code_map = store.load(rec.key)
+        return (rec, code_map) if code_map is not None else None
+    finally:
+        store.close()
+
+
+# --- 地図ごとの学んだ記録（Issue #112）---
+
+
+def with_store(data: Path) -> DuckDbGraphStore:
+    """データの置き場の DuckDB を開く。使い終えたら close する（ほかのプロセスとぶつけない）。"""
+    return _store(data)

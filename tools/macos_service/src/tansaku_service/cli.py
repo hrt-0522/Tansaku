@@ -57,11 +57,28 @@ def _unload(layout: Layout, runner: Runner) -> None:
             pass  # 読み込まれていなければそれでよい
 
 
+BOOTSTRAP_PAUSES = (0.5, 1.0, 2.0, 4.0)
+"""bootstrap をやり直す前の間（秒）。bootout のすぐあとは、launchd が外し終えるまで
+「5: Input/output error」で落ちることがある（Issue #109）。"""
+
+
+def _bootstrap(layout: Layout, label: str, runner: Runner, sleep: Callable[[float], None]) -> None:
+    args = ["launchctl", "bootstrap", f"gui/{layout.uid}", str(layout.plist_path(label))]
+    for pause in BOOTSTRAP_PAUSES:
+        try:
+            runner(args)
+            return
+        except Failed:
+            sleep(pause)
+    runner(args)  # 最後の 1 回。落ちたら Failed のまま上げる
+
+
 def install(
     layout: Layout,
     source: str,
     runner: Runner = run,
     wait: Callable[[int], bool] = wait_healthy,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> bool:
     """動かす専用のクローンを作り（あれば使い回す）、作って、LaunchAgent を入れて読み込む。"""
     layout.log_dir.mkdir(parents=True, exist_ok=True)
@@ -79,7 +96,7 @@ def install(
         layout.plist_path(label).write_bytes(plistlib.dumps(plist))
     remember(layout, sha)
     for label in LABELS:
-        runner(["launchctl", "bootstrap", f"gui/{layout.uid}", str(layout.plist_path(label))])
+        _bootstrap(layout, label, runner, sleep)
     return wait(layout.port)
 
 
@@ -113,9 +130,14 @@ def status(layout: Layout, runner: Runner = run) -> int:
 
 
 def current_layout() -> Layout:
+    """データの置き場は、install を動かした開発用のクローンの data/（ADR 0043）。
+
+    plist は install のときだけ書くので、update（動かす専用のクローンから動く）では使わない。
+    """
     uv = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv")
     tools = [uv] + [t for t in (shutil.which(n) for n in ("git", "npm", "node")) if t]
-    return Layout.default(Path.home(), uv=uv, path=path_env(tools), uid=os.getuid())
+    data = Path(__file__).resolve().parents[4] / "data"
+    return Layout.default(Path.home(), uv=uv, path=path_env(tools), uid=os.getuid(), data_dir=data)
 
 
 def _origin() -> str:

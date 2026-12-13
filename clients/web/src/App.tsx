@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type MapHead } from "./api";
 import { ChatPane } from "./components/ChatPane";
+import { OpenCode } from "./components/Loc";
 import { GUIDE, NAV, Nav } from "./components/Nav";
 import { Splitter, usePaneWidth } from "./components/Splitter";
 import { TopBar } from "./components/TopBar";
@@ -8,7 +9,9 @@ import { formatRoute, parseRoute, type Route } from "./route";
 import { ArchView } from "./views/ArchView";
 import { EntriesView } from "./views/EntriesView";
 import { FeaturesView } from "./views/FeaturesView";
+import { CodeView } from "./views/CodeView";
 import { FlowView } from "./views/FlowView";
+import { GapsView } from "./views/GapsView";
 import { GuideView } from "./views/GuideView";
 import { IoView } from "./views/IoView";
 import { SettingsView } from "./views/SettingsView";
@@ -67,18 +70,29 @@ export function App() {
     );
 
   const flow = (entry: string) => go({ ...route, view: "flow", entry });
-  const label = [GUIDE, ...NAV, { id: "quiz", label: "問題モード" }].find((n) => n.id === route.view)?.label ?? "設定";
+  const openCode = (file: string, line?: number) => go({ mapId: route.mapId, view: "code", zoom: 2, file, line });
+  const label = [GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "地図の穴" }].find((n) => n.id === route.view)?.label ?? "設定";
   const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › 段 ${route.zoom}` : label;
 
   return (
     <div className="app">
-      <TopBar head={head} onHome={home} onSettings={() => go({ ...route, view: "settings" })} />
+      <TopBar
+        head={head}
+        onHome={home}
+        onSettings={() => go({ ...route, view: "settings" })}
+        onGaps={(tab) => go({ mapId: route.mapId, view: "gaps", zoom: 2, tab })}
+      />
       <div className="body">
         <div className="pane" style={{ width: navW }}>
           <Nav current={route.view} onSelect={(view) => go({ ...route, view })} />
         </div>
         <Splitter label="左の見方の幅" value={navW} min={NAV_W.min} max={NAV_W.max} onChange={setNavW} />
-        <main className="main">
+        <OpenCode.Provider value={openCode}>
+        <main className={`main${route.view === "code" ? " main-code" : ""}`}>
+          {route.view === "code" && <CodeView mapId={route.mapId} file={route.file} line={route.line} onGo={openCode} />}
+          {route.view === "gaps" && (
+            <GapsView mapId={route.mapId} tab={route.tab} onTab={(tab) => go({ ...route, tab })} onGo={openCode} />
+          )}
           {route.view === "guide" && (
             <GuideView key={route.mapId} mapId={route.mapId} onOpen={(view, entry) => go({ ...route, view, entry })} />
           )}
@@ -105,6 +119,7 @@ export function App() {
             <SettingsView />
           )}
         </main>
+        </OpenCode.Provider>
         {chatOpen ? (
           <>
             <Splitter label="右のチャットの幅" value={chatW} min={CHAT_W.min} max={CHAT_W.max} onChange={setChatW} reverse />

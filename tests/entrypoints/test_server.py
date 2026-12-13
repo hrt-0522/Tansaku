@@ -261,7 +261,7 @@ def test_地図のファイルが使われていれば_503(
     def busy(*_a: object, **_k: object) -> None:
         raise StoreBusy("ほかの Tansaku が地図のファイルを使っています")
 
-    monkeypatch.setattr(server, "index_workspace", busy)
+    monkeypatch.setattr(server, "index_and_remember", busy)
     res = client.post("/api/maps", json={"path": SAMPLE})
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "cache_busy"
@@ -485,3 +485,93 @@ def test_推測した構造を依存と比べる(client: TestClient, map_id: str
     )
     assert bad.status_code == 400
     assert bad.json()["error"]["code"] == "invalid_groups"
+
+
+def test_エディターの見方の問い合わせ(client: TestClient, map_id: str) -> None:
+    base = f"/api/maps/{map_id}"
+    files = client.get(f"{base}/files").json()["items"]
+    assert any(f["path"] == "sample_app/main.py" for f in files)
+    o = client.get(f"{base}/outline", params={"file": "sample_app/main.py"}).json()
+    assert o["module"] == f"{M}.main"
+    assert client.get(f"{base}/outline", params={"file": "x.py"}).status_code == 404
+    links = client.get(f"{base}/links", params={"node": f"{M}.main.create_order"}).json()
+    assert links["node"]["name"] == "create_order"
+    assert client.get(f"{base}/links", params={"node": "nope"}).status_code == 404
+    un = client.get(f"{base}/unresolved").json()
+    assert un["total"] == 2
+    g = client.get(f"{base}/layer-graph").json()
+    assert g["edges"]
+
+
+# --- 永続化（ADR 0043）---
+
+
+def test_サーバーを作り直しても一覧と地図が残る(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    first = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    made = first.post("/api/maps", json={"source": SAMPLE}).json()
+    again = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    listed = again.get("/api/maps").json()
+    assert listed["total"] == 1
+    item = listed["items"][0]
+    assert item["id"] == made["id"]
+    assert item["origin"] == made["origin"]
+    assert item["summary"] == made["summary"]
+    assert item["updated_at"]
+    entries = again.get(f"/api/maps/{made['id']}/entries").json()
+    assert entries["total"] == 4
+
+
+def test_置き場を持たないサーバーは残さない(
+    secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    c = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    c.post("/api/maps", json={"source": SAMPLE})
+    again = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    assert again.get("/api/maps").json()["total"] == 0
+
+
+# --- 学んだ記録（Issue #112）---
+
+
+def test_学んだ記録を残して読み戻す(client: TestClient, map_id: str) -> None:
+    assert client.get(f"/api/maps/{map_id}/progress").json() == {"items": {}, "updated_at": {}}
+    value = {"step": 2, "answers": {"q1": "答え"}}
+    res = client.put(f"/api/maps/{map_id}/progress/guide", json={"value": value})
+    assert res.status_code == 200
+    body = client.get(f"/api/maps/{map_id}/progress").json()
+    assert body["items"] == {"guide": value}
+    assert body["updated_at"]["guide"]
+    assert client.delete(f"/api/maps/{map_id}/progress/guide").status_code == 200
+    assert client.get(f"/api/maps/{map_id}/progress").json()["items"] == {}
+
+
+def test_学んだ記録はサーバーを作り直しても残る(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    first = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    mid = first.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    first.put(f"/api/maps/{mid}/progress/roadmap.read", json={"value": ["s1"]})
+    again = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    assert again.get(f"/api/maps/{mid}/progress").json()["items"] == {"roadmap.read": ["s1"]}
+
+
+def test_学んだ記録のおかしな入力は断る(client: TestClient, map_id: str) -> None:
+    bad_key = client.put(f"/api/maps/{map_id}/progress/Bad%20Key", json={"value": 1})
+    assert bad_key.status_code == 400
+    assert bad_key.json()["error"]["code"] == "invalid_request"
+    big = client.put(f"/api/maps/{map_id}/progress/guide", json={"value": "x" * 300_000})
+    assert big.status_code == 413
+    assert big.json()["error"]["code"] == "progress_too_large"
+    none = client.put("/api/maps/nope/progress/guide", json={"value": 1})
+    assert none.status_code == 404
+
+
+def test_置き場を持たないサーバーでも記録はメモリに持つ(
+    secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    c = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    c.put(f"/api/maps/{mid}/progress/guide", json={"value": {"step": 1}})
+    assert c.get(f"/api/maps/{mid}/progress").json()["items"] == {"guide": {"step": 1}}

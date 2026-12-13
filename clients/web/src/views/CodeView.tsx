@@ -1,0 +1,279 @@
+// コードの見方（エディター。Issue #105）。ファイルの木から開き、呼び出しの名前を押して定義へ移る。
+// いる行の関数の「呼ぶ元」「呼ぶ先」を横に出す。開いているファイルと行は URL に持つので、
+// ブラウザの戻る・進むでそのまま行き来できる。
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { api, type CallRef, type FileEntry, type Outline } from "../api";
+import { highlightLines, linkify } from "../highlight";
+import { Status, useAsync } from "../useAsync";
+
+type Props = { mapId: string; file?: string; line?: number; onGo: (file: string, line?: number) => void };
+
+const STATUS: Record<string, string> = { unresolved: "結べない", candidate: "候補", external: "外のライブラリ" };
+
+export function CodeView({ mapId, file, line, onGo }: Props) {
+  const files = useAsync(() => api.files(mapId), [mapId]);
+  return (
+    <div className="code-view">
+      <nav className="code-files" aria-label="ファイル">
+        <Status s={files}>{(f) => <FileTree items={f.items} current={file} onOpen={(p) => onGo(p)} />}</Status>
+      </nav>
+      {file ? (
+        <Editor key={file} mapId={mapId} file={file} line={line} onGo={onGo} />
+      ) : (
+        <div className="code-empty">
+          <h1>コードを読む</h1>
+          <p className="muted">左の木からファイルを選ぶと、ここにソースを出します。</p>
+          <p className="muted">
+            ソースの中の青い名前は、地図が行き先を知っている呼び出しです。押すと定義へ移ります。橙の点線は、行き先が決まらなかった呼び出しです。
+            右には、今いる関数を呼んでいるところと、その関数が呼ぶものを出します。ブラウザの戻る・進むで、来た道を行き来できます。
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Dir = { name: string; path: string; dirs: Dir[]; files: FileEntry[] };
+
+function buildTree(items: FileEntry[]): Dir {
+  const root: Dir = { name: "", path: "", dirs: [], files: [] };
+  for (const f of items) {
+    const parts = f.path.split("/");
+    let cur = root;
+    for (const p of parts.slice(0, -1)) {
+      const path = `${cur.path}${p}/`;
+      let next = cur.dirs.find((d) => d.name === p);
+      if (!next) {
+        next = { name: p, path, dirs: [], files: [] };
+        cur.dirs.push(next);
+      }
+      cur = next;
+    }
+    cur.files.push(f);
+  }
+  return root;
+}
+
+function FileTree({ items, current, onOpen }: { items: FileEntry[]; current?: string; onOpen: (path: string) => void }) {
+  const [q, setQ] = useState("");
+  const shown = q ? items.filter((f) => f.path.toLowerCase().includes(q.toLowerCase())) : items;
+  const tree = useMemo(() => buildTree(shown), [shown]);
+  return (
+    <>
+      <input className="search small" aria-label="ファイルを探す" placeholder="ファイルを探す" value={q} onChange={(e) => setQ(e.target.value)} />
+      <DirView dir={tree} depth={0} current={current} onOpen={onOpen} open={!!q} />
+    </>
+  );
+}
+
+function DirView({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number; current?: string; onOpen: (p: string) => void; open: boolean }) {
+  return (
+    <ul className="ftree">
+      {dir.dirs.map((d) => (
+        <Folder key={d.path} dir={d} depth={depth} current={current} onOpen={onOpen} open={open || (!!current && current.startsWith(d.path))} />
+      ))}
+      {dir.files.map((f) => (
+        <li key={f.path}>
+          <button
+            className={`fitem${f.path === current ? " current" : ""}${f.aside ? " aside" : ""}`}
+            style={{ paddingLeft: 8 + depth * 14 }}
+            title={f.path}
+            onClick={() => onOpen(f.path)}
+          >
+            {f.path.split("/").slice(-1)[0]}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number; current?: string; onOpen: (p: string) => void; open: boolean }) {
+  const [isOpen, setOpen] = useState(open || depth < 1);
+  useEffect(() => {
+    if (open) setOpen(true);
+  }, [open]);
+  return (
+    <li>
+      <button className="fdir" style={{ paddingLeft: 8 + depth * 14 }} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        {isOpen ? "▾" : "▸"} {dir.name}/
+      </button>
+      {isOpen && <DirView dir={dir} depth={depth + 1} current={current} onOpen={onOpen} open={open} />}
+    </li>
+  );
+}
+
+// 呼び出しの名前：raw の最後の部分（svc.place なら place）
+const callName = (raw: string | null) => (raw ?? "").replace(/\(.*$/, "").split(".").slice(-1)[0];
+
+function Editor({ mapId, file, line, onGo }: { mapId: string; file: string; line?: number; onGo: Props["onGo"] }) {
+  const src = useAsync(() => api.source(mapId, file), [mapId, file]);
+  const outline = useAsync(() => api.outline(mapId, file), [mapId, file]);
+  const [cursor, setCursor] = useState<number | undefined>(line);
+  useEffect(() => setCursor(line), [line]);
+  const here = useMemo(() => innermost(outline.data, cursor ?? 0), [outline.data, cursor]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current?.querySelector(`tr[data-n="${line ?? 1}"]`) as HTMLElement | null;
+    if (el && box.current) {
+      box.current.scrollTop = Math.max(0, el.offsetTop - 80);
+    }
+  }, [src.data, line]);
+
+  const calls = outline.data?.calls ?? [];
+  const html = useMemo(() => {
+    if (!src.data) return [];
+    const lines = highlightLines(src.data.lines, file);
+    return lines.map((h, i) => {
+      const n = src.data!.start + i;
+      let out = h;
+      const seen = new Set<string>();
+      calls.forEach((c, k) => {
+        if (c.line !== n || c.kind !== "calls") return;
+        const name = callName(c.raw);
+        if (!name || seen.has(name)) return;
+        seen.add(name);
+        const cls = c.dst_file ? `xref ${c.status}` : `xref ${c.status} nolink`;
+        const tip = c.dst ? `${c.dst}（押すと定義へ）` : `${STATUS[c.status] ?? c.status}${c.reason ? `：${c.reason}` : ""}`;
+        out = linkify(out, name, `role="link" tabindex="0" data-k="${k}" class="${cls}" title="${tip.replace(/"/g, "&quot;")}"`);
+      });
+      return out;
+    });
+  }, [src.data, calls, file]);
+
+  const onClick = (e: MouseEvent) => {
+    const a = (e.target as HTMLElement).closest("a.xref") as HTMLElement | null;
+    if (a) {
+      const c = calls[Number(a.dataset.k)];
+      if (c?.dst_file) onGo(c.dst_file, c.dst_line ?? 1);
+      return;
+    }
+    const tr = (e.target as HTMLElement).closest("tr[data-n]") as HTMLElement | null;
+    if (tr) setCursor(Number(tr.dataset.n));
+  };
+
+  return (
+    <>
+      <section className="code-main">
+        <div className="code-bar">
+          <button className="icon-btn" onClick={() => history.back()} aria-label="戻る" title="戻る">
+            ←
+          </button>
+          <button className="icon-btn" onClick={() => history.forward()} aria-label="進む" title="進む">
+            →
+          </button>
+          <span className="mono small wrap">{file}</span>
+          {outline.data && <span className="small muted">{outline.data.module}</span>}
+        </div>
+        <div className="code-body" ref={box} onClick={onClick}>
+          <Status s={src}>
+            {(s) => (
+              <table className="code hljs-light">
+                <tbody>
+                  {html.map((h, i) => {
+                    const n = s.start + i;
+                    const inHere = here && n >= here.line && n <= here.line_end;
+                    return (
+                      <tr key={n} data-n={n} className={`${n === line ? "hl" : ""}${inHere ? " here" : ""}`}>
+                        <td className="ln">{n}</td>
+                        <td className="tx" dangerouslySetInnerHTML={{ __html: h || " " }} />
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Status>
+        </div>
+      </section>
+      <aside className="code-side" aria-label="この関数">
+        {here ? (
+          <Side mapId={mapId} node={here.id} onGo={onGo} />
+        ) : (
+          <FileDefs outline={outline.data} onGo={(l) => onGo(file, l)} />
+        )}
+      </aside>
+    </>
+  );
+}
+
+function innermost(o: Outline | undefined, n: number) {
+  if (!o || !n) return undefined;
+  const hits = o.defs.filter((d) => d.kind === "function" && n >= d.line && n <= d.line_end);
+  return hits.sort((a, b) => a.line_end - a.line - (b.line_end - b.line))[0];
+}
+
+function FileDefs({ outline, onGo }: { outline?: Outline; onGo: (line: number) => void }) {
+  if (!outline) return null;
+  return (
+    <>
+      <h3>このファイルの定義</h3>
+      <p className="small muted">行を押すと、その行のある関数の呼ぶ元と呼ぶ先を出します。</p>
+      <ul className="plain">
+        {outline.defs.map((d) => (
+          <li key={d.id}>
+            <button className="linklike mono small" onClick={() => onGo(d.line)}>
+              {d.kind === "class" ? "class " : "def "}
+              {d.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props["onGo"] }) {
+  const s = useAsync(() => api.links(mapId, node), [mapId, node]);
+  return (
+    <Status s={s}>
+      {(l) => (
+        <>
+          <span className="small muted">いる関数</span>
+          <h3 className="mono">{l.node.name}</h3>
+          <span className="mono small muted wrap">{l.node.id}</span>
+          <section>
+            <h4>呼ぶ元 {l.callers.length}</h4>
+            {l.callers.length === 0 && <p className="small muted">地図の中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
+            <ul className="plain">
+              {l.callers.map((c) => (
+                <li key={`${c.src}:${c.line}`}>
+                  <button className="linklike small" onClick={() => onGo(c.file, c.line)}>
+                    <span className="mono">{c.name}</span> <span className="muted">{c.file.split("/").slice(-1)[0]}:{c.line}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h4>呼ぶ先（呼ぶ順）{l.callees.length}</h4>
+            <ol className="callees">
+              {l.callees.map((c, i) => (
+                <Callee key={i} c={c} onGo={onGo} file={l.node.file} />
+              ))}
+            </ol>
+          </section>
+        </>
+      )}
+    </Status>
+  );
+}
+
+function Callee({ c, onGo, file }: { c: CallRef; onGo: Props["onGo"]; file: string }) {
+  const name = c.dst ? c.dst.split(".").slice(-2).join(".") : c.target ?? c.raw ?? "?";
+  return (
+    <li className="small">
+      {c.dst_file ? (
+        <button className="linklike mono" onClick={() => onGo(c.dst_file!, c.dst_line ?? 1)}>
+          {name}
+        </button>
+      ) : (
+        <span className="mono muted">{name}</span>
+      )}{" "}
+      {c.status !== "resolved" && <span className={`mark ${c.status}`}>{STATUS[c.status] ?? c.status}</span>}{" "}
+      <button className="linklike muted" onClick={() => onGo(file, c.line)} title="呼んでいる行へ">
+        {c.line} 行
+      </button>
+    </li>
+  );
+}

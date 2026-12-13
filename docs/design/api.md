@@ -18,7 +18,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 - 127.0.0.1 だけで待つ。ほかの機械からは読めない
 - OpenAPI は `GET /openapi.json`、読める形は `GET /docs`（FastAPI が出す）
 - 取り込み元は、置き場の `workspaces/` にコピーしてから読む。元のフォルダは書き換えない（[ADR 0041](../adr/0041-workspace-copy.md)）
-- 地図は CLI と同じ置き場（`--cache-dir`・`TANSAKU_CACHE_DIR`・`~/.cache/tansaku`）に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
+- 地図は CLI と同じ置き場（`--data-dir`・`TANSAKU_DATA_DIR`・リポジトリの `data/`）の DuckDB に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)・[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）
 - 作った画面のファイルが `entrypoints/server/web/` にあれば、`/` で配る（[ADR 0033](../adr/0033-web-client-tech.md)）
 
 ## 2. 操作
@@ -38,7 +38,12 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps/{id}/tree` | 本体（テスト・見本・スパイクのほか）のフォルダの木。`path`・`depth`・`files`・`functions`・`classes`・`all_files`・`all_functions`（下のフォルダも含む）・`layer`（多い層）。ガイドの段 1（[ADR 0042](../adr/0042-guide-screen-and-source-view.md)） | `guide.tree` |
 | `GET /api/maps/{id}/module?id=` | モジュールの札：`defs`（関数・クラスの名前と行）・`uses`（呼ぶ先のモジュール）・`used_by`（呼ぶ元）・`externals`・`entries`・`layer`。ガイドの段 2 | `guide.module_card` |
 | `POST /api/maps/{id}/reflexion` | 本文 `{"groups": [{"name", "places": [フォルダかファイルの場所]}], "arrows": [{"src", "dst"}]}`。推測した構造を、実際のモジュールの依存（プログラムが結んだ呼び出し・依存・参照）と比べ、`matches`（合う）・`divergences`（食い違う。例の場所 3 つまで）・`absences`（無い）・`unassigned_modules` を返す。モジュールは一番長く合う場所のまとまりに入る。知らないまとまりの矢印は `invalid_groups`（400）。ガイドの段 1（[reading-practice.md](reading-practice.md) の 6.2） | `guide.reflexion` |
-| `GET /api/maps/{id}/source?file=&start=&end=` | 地図にあるファイルの行（一度に 400 行まで）。ワークスペースの中だけを読み、LLM には送らない。地図に無いファイルは `file_not_in_map`（404） | `guide.source_lines` |
+| `GET /api/maps/{id}/source?file=&start=&end=` | 地図にあるファイルの行（一度に 3000 行まで）。ワークスペースの中だけを読み、LLM には送らない。地図に無いファイルは `file_not_in_map`（404） | `guide.source_lines` |
+| `GET /api/maps/{id}/files` | 地図にあるファイルの一覧：`path`・`module`・`functions`・`classes`・`aside`（テスト・見本・スパイクか）。エディターの木（[ADR 0045](../adr/0045-code-editor-and-layer-graph.md)） | `code.files` |
+| `GET /api/maps/{id}/outline?file=` | ファイルの中の定義（`defs`：関数・クラスの名前・行・終わりの行・親）と、そのファイルから出る呼び出し・依存（`calls`：行・元の書き方 `raw`・行き先と行き先のファイルと行・状態・理由）。エディターで名前を押して定義へ飛ぶのに使う。地図に無いファイルは `file_not_in_map`（404） | `code.outline` |
+| `GET /api/maps/{id}/links?node=` | 点の場所と、呼ぶ側（`callers`）・呼ばれる側（`callees`。行の順）。無い点は `node_not_found`（404） | `code.links` |
+| `GET /api/maps/{id}/unresolved?offset=&limit=` | 結べない呼び出しの一覧：呼ぶ関数・元の書き方・理由の符号と説明（`explain`。プログラムの決まった文）・場所 | `code.unresolved` |
+| `GET /api/maps/{id}/layer-graph` | 層どうしの依存：`layers`（高さ `rank`・モジュール数）と `edges`（`src`・`dst`・本数・向き `direction`：`down`・`skip`・`reverse`・`side`・`free`・例 5 つまで）。テスト・見本は除く | `code.layer_graph` |
 | `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）だけから答える（ADR 0035・0040）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか） | `chat.ask`（`usecases/chat.py`） |
 | `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{consent（true・false・null）, status（idle・running・done・failed）, progress: {done, total}, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
 | `PUT /api/maps/{id}/insights/consent` | 本文 `{"allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
@@ -46,6 +51,9 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
+| `GET /api/maps/{id}/progress` | 地図ごとの学んだ記録（ガイドの進み具合・答え・たどった道、ロードマップの読んだ印。Issue #112）。`{"items": {"<鍵>": <値>}, "updated_at": {"<鍵>": "<ISO>"}}`。サーバーの裏の DuckDB に残し、サーバーを立て直しても残る | `progress.read`（`usecases/progress.py`） |
+| `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
+| `DELETE /api/maps/{id}/progress/{key}` | その鍵の記録を消す | `progress.delete` |
 | `GET /api/settings/git` | 非公開のリポジトリの鍵が入っているホスト。`{"items": [{"host", "last4"}]}` | `credentials.git_status` |
 | `PUT /api/settings/git` | 本文 `{"host": "github.com", "value": "<トークン>"}`。ホストごとにキーチェーンに残す。取り込みのときだけ git の子のプロセスの環境に入れる | `credentials.git_save` |
 | `DELETE /api/settings/git/{host}` | そのホストの鍵を消す | `credentials.git_clear` |
@@ -53,7 +61,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
 - `summary` は `files`（モジュールの数）・`nodes`（種類ごと）・`calls`（状態ごと）・`entry_points`・`frameworks`（フレームワークごとの入口の数）・`unreached_functions`
-- 地図は今はサーバーのメモリに持つ。サーバーを立て直したら `POST /api/maps` をし直す（置き場から使い回すので速い）
+- 開いた地図の一覧も同じ DuckDB に残す。サーバーを立て直しても、`GET /api/maps` は残した記録を新しい順に返し（`updated_at` 付き）、`GET /api/maps/{id}` などはメモリに無ければ置き場から読み戻す（[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）。`--no-cache` のときは残さない
 
 ## 3. 誤りの形
 
@@ -69,6 +77,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `repo_too_large` | 413 | 取り込むものが上限（1 GiB・20 万ファイル）を超えた |
 | `fetch_failed` | 502 | 取り込めなかった（つながらない・ref が無い・時間切れ）。文の URL の利用者の部分は伏せる |
 | `git_unavailable` | 503 | git のコマンドが無い |
+| `progress_too_large` | 413 | 学んだ記録の値が 256 KiB を超えた |
 | `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |

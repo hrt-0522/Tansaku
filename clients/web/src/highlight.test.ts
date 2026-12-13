@@ -1,4 +1,4 @@
-import { highlightLines } from "./highlight";
+import { highlightLines, linkify } from "./highlight";
 
 test("行ごとに色の付いた HTML を返し、行をまたぐ文字列も閉じ直す", () => {
   const out = highlightLines(['def f():', '    """一行目', '    二行目"""', "    return 1"], "a.py");
@@ -18,4 +18,11 @@ test("HTML の文字は逃がす", () => {
 
 test("Python でないファイルは色を付けず、逃がすだけ", () => {
   expect(highlightLines(["a < b"], "pyproject.toml")).toEqual(["a &lt; b"]);
+});
+
+test("linkify は、タグの外の名前の最初の 1 つだけを押せる印にする", () => {
+  const html = '<span class="hljs-keyword">return</span> svc.place(payload) <span class="hljs-comment"># place</span>';
+  const out = linkify(html, "place", 'data-i="0" class="xref"');
+  expect(out).toBe('<span class="hljs-keyword">return</span> svc.<a data-i="0" class="xref">place</a>(payload) <span class="hljs-comment"># place</span>');
+  expect(linkify("replace(x)", "place", "")).toBe("replace(x)");
 });

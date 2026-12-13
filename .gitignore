@@ -7,3 +7,6 @@ __pycache__/
 node_modules/
 # 画面を作ったもの（clients/web の npm run build）。リポジトリには入れない
 src/tansaku/entrypoints/server/web/
+
+# データの置き場（地図の DuckDB とワークスペース。ADR 0043）
+/data/

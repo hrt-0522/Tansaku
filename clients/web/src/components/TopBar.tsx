@@ -1,9 +1,9 @@
 import type { MapHead } from "../api";
 
 // 上の帯：読み取れていることが分かる数をいつも出す（FR-UI-03）。場所は長いので title に全部持つ
-type Props = { head?: MapHead; onHome: () => void; onSettings: () => void };
+type Props = { head?: MapHead; onHome: () => void; onSettings: () => void; onGaps?: (tab: "unreached" | "unresolved") => void };
 
-export function TopBar({ head, onHome, onSettings }: Props) {
+export function TopBar({ head, onHome, onSettings, onGaps }: Props) {
   const s = head?.summary;
   const unresolved = s?.calls.unresolved ?? 0;
   return (
@@ -32,8 +32,20 @@ export function TopBar({ head, onHome, onSettings }: Props) {
           <span className="badge ok">ファイル {s.files} を読めた</span>
           <span className="badge">関数 {s.nodes.function ?? 0} · クラス {s.nodes.class ?? 0}</span>
           <span className="badge">入口 {s.entry_points}</span>
-          <span className={`badge ${s.unreached_functions ? "warn" : "ok"}`}>届かない関数 {s.unreached_functions}</span>
-          <span className={`badge ${unresolved ? "warn" : "ok"}`}>結べない呼び出し {unresolved}</span>
+          <button
+            className={`badge badge-btn ${s.unreached_functions ? "warn" : "ok"}`}
+            title="どの入口からも届かない関数の一覧と、その手がかりを開く"
+            onClick={() => onGaps?.("unreached")}
+          >
+            届かない関数 {s.unreached_functions}
+          </button>
+          <button
+            className={`badge badge-btn ${unresolved ? "warn" : "ok"}`}
+            title="行き先を決められなかった呼び出しの一覧と、その理由を開く"
+            onClick={() => onGaps?.("unresolved")}
+          >
+            結べない呼び出し {unresolved}
+          </button>
         </div>
       )}
       <button className="settings-btn" onClick={onSettings} aria-label="設定（LLM の認証）">

@@ -23,6 +23,15 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         <span className="nav-label">{GUIDE.label}</span>
         <span className="nav-sub">{GUIDE.sub}</span>
       </button>
+      <button
+        data-view="code"
+        className="nav-item"
+        aria-current={current === "code" ? "page" : undefined}
+        onClick={() => onSelect("code")}
+      >
+        <span className="nav-label">コードを読む</span>
+        <span className="nav-sub">ファイルを開き、名前から定義へ飛ぶ</span>
+      </button>
       <div className="nav-head">資料（ガイドの段からも開く）</div>
       {NAV.map((n) => (
         <button

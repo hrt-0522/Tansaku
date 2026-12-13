@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import sys
 from collections import Counter
@@ -22,7 +21,12 @@ from tansaku.application.usecases.operations import roadmap_view
 from tansaku.application.usecases.roadmap import roadmap
 from tansaku.domain.intake import SourceRejected, classify_source
 from tansaku.domain.map import CodeMap, EdgeKind
-from tansaku.entrypoints.composition import index_workspace, open_source, workspaces_dir
+from tansaku.entrypoints.composition import (
+    data_dir,
+    index_workspace,
+    open_source,
+    workspaces_dir,
+)
 
 
 def _print(data: Any, as_json: bool, lines: list[str]) -> None:
@@ -120,19 +124,11 @@ def _roadmap(m: CodeMap, as_json: bool) -> int:
     return 0
 
 
-def default_cache_dir() -> Path:
-    """既定の地図の置き場：TANSAKU_CACHE_DIR か ~/.cache/tansaku。"""
-    env = os.environ.get("TANSAKU_CACHE_DIR")
-    return Path(env) if env else Path.home() / ".cache" / "tansaku"
-
-
 def _cache_dir(args: argparse.Namespace) -> Path | None:
-    """地図の置き場。--no-cache なら残さない。"""
+    """データの置き場（ADR 0043）。--no-cache なら残さない。"""
     if args.no_cache:
         return None
-    if args.cache_dir is not None:
-        return Path(args.cache_dir)
-    return default_cache_dir()
+    return data_dir(args.data_dir)
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -262,11 +258,23 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--max-modules", type=int, default=None)
         p.add_argument("--ref", default=None, help="Git のブランチ・タグ・コミット")
         p.add_argument("--json", action="store_true")
-        p.add_argument("--cache-dir", default=None, help="地図を残す場所")
+        p.add_argument(
+            "--data-dir",
+            "--cache-dir",
+            dest="data_dir",
+            default=None,
+            help="データの置き場（既定：TANSAKU_DATA_DIR か、リポジトリの data/）",
+        )
         p.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
     serve = sub.add_parser("serve", help="サーバー（API と Web の画面）を立てる")
     serve.add_argument("--port", type=int, default=8765)
-    serve.add_argument("--cache-dir", default=None, help="地図を残す場所")
+    serve.add_argument(
+        "--data-dir",
+        "--cache-dir",
+        dest="data_dir",
+        default=None,
+        help="データの置き場（既定：TANSAKU_DATA_DIR か、リポジトリの data/）",
+    )
     serve.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
     args = parser.parse_args(argv)
     if args.command == "serve":

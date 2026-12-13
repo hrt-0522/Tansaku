@@ -91,12 +91,13 @@ def test_コマンドの名前は_tansaku() -> None:
     assert data["project"]["scripts"] == {"tansaku": "tansaku.entrypoints.cli.main:main"}
 
 
-def test_既定の置き場は_tansaku(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from tansaku.entrypoints.cli.main import default_cache_dir
+def test_既定の置き場はリポジトリの_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from tansaku.entrypoints.composition import data_dir
 
     monkeypatch.delenv("TANSAKU_CACHE_DIR", raising=False)
+    monkeypatch.delenv("TANSAKU_DATA_DIR", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert default_cache_dir() == tmp_path / ".cache" / "tansaku"
+    assert data_dir() == Path(__file__).parents[2] / "data"
 
 
 def test_roadmap_は段ごとに読む順を出す(capsys: pytest.CaptureFixture[str]) -> None:
@@ -158,3 +159,12 @@ def test_no_cache_でも動いて一時のワークスペースを消す(
     code, out = run(capsys, "map", SAMPLE, "--json", "--no-cache")
     assert code == 0 and json.loads(out)["entry_points"] == 4
     assert not list(tmp_path.glob("tansaku-ws-*"))
+
+
+def test_data_dir_に地図とワークスペースを置く(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    code, _ = run(capsys, "map", SAMPLE, "--data-dir", str(tmp_path / "d"))
+    assert code == 0
+    assert (tmp_path / "d" / "maps.duckdb").exists()
+    assert (tmp_path / "d" / "workspaces").is_dir()
