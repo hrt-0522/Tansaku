@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterable
 
+from tansaku.application.ports import SourceRecord
 from tansaku.domain.map import CodeMap, EdgeKind, MapKey
 from tansaku.domain.reach import reach
 
@@ -12,6 +13,7 @@ from tansaku.domain.reach import reach
 class MemoryGraphStore:
     def __init__(self) -> None:
         self._maps: dict[MapKey, CodeMap] = {}
+        self._records: dict[str, SourceRecord] = {}
 
     def save(self, key: MapKey, code_map: CodeMap) -> None:
         self._maps[key] = copy.deepcopy(code_map)
@@ -33,5 +35,15 @@ class MemoryGraphStore:
     ) -> dict[str, int]:
         return reach(self._maps[key], entries, kinds, max_depth=max_depth)
 
+    def remember(self, record: SourceRecord) -> None:
+        self._records[record.id] = record
+
+    def record(self, record_id: str) -> SourceRecord | None:
+        return self._records.get(record_id)
+
+    def records(self) -> list[SourceRecord]:
+        return sorted(self._records.values(), key=lambda r: (r.updated_at, r.id), reverse=True)
+
     def close(self) -> None:
         self._maps.clear()
+        self._records.clear()

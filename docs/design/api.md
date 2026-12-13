@@ -18,7 +18,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 - 127.0.0.1 だけで待つ。ほかの機械からは読めない
 - OpenAPI は `GET /openapi.json`、読める形は `GET /docs`（FastAPI が出す）
 - 取り込み元は、置き場の `workspaces/` にコピーしてから読む。元のフォルダは書き換えない（[ADR 0041](../adr/0041-workspace-copy.md)）
-- 地図は CLI と同じ置き場（`--cache-dir`・`TANSAKU_CACHE_DIR`・`~/.cache/tansaku`）に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
+- 地図は CLI と同じ置き場（`--data-dir`・`TANSAKU_DATA_DIR`・リポジトリの `data/`）の DuckDB に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)・[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）
 - 作った画面のファイルが `entrypoints/server/web/` にあれば、`/` で配る（[ADR 0033](../adr/0033-web-client-tech.md)）
 
 ## 2. 操作
@@ -50,7 +50,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
 - `summary` は `files`（モジュールの数）・`nodes`（種類ごと）・`calls`（状態ごと）・`entry_points`・`frameworks`（フレームワークごとの入口の数）・`unreached_functions`
-- 地図は今はサーバーのメモリに持つ。サーバーを立て直したら `POST /api/maps` をし直す（置き場から使い回すので速い）
+- 開いた地図の一覧も同じ DuckDB に残す。サーバーを立て直しても、`GET /api/maps` は残した記録を新しい順に返し（`updated_at` 付き）、`GET /api/maps/{id}` などはメモリに無ければ置き場から読み戻す（[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）。`--no-cache` のときは残さない
 
 ## 3. 誤りの形
 

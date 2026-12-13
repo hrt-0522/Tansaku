@@ -74,11 +74,23 @@ def index_cached(
     repo: str | None = None,
 ) -> CodeMap:
     """同じ鍵の地図が置き場にあれば使い回す。無ければ作って残す（ADR 0026）。"""
+    return index_with_key(root, parser, frameworks, store, snapshot, repo)[0]
+
+
+def index_with_key(
+    root: Path,
+    parser: SourceParser,
+    frameworks: Sequence[FrameworkAdapter],
+    store: GraphStore,
+    snapshot: SourceSnapshot,
+    repo: str | None = None,
+) -> tuple[CodeMap, MapKey]:
+    """index_cached と同じ。地図の鍵も返す（開いた地図の記録に残すため。ADR 0043）。"""
     key = map_key(root, frameworks, snapshot, repo)
     if store.has(key):
         cached = store.load(key)
         if cached is not None:
-            return cached
+            return cached, key
     code_map = index_repository(root, parser, frameworks)
     store.save(key, code_map)
-    return code_map
+    return code_map, key

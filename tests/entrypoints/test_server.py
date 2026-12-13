@@ -261,7 +261,7 @@ def test_地図のファイルが使われていれば_503(
     def busy(*_a: object, **_k: object) -> None:
         raise StoreBusy("ほかの Tansaku が地図のファイルを使っています")
 
-    monkeypatch.setattr(server, "index_workspace", busy)
+    monkeypatch.setattr(server, "index_and_remember", busy)
     res = client.post("/api/maps", json={"path": SAMPLE})
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "cache_busy"
@@ -485,3 +485,32 @@ def test_推測した構造を依存と比べる(client: TestClient, map_id: str
     )
     assert bad.status_code == 400
     assert bad.json()["error"]["code"] == "invalid_groups"
+
+
+# --- 永続化（ADR 0043）---
+
+
+def test_サーバーを作り直しても一覧と地図が残る(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    first = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    made = first.post("/api/maps", json={"source": SAMPLE}).json()
+    again = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    listed = again.get("/api/maps").json()
+    assert listed["total"] == 1
+    item = listed["items"][0]
+    assert item["id"] == made["id"]
+    assert item["origin"] == made["origin"]
+    assert item["summary"] == made["summary"]
+    assert item["updated_at"]
+    entries = again.get(f"/api/maps/{made['id']}/entries").json()
+    assert entries["total"] == 4
+
+
+def test_置き場を持たないサーバーは残さない(
+    secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    c = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    c.post("/api/maps", json={"source": SAMPLE})
+    again = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    assert again.get("/api/maps").json()["total"] == 0

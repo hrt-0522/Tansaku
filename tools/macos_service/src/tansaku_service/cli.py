@@ -113,9 +113,14 @@ def status(layout: Layout, runner: Runner = run) -> int:
 
 
 def current_layout() -> Layout:
+    """データの置き場は、install を動かした開発用のクローンの data/（ADR 0043）。
+
+    plist は install のときだけ書くので、update（動かす専用のクローンから動く）では使わない。
+    """
     uv = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv")
     tools = [uv] + [t for t in (shutil.which(n) for n in ("git", "npm", "node")) if t]
-    return Layout.default(Path.home(), uv=uv, path=path_env(tools), uid=os.getuid())
+    data = Path(__file__).resolve().parents[4] / "data"
+    return Layout.default(Path.home(), uv=uv, path=path_env(tools), uid=os.getuid(), data_dir=data)
 
 
 def _origin() -> str:

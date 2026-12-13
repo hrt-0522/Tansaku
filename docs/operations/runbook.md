@@ -18,7 +18,7 @@ meta:
 | LaunchAgent | `~/Library/LaunchAgents/dev.tansaku.server.plist`（サーバー）・`dev.tansaku.update.plist`（更新） |
 | ログ | `~/Library/Logs/Tansaku/server.log`・`update.log` |
 | 動かしている main の sha | `~/.local/share/tansaku/deployed-sha` |
-| 地図とワークスペース | `~/.cache/tansaku/maps.duckdb`・`~/.cache/tansaku/workspaces/`（取り込み元のコピー。全体 10 GiB まで、超えたら古いものから消す。消しても次の取り込みで作り直す） |
+| データ（地図・開いた地図の一覧・ワークスペース） | 開発用のクローンの `data/`（`maps.duckdb` と `workspaces/`。plist の `TANSAKU_DATA_DIR`。[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）。ワークスペースは全体 10 GiB まで、超えたら古いものから消す。消しても次の取り込みで作り直す |
 
 - サーバー：ログインで起動し、落ちたら 10 秒おいて起き直す（`KeepAlive`）
 - 更新：5 分おきに `origin/main` を確かめ、進んでいれば取り込み（`git reset --hard`）、Python の依存と画面を作り直し、サーバーを起き直させる。作るのが落ちたら、動いているサーバーはそのままにし、次の回にやり直す
@@ -52,6 +52,7 @@ tail -f ~/Library/Logs/Tansaku/update.log
 | URL から取り込めない | 画面の誤りの文を見る。`git_auth_failed` なら設定で Git の鍵を入れる。ssh の URL はエージェントの鍵を使うので、LaunchAgent から使えないときは https の URL と鍵にする |
 | 8780 が使われている | `lsof -iTCP:8780 -sTCP:LISTEN` で何が使っているかを見る |
 | plist やクローンが壊れた | `install` をもう一度動かす |
+| データの置き場を変えた・plist に `TANSAKU_DATA_DIR` が無い | 開発用のクローンで `install` をもう一度動かす（plist は `install` のときだけ書く） |
 
 ## 5. 外す
 

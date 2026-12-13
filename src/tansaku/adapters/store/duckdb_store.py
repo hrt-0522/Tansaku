@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -11,7 +12,8 @@ from typing import Any
 import duckdb
 import pyarrow as pa
 
-from tansaku.application.ports import StoreBusy
+from tansaku.application.ports import Origin as SourceOrigin
+from tansaku.application.ports import SourceRecord, StoreBusy
 from tansaku.domain.map import (
     CodeMap,
     Confidence,
@@ -39,6 +41,12 @@ CREATE TABLE IF NOT EXISTS edges (
     raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR, target VARCHAR
 );
 ALTER TABLE edges ADD COLUMN IF NOT EXISTS target VARCHAR;
+CREATE TABLE IF NOT EXISTS sources (
+    id VARCHAR PRIMARY KEY, root VARCHAR, kind VARCHAR, source VARCHAR, ref VARCHAR,
+    commit_id VARCHAR, excluded JSON, samples JSON,
+    repo VARCHAR, map_commit VARCHAR, schema_version INTEGER, adapters VARCHAR[],
+    summary JSON, updated_at VARCHAR
+);
 CREATE TABLE IF NOT EXISTS entry_points (
     map_id VARCHAR, node_id VARCHAR, framework VARCHAR, kind VARCHAR, method VARCHAR,
     path VARCHAR
@@ -180,6 +188,36 @@ class DuckDbGraphStore:
         ).fetchall()
         return {r[0]: r[1] for r in rows}
 
+    def remember(self, record: SourceRecord) -> None:
+        o, k = record.origin, record.key
+        self.con.execute(
+            "INSERT OR REPLACE INTO sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                record.id,
+                record.root,
+                o.kind,
+                o.source,
+                o.ref,
+                o.commit,
+                json.dumps(o.excluded, ensure_ascii=False),
+                json.dumps(o.samples, ensure_ascii=False),
+                k.repo,
+                k.commit,
+                k.schema_version,
+                list(k.adapters),
+                json.dumps(record.summary, ensure_ascii=False),
+                record.updated_at,
+            ],
+        )
+
+    def record(self, record_id: str) -> SourceRecord | None:
+        rows = self.con.execute(f"{_SOURCES} WHERE id = ?", [record_id]).fetchall()
+        return _source(rows[0]) if rows else None
+
+    def records(self) -> list[SourceRecord]:
+        rows = self.con.execute(f"{_SOURCES} ORDER BY updated_at DESC, id DESC").fetchall()
+        return [_source(r) for r in rows]
+
     def close(self) -> None:
         self.con.close()
 
@@ -203,6 +241,30 @@ class DuckDbGraphStore:
         names = ", ".join(cols)
         sql = f"SELECT {names} FROM {table} WHERE map_id = ?"
         return self.con.execute(sql, [mid]).fetchall()
+
+
+_SOURCES = (
+    "SELECT id, root, kind, source, ref, commit_id, excluded, samples, repo, map_commit,"
+    " schema_version, adapters, summary, updated_at FROM sources"
+)
+
+
+def _source(r: tuple[Any, ...]) -> SourceRecord:
+    return SourceRecord(
+        id=r[0],
+        root=r[1],
+        origin=SourceOrigin(
+            kind=r[2],
+            source=r[3],
+            ref=r[4],
+            commit=r[5],
+            excluded=json.loads(r[6]),
+            samples=json.loads(r[7]),
+        ),
+        key=MapKey(repo=r[8], commit=r[9], schema_version=r[10], adapters=tuple(r[11])),
+        summary=json.loads(r[12]),
+        updated_at=r[13],
+    )
 
 
 def _row(obj: object, cols: list[str]) -> list[Any]:
