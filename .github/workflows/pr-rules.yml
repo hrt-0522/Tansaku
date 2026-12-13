@@ -46,3 +46,10 @@ jobs:
           done
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.txt"
           uv run --project tools/pr_rules --locked --no-dev check-docs-freshness --files "$RUNNER_TEMP/files.txt" --body "$RUNNER_TEMP/body.txt"
+
+      - name: 秘密の値と個人のメールアドレスが無いかを確かめる（ADR 0029）
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: uv run --project tools/pr_rules --locked --no-dev check-leaks --pr "$PR_NUMBER"
