@@ -101,6 +101,16 @@ export type ModuleUse = { module: string; layer: string; functions: number; file
 export type ExternalUse = { package: string; calls: number; names: string[] };
 export type IoView = { entry: NodeInfo; receives: Received[]; modules: ModuleUse[]; externals: ExternalUse[]; unresolved: number };
 
+export type ChatContext = { view: string; entry?: string; zoom?: number };
+export type ChatTurn = { role: "user" | "assistant"; text: string };
+export type ChatAnswer = {
+  answer: string;
+  origin: "llm";
+  queries: { tool: string; args: Record<string, unknown> }[];
+  nodes: string[];
+  cited: { file: string; line: number; known: boolean }[];
+};
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -137,6 +147,8 @@ export const api = {
   roadmap: (id: string) => call<Roadmap>(`/api/maps/${id}/roadmap`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
+  chat: (id: string, body: { question: string; context: ChatContext; history: ChatTurn[] }) =>
+    call<ChatAnswer>(`/api/maps/${id}/chat`, { method: "POST", body: JSON.stringify(body) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),
   saveLlm: (kind: LlmKind, value: string) =>
     call<LlmStatus>("/api/settings/llm", { method: "PUT", body: JSON.stringify({ kind, value }) }),

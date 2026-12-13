@@ -1,0 +1,59 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import { api, ApiError } from "../api";
+import { ChatPane } from "./ChatPane";
+
+const ctx = { view: "flow", entry: "app.api.r", zoom: 1 };
+
+test("聞くと、今見ているものを添えて送り、答えに AI の印と場所を付ける", async () => {
+  const spy = vi.spyOn(api, "chat").mockResolvedValue({
+    answer: "r は crud.c を呼びます（app/crud.py:3）",
+    origin: "llm",
+    queries: [{ tool: "flow", args: { entry: "app.api.r" } }],
+    nodes: ["app.api.r"],
+    cited: [
+      { file: "app/crud.py", line: 3, known: true },
+      { file: "x/nope.py", line: 9, known: false },
+    ],
+  });
+  render(<ChatPane mapId="m" label="app.api.r › 段 1" context={ctx} onSettings={() => {}} />);
+  await userEvent.type(screen.getByLabelText("質問"), "何を呼ぶ？");
+  await userEvent.click(screen.getByRole("button", { name: "送る" }));
+  expect(spy).toHaveBeenCalledWith("m", { question: "何を呼ぶ？", context: ctx, history: [] });
+  expect(await screen.findByText(/crud.c を呼びます/)).toBeInTheDocument();
+  expect(screen.getByText("何を呼ぶ？")).toBeInTheDocument();
+  expect(screen.getByText("AI の言葉")).toBeInTheDocument();
+  expect(screen.getByText("crud.py:3")).toBeInTheDocument();
+  expect(screen.getByText(/地図に無い/)).toBeInTheDocument();
+  expect(screen.getByText(/使った問い合わせ 1/)).toBeInTheDocument();
+  expect(screen.getByLabelText("質問")).toHaveValue("");
+});
+
+test("2 回目は前のやり取りを添える", async () => {
+  const spy = vi.spyOn(api, "chat").mockResolvedValue({ answer: "はい", origin: "llm", queries: [], nodes: [], cited: [] });
+  render(<ChatPane mapId="m" label="x" context={ctx} onSettings={() => {}} />);
+  await userEvent.type(screen.getByLabelText("質問"), "一つ目");
+  await userEvent.click(screen.getByRole("button", { name: "送る" }));
+  await screen.findByText("はい");
+  await userEvent.type(screen.getByLabelText("質問"), "二つ目");
+  await userEvent.click(screen.getByRole("button", { name: "送る" }));
+  expect(spy).toHaveBeenLastCalledWith("m", {
+    question: "二つ目",
+    context: ctx,
+    history: [
+      { role: "user", text: "一つ目" },
+      { role: "assistant", text: "はい" },
+    ],
+  });
+});
+
+test("認証が無ければ、設定へ案内する", async () => {
+  vi.spyOn(api, "chat").mockRejectedValue(new ApiError(409, "no_credential", "LLM の認証が入っていません"));
+  const settings = vi.fn();
+  render(<ChatPane mapId="m" label="x" context={ctx} onSettings={settings} />);
+  await userEvent.type(screen.getByLabelText("質問"), "q");
+  await userEvent.click(screen.getByRole("button", { name: "送る" }));
+  await userEvent.click(await screen.findByRole("button", { name: "設定で認証を入れる" }));
+  expect(settings).toHaveBeenCalled();
+});

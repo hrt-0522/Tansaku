@@ -19,6 +19,7 @@ meta:
 | GraphStore（置き場） | 地図を残す・読む。入口から流れをたどる。届かない関数を出す。決まった問い合わせを走らせる | DuckDB | [0011](../adr/0011-duckdb-graph-store.md) |
 | CredentialStore（認証の置き場） | LLM の認証を入れる・読む・消す。値を文やログに出さない。使えなければ `CredentialStoreUnavailable` | OS のキーチェーン（keyring）。テストはメモリの偽物 | [0034](../adr/0034-llm-credentials.md) |
 | LlmPort（LLM） | 決めた形（JSON のスキーマ）で答えを返す。答えの形を確かめるのは呼ぶ側 | Claude Agent SDK | [0016](../adr/0016-local-distribution-and-llm-auth.md) |
+| ChatModel（チャットの LLM） | 渡した道具（`ToolSpec`。地図への問い合わせ）だけを使って答えの文を返す。認証は `env` で受け、子のプロセスにだけ渡す。答えられなければ `LlmFailed` | Claude Agent SDK（`adapters/llm/agent_sdk.py`）。テストは偽物 | [0035](../adr/0035-chat-from-map.md)・[0040](../adr/0040-agent-sdk-without-builtin-tools.md) |
 
 ## 口を通るもの
 
@@ -34,5 +35,5 @@ meta:
 - 地図は、作ったコミットと、地図の形の版（スキーマの版）に結び付ける
 - 置き場の口は、置き場の道具の言葉（SQL など）を外に出さない
 - LLM の答えに入っている点の id は、呼ぶ側が地図にあるか確かめる。無いものは捨て、捨てた数を出す（[横断の考え方](crosscutting.md#llm-の出力の確かめ方)）
-- 口の形は `src/tansaku/application/ports.py` に置く（今あるのは GraphStore・SourceParser・SourceSnapshot・FrameworkAdapter・CredentialStore）。既定の道具の組（読む役と 8 つのフレームワークのアダプター）は `entrypoints/composition.py` で組み立てる。アダプターどうしで分け合う決まり（読まないフォルダ）は `languages/python/layout.py` に置く。同じ口のアダプターは、同じ口の約束のテスト（`tests/contract/`）を通す。置き場はメモリの偽物と DuckDB が同じ答えを返す
+- 口の形は `src/tansaku/application/ports.py` に置く（今あるのは GraphStore・SourceParser・SourceSnapshot・FrameworkAdapter・CredentialStore・ChatModel）。既定の道具の組（読む役と 8 つのフレームワークのアダプター）は `entrypoints/composition.py` で組み立てる。アダプターどうしで分け合う決まり（読まないフォルダ）は `languages/python/layout.py` に置く。同じ口のアダプターは、同じ口の約束のテスト（`tests/contract/`）を通す。置き場はメモリの偽物と DuckDB が同じ答えを返す
 - 口の形を変えるときは、ADR を足す

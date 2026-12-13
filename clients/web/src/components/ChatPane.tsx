@@ -1,26 +1,116 @@
-// 右のペイン：Claude と話す（ADR 0035）。答えるのは #72 で作る。今は何を添えて聞くかだけを出す
-export function ChatPane({ context }: { context: string }) {
+// 右のペイン：Claude と話す（ADR 0035）。答えは地図への問い合わせだけから作り、AI の印を付ける
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api, ApiError, type ChatAnswer, type ChatContext, type ChatTurn } from "../api";
+import { Loc } from "./Loc";
+
+type Msg = { role: "user"; text: string } | { role: "assistant"; text: string; a: ChatAnswer } | { role: "error"; text: string; code: string };
+
+const HISTORY = 6;
+
+type Props = { mapId: string; label: string; context: ChatContext; onSettings: () => void };
+
+export function ChatPane({ mapId, label, context, onSettings }: Props) {
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [msgs, busy]);
+
+  const send = async (ev: FormEvent) => {
+    ev.preventDefault();
+    const question = q.trim();
+    if (!question || busy) return;
+    const history: ChatTurn[] = msgs
+      .filter((m): m is Exclude<Msg, { role: "error" }> => m.role !== "error")
+      .slice(-HISTORY)
+      .map((m) => ({ role: m.role, text: m.text }));
+    setQ("");
+    setMsgs((m) => [...m, { role: "user", text: question }]);
+    setBusy(true);
+    try {
+      const a = await api.chat(mapId, { question, context, history });
+      setMsgs((m) => [...m, { role: "assistant", text: a.answer, a }]);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : "unknown";
+      setMsgs((m) => [...m, { role: "error", text: (e as Error).message, code }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <aside className="chat" aria-label="Claude と話す">
       <div className="chat-head">
         <strong>Claude と話す</strong>
         <span className="muted small">今見ているもの</span>
-        <span className="ctx mono">{context}</span>
+        <span className="ctx mono">{label}</span>
       </div>
       <div className="chat-body">
-        <p className="muted small">
-          地図への問い合わせだけから答えます。コードの本文は送りません。チャットはもうすぐ使えます。
-        </p>
+        {msgs.length === 0 && (
+          <p className="muted small">地図への問い合わせだけから答えます。コードの本文は送りません。今見ているものを添えて聞きます。</p>
+        )}
+        {msgs.map((m, i) => (
+          <Bubble key={i} m={m} onSettings={onSettings} />
+        ))}
+        {busy && <p className="small muted">地図を引いて考えています…</p>}
+        <div ref={end} />
       </div>
-      <form className="chat-form" onSubmit={(e) => e.preventDefault()}>
+      <form className="chat-form" onSubmit={(e) => void send(e)}>
         <label className="sr-only" htmlFor="q">
           質問
         </label>
-        <input id="q" placeholder="この流れについて聞く" disabled />
-        <button type="submit" disabled>
+        <input id="q" placeholder="この画面について聞く" value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} />
+        <button type="submit" disabled={busy || q.trim() === ""}>
           送る
         </button>
       </form>
     </aside>
+  );
+}
+
+function Bubble({ m, onSettings }: { m: Msg; onSettings: () => void }) {
+  if (m.role === "user") return <div className="msg user">{m.text}</div>;
+  if (m.role === "error")
+    return (
+      <div className="msg error-msg">
+        <p className="small">{m.text}</p>
+        {m.code === "no_credential" && (
+          <button className="secondary" onClick={onSettings}>
+            設定で認証を入れる
+          </button>
+        )}
+      </div>
+    );
+  const { a } = m;
+  return (
+    <div className="msg bot">
+      <span className="pill ai">AI の言葉</span>
+      <p className="answer">{m.text}</p>
+      {a.cited.length > 0 && (
+        <div className="cited">
+          {a.cited.map((c) =>
+            c.known ? (
+              <Loc key={`${c.file}:${c.line}`} file={c.file} line={c.line} />
+            ) : (
+              <span key={`${c.file}:${c.line}`} className="pill warn mono" title="地図に無いファイル。AI の誤りかもしれません">
+                {c.file}:{c.line}（地図に無い）
+              </span>
+            ),
+          )}
+        </div>
+      )}
+      <details className="small muted">
+        <summary>使った問い合わせ {a.queries.length}</summary>
+        <ul className="plain">
+          {a.queries.map((x, i) => (
+            <li key={i} className="mono">
+              {x.tool}({Object.values(x.args).map(String).join(", ")})
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
   );
 }

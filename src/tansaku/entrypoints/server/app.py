@@ -18,7 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
-from tansaku.application.ports import CredentialStore
+from tansaku.application.ports import ChatModel, CredentialStore, LlmFailed
+from tansaku.application.usecases import chat
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
@@ -50,6 +51,24 @@ class LlmRequest(BaseModel):
     value: str
 
 
+class ChatTurn(BaseModel):
+    role: str
+    text: str
+
+
+class ChatRequest(BaseModel):
+    question: str
+    context: dict[str, str | int | None] = {}
+    history: list[ChatTurn] = []
+
+
+def _default_chat() -> ChatModel:
+    # SDK は大きいので、チャットを使うときだけ読む
+    from tansaku.adapters.llm.agent_sdk import AgentSdkChatModel
+
+    return AgentSdkChatModel()
+
+
 def map_id_for(root: Path) -> str:
     """地図の id：フォルダの場所から決まる。同じフォルダなら同じ id。"""
     return hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
@@ -59,6 +78,7 @@ def create_app(
     cache_dir: Path | None = None,
     static_dir: Path | None = None,
     credentials: CredentialStore | None = None,
+    chat_model: ChatModel | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Tansaku", version="0.0.1")
     secrets: CredentialStore = credentials or KeyringCredentialStore()
@@ -169,6 +189,25 @@ def create_app(
     @app.get("/api/maps/{map_id}/layers")
     def get_layers(map_id: str) -> dict[str, Any]:
         return ops.layers_view(get(map_id).code_map)
+
+    @app.post("/api/maps/{map_id}/chat")
+    async def post_chat(map_id: str, req: ChatRequest) -> dict[str, Any]:
+        code_map = get(map_id).code_map
+        try:
+            return await chat.ask(
+                code_map,
+                chat_model or _default_chat(),
+                secrets,
+                req.question,
+                context=dict(req.context),
+                history=[t.model_dump() for t in req.history],
+            )
+        except cred.NoCredential as exc:
+            raise ApiError(409, "no_credential", str(exc)) from None
+        except LlmFailed as exc:
+            raise ApiError(502, "llm_failed", str(exc)) from None
+        except ValueError as exc:
+            raise ApiError(400, "invalid_request", str(exc)) from None
 
     @app.get("/api/settings/llm")
     def get_llm() -> dict[str, Any]:

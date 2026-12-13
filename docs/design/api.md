@@ -34,6 +34,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
 | `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)） | `operations.features_view` |
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
+| `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）だけから答える（ADR 0035・0040）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか） | `chat.ask`（`usecases/chat.py`） |
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
@@ -55,12 +56,14 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |
+| `no_credential` | 409 | LLM の認証が入っていない。チャットは LLM を呼ばない（手元のログインに落ちない） |
+| `llm_failed` | 502 | LLM が答えを返せなかった（回数の上限・つながらないなど）。文に認証の値は入れない |
 | `invalid_credential` | 400 | 入れた LLM の認証がおかしい。文に値は入れない |
 | `invalid_request` | 400 | 頼みの形が違う。FastAPI の既定と違い、入れた値（input）は返さない（認証の値を返さないため） |
 | `keyring_unavailable` | 503 | OS のキーチェーンが使えない（キーチェーンの無い Linux など）。平文のファイルには落とさない |
 
 ## 4. まだ無いもの
 
-- 入口の返すもの・投げる例外（#81）、段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、チャット（#72）
+- 入口の返すもの・投げる例外（#81）、段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、答えの点を真ん中の画面で光らせる、MCP からの質問
 - CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
 - Git の URL からの取り込み（FR-IN-02）

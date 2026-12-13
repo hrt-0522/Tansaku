@@ -74,7 +74,12 @@ export function App() {
             <SettingsView />
           )}
         </main>
-        <ChatPane context={context} />
+        <ChatPane
+          mapId={route.mapId}
+          label={context}
+          context={{ view: route.view, entry: route.entry, zoom: route.zoom }}
+          onSettings={() => go({ ...route, view: "settings" })}
+        />
       </div>
     </div>
   );

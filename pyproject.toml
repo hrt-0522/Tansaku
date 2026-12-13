@@ -5,6 +5,7 @@ description = "リポジトリを渡すと、機能ごとの処理の流れを�
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "claude-agent-sdk>=0.2.193",
     "duckdb>=2.0.1",
     "fastapi>=0.168.0",
     "keyring>=25.7.0",
