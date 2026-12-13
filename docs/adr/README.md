@@ -62,6 +62,7 @@ Application Creator の ADR と同じ形にする。
 | [0037](0037-features-and-layers-without-llm.md) | LLM を使わない機能は入口のモジュールでまとめ、層はモジュールの名前で分ける | 決めた | 2026-12-13 |
 | [0038](0038-entry-io-from-map.md) | 入口の入出力と依存は地図から数え、外のつながりに指す名前を残す | 決めた | 2026-12-13 |
 | [0039](0039-macos-launchagent.md) | MacBook では launchd の LaunchAgent で常駐させ、動かす専用のクローンを main に合わせる | 決めた | 2026-12-14 |
+| [0041](0041-predict-then-check.md) | 読む練習は「自分で予想して書く → 地図で確かめる」で進め、答えは地図からプログラムが出す | 決めた | 2026-12-13 |
 | [0040](0040-agent-sdk-without-builtin-tools.md) | チャットの Agent SDK は、組み込みの道具も手元の設定も持たせず、地図の道具だけで動かす | 決めた | 2026-12-14 |
 
 ## 企画とスパイクの判断との対応
