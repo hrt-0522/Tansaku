@@ -530,3 +530,48 @@ def test_置き場を持たないサーバーは残さない(
     c.post("/api/maps", json={"source": SAMPLE})
     again = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
     assert again.get("/api/maps").json()["total"] == 0
+
+
+# --- 学んだ記録（Issue #112）---
+
+
+def test_学んだ記録を残して読み戻す(client: TestClient, map_id: str) -> None:
+    assert client.get(f"/api/maps/{map_id}/progress").json() == {"items": {}, "updated_at": {}}
+    value = {"step": 2, "answers": {"q1": "答え"}}
+    res = client.put(f"/api/maps/{map_id}/progress/guide", json={"value": value})
+    assert res.status_code == 200
+    body = client.get(f"/api/maps/{map_id}/progress").json()
+    assert body["items"] == {"guide": value}
+    assert body["updated_at"]["guide"]
+    assert client.delete(f"/api/maps/{map_id}/progress/guide").status_code == 200
+    assert client.get(f"/api/maps/{map_id}/progress").json()["items"] == {}
+
+
+def test_学んだ記録はサーバーを作り直しても残る(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    first = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    mid = first.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    first.put(f"/api/maps/{mid}/progress/roadmap.read", json={"value": ["s1"]})
+    again = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    assert again.get(f"/api/maps/{mid}/progress").json()["items"] == {"roadmap.read": ["s1"]}
+
+
+def test_学んだ記録のおかしな入力は断る(client: TestClient, map_id: str) -> None:
+    bad_key = client.put(f"/api/maps/{map_id}/progress/Bad%20Key", json={"value": 1})
+    assert bad_key.status_code == 400
+    assert bad_key.json()["error"]["code"] == "invalid_request"
+    big = client.put(f"/api/maps/{map_id}/progress/guide", json={"value": "x" * 300_000})
+    assert big.status_code == 413
+    assert big.json()["error"]["code"] == "progress_too_large"
+    none = client.put("/api/maps/nope/progress/guide", json={"value": 1})
+    assert none.status_code == 404
+
+
+def test_置き場を持たないサーバーでも記録はメモリに持つ(
+    secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    c = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    c.put(f"/api/maps/{mid}/progress/guide", json={"value": {"step": 1}})
+    assert c.get(f"/api/maps/{mid}/progress").json()["items"] == {"guide": {"step": 1}}

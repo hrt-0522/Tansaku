@@ -143,6 +143,27 @@ class SourceRegistry(Protocol):
     def close(self) -> None: ...
 
 
+class ProgressStore(Protocol):
+    """地図ごとの学んだ記録（ガイドの進み具合・答え・読んだ印。Issue #112）。
+
+    値は JSON にできるもの。形は画面が決め、置き場は形を問わない。
+    """
+
+    def put_progress(self, map_id: str, key: str, value: Any, updated_at: str) -> None:
+        """同じ（地図・鍵）があれば置き換える。"""
+        ...
+
+    def progress(self, map_id: str) -> dict[str, tuple[Any, str]]:
+        """鍵 → （値・最後に残した時）。"""
+        ...
+
+    def delete_progress(self, map_id: str, key: str) -> None:
+        """無いものを消しても落ちない。"""
+        ...
+
+    def close(self) -> None: ...
+
+
 class FetchFailed(RuntimeError):
     """取り込めなかった（つながらない・ref が無いなど）。文に鍵は入れない。"""
 

@@ -48,6 +48,9 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
+| `GET /api/maps/{id}/progress` | 地図ごとの学んだ記録（ガイドの進み具合・答え・たどった道、ロードマップの読んだ印。Issue #112）。`{"items": {"<鍵>": <値>}, "updated_at": {"<鍵>": "<ISO>"}}`。サーバーの裏の DuckDB に残し、サーバーを立て直しても残る | `progress.read`（`usecases/progress.py`） |
+| `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
+| `DELETE /api/maps/{id}/progress/{key}` | その鍵の記録を消す | `progress.delete` |
 | `GET /api/settings/git` | 非公開のリポジトリの鍵が入っているホスト。`{"items": [{"host", "last4"}]}` | `credentials.git_status` |
 | `PUT /api/settings/git` | 本文 `{"host": "github.com", "value": "<トークン>"}`。ホストごとにキーチェーンに残す。取り込みのときだけ git の子のプロセスの環境に入れる | `credentials.git_save` |
 | `DELETE /api/settings/git/{host}` | そのホストの鍵を消す | `credentials.git_clear` |
@@ -71,6 +74,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `repo_too_large` | 413 | 取り込むものが上限（1 GiB・20 万ファイル）を超えた |
 | `fetch_failed` | 502 | 取り込めなかった（つながらない・ref が無い・時間切れ）。文の URL の利用者の部分は伏せる |
 | `git_unavailable` | 503 | git のコマンドが無い |
+| `progress_too_large` | 413 | 学んだ記録の値が 256 KiB を超えた |
 | `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |

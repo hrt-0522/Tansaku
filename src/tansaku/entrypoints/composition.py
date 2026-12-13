@@ -211,3 +211,11 @@ def load_record(data: Path | None, record_id: str) -> tuple[SourceRecord, CodeMa
         return (rec, code_map) if code_map is not None else None
     finally:
         store.close()
+
+
+# --- 地図ごとの学んだ記録（Issue #112）---
+
+
+def with_store(data: Path) -> DuckDbGraphStore:
+    """データの置き場の DuckDB を開く。使い終えたら close する（ほかのプロセスとぶつけない）。"""
+    return _store(data)
