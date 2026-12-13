@@ -731,6 +731,19 @@ class Resolver:
                 g.edges.append(
                     Edge(d.parent, d.qualname, CONTAINS, RESOLVED, None, None, d.line_start)
                 )
+                if d.redefines is not None:
+                    # 名前はどの定義も指しうる（分岐の中の定義など）。最初の定義から結んで落とさない
+                    g.edges.append(
+                        Edge(
+                            d.redefines,
+                            d.qualname,
+                            DEPENDS,
+                            RESOLVED,
+                            "redefinition",
+                            d.name,
+                            d.line_start,
+                        )
+                    )
                 if (
                     d.kind == "function"
                     and self.is_class(d.parent)

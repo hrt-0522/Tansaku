@@ -115,3 +115,17 @@ def test_roadmap_は文字でも読める(capsys: pytest.CaptureFixture[str]) ->
     assert code == 0
     assert "1. 全体の形をつかむ" in out
     assert "なぜ：" in out
+
+
+def test_serve_は_127_0_0_1_でサーバーを立てる(monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    seen: dict[str, object] = {}
+
+    def fake_run(app: object, host: str, port: int) -> None:
+        seen.update(app=app, host=host, port=port)
+
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+    assert main(["serve", "--port", "9999"]) == 0
+    assert seen["host"] == "127.0.0.1"
+    assert seen["port"] == 9999

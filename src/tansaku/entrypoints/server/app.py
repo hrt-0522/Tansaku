@@ -1,0 +1,125 @@
+"""サーバーの API（HTTP）。中は application の操作をそのまま呼ぶ（ADR 0015）。
+
+127.0.0.1 だけで待つ前提。対象のコードは動かさない（読むだけ）。形は docs/design/api.md。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from tansaku.application.usecases import operations as ops
+from tansaku.domain.map import CodeMap
+from tansaku.entrypoints.composition import index
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+@dataclass
+class _Loaded:
+    id: str
+    root: Path
+    code_map: CodeMap
+
+
+class MapRequest(BaseModel):
+    path: str
+
+
+def map_id_for(root: Path) -> str:
+    """地図の id：フォルダの場所から決まる。同じフォルダなら同じ id。"""
+    return hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+
+
+def create_app(cache_dir: Path | None = None, static_dir: Path | None = None) -> FastAPI:
+    app = FastAPI(title="Tansaku", version="0.0.1")
+    maps: dict[str, _Loaded] = {}
+    lock = threading.Lock()
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message}}
+        )
+
+    def get(map_id: str) -> _Loaded:
+        loaded = maps.get(map_id)
+        if loaded is None:
+            raise ApiError(404, "map_not_found", f"地図が無い：{map_id}")
+        return loaded
+
+    def head(loaded: _Loaded) -> dict[str, Any]:
+        return {
+            "id": loaded.id,
+            "root": str(loaded.root),
+            "name": loaded.root.name,
+            "summary": ops.summary(loaded.code_map),
+        }
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/api/maps")
+    def create_map(req: MapRequest) -> dict[str, Any]:
+        """手元のフォルダから地図を作る（中身が同じなら置き場から使い回す）。"""
+        root = Path(req.path).expanduser()
+        if not root.is_dir():
+            raise ApiError(400, "path_not_found", f"フォルダが無い：{req.path}")
+        root = root.resolve()
+        code_map = index(root, cache_dir)
+        loaded = _Loaded(map_id_for(root), root, code_map)
+        with lock:
+            maps[loaded.id] = loaded
+        return head(loaded)
+
+    @app.get("/api/maps")
+    def list_maps() -> dict[str, Any]:
+        items = [head(m) for m in sorted(maps.values(), key=lambda m: str(m.root))]
+        return {"total": len(items), "items": items}
+
+    @app.get("/api/maps/{map_id}")
+    def get_map(map_id: str) -> dict[str, Any]:
+        return head(get(map_id))
+
+    @app.get("/api/maps/{map_id}/entries")
+    def get_entries(
+        map_id: str, framework: str | None = None, offset: int = 0, limit: int = ops.DEFAULT_LIMIT
+    ) -> dict[str, Any]:
+        return ops.entries(get(map_id).code_map, framework=framework, offset=offset, limit=limit)
+
+    @app.get("/api/maps/{map_id}/flow")
+    def get_flow(map_id: str, entry: str, depth: int | None = None) -> dict[str, Any]:
+        try:
+            return ops.flow_view(get(map_id).code_map, entry, depth=depth)
+        except KeyError:
+            raise ApiError(404, "entry_not_found", f"入口の点が地図に無い：{entry}") from None
+
+    @app.get("/api/maps/{map_id}/unreachable")
+    def get_unreachable(
+        map_id: str, offset: int = 0, limit: int = ops.DEFAULT_LIMIT
+    ) -> dict[str, Any]:
+        return ops.unreachable(get(map_id).code_map, offset=offset, limit=limit)
+
+    @app.get("/api/maps/{map_id}/roadmap")
+    def get_roadmap(map_id: str) -> dict[str, Any]:
+        return ops.roadmap_view(get(map_id).code_map)
+
+    if static_dir is not None and static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="web")
+
+    return app

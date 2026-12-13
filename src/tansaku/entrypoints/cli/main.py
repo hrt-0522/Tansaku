@@ -15,6 +15,7 @@ from typing import Any
 
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import flow
+from tansaku.application.usecases.operations import roadmap_view
 from tansaku.application.usecases.roadmap import roadmap
 from tansaku.domain.map import CodeMap, EdgeKind
 from tansaku.entrypoints.composition import index
@@ -102,23 +103,7 @@ def _unreachable(m: CodeMap, as_json: bool) -> int:
 
 def _roadmap(m: CodeMap, as_json: bool) -> int:
     r = roadmap(m)
-    data = {
-        "functions": r.functions,
-        "reachable": r.reachable,
-        "covered": r.covered,
-        "steps": [
-            {
-                "id": s.id,
-                "order": s.order,
-                "title": s.title,
-                "why": s.why,
-                "how": s.how,
-                "items": [i.__dict__ for i in s.items],
-                "omitted": s.omitted,
-            }
-            for s in r.steps
-        ],
-    }
+    data = roadmap_view(m)
     lines = [
         f"関数 {r.functions}・入口から届く {r.reachable}・代表の入口で覆う {r.covered}",
     ]
@@ -146,6 +131,17 @@ def _cache_dir(args: argparse.Namespace) -> Path | None:
     return default_cache_dir()
 
 
+def _serve(args: argparse.Namespace) -> int:
+    """127.0.0.1 だけで待つ（ほかの機械から地図を読ませない）。"""
+    import uvicorn
+
+    from tansaku.entrypoints.server.app import create_app
+
+    static = Path(__file__).parents[1] / "server" / "web"
+    uvicorn.run(create_app(_cache_dir(args), static), host="127.0.0.1", port=args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tansaku", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -164,7 +160,13 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--json", action="store_true")
         p.add_argument("--cache-dir", default=None, help="地図を残す場所")
         p.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
+    serve = sub.add_parser("serve", help="サーバー（API と Web の画面）を立てる")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--cache-dir", default=None, help="地図を残す場所")
+    serve.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        return _serve(args)
     m = index(args.path, _cache_dir(args))
     if args.command == "map":
         return _map(m, args.json)
