@@ -21,3 +21,8 @@ test("書いて読むと同じになる", () => {
   const r = { mapId: "x", view: "io" as const, entry: "a.b@L3", zoom: 3 as const };
   expect(parseRoute(formatRoute(r))).toEqual(r);
 });
+
+test("地図が無くても設定は開ける", () => {
+  expect(parseRoute("#/settings")).toEqual({ view: "settings", zoom: 2 });
+  expect(formatRoute({ view: "settings", zoom: 2 })).toBe("#/settings");
+});

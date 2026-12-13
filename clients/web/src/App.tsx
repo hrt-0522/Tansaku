@@ -35,10 +35,20 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.mapId]);
 
+  const home = () => go({ view: "roadmap", zoom: 2 });
+  if (!route.mapId && route.view === "settings")
+    return (
+      <div className="app">
+        <TopBar onHome={home} onSettings={() => go({ view: "settings", zoom: 2 })} />
+        <main className="main">
+          <SettingsView />
+        </main>
+      </div>
+    );
   if (!route.mapId || lost)
     return (
       <div className="app">
-        <TopBar onHome={() => go({ view: "roadmap", zoom: 2 })} />
+        <TopBar onHome={home} onSettings={() => go({ view: "settings", zoom: 2 })} />
         {lost && <p className="error pad">地図が見つかりません（サーバーを立て直したときは、もう一度作ってください）。</p>}
         <StartView onOpen={(h) => (setHead(h), go({ mapId: h.id, view: "roadmap", zoom: 2 }))} />
       </div>
@@ -50,7 +60,7 @@ export function App() {
 
   return (
     <div className="app">
-      <TopBar head={head} onHome={() => go({ view: "roadmap", zoom: 2 })} />
+      <TopBar head={head} onHome={home} onSettings={() => go({ ...route, view: "settings" })} />
       <div className="body">
         <Nav current={route.view} onSelect={(view) => go({ ...route, view })} />
         <main className="main">

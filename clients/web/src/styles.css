@@ -157,3 +157,6 @@ span.chip { min-height: 0; padding: 2px 8px; }
 .msg.error-msg { background: #fdecea; color: #b3261e; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .msg details summary { cursor: pointer; }
 .msg li.mono { overflow-wrap: anywhere; }
+.settings-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid #d5d5cf; background: #fff; color: var(--ink2); font-size: 13px; cursor: pointer; }
+.settings-btn:hover { border-color: var(--accent); color: var(--accent); }
+.badges + .settings-btn { margin-left: 8px; }
