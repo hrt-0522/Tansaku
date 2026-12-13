@@ -1,12 +1,13 @@
-// 読み方ガイド（Issue #97）。コードを読む手順を 5 つの段にし、段ごとに
-// 「やること・見るところ・自分の予想・地図の答え・次にやること」を出す。
-// 答えは、予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
-import { useState, type ReactNode } from "react";
+// 読み方ガイド（Issue #97・#103）。コードを読む手順を 6 つの段にし、段ごとに
+// ねらい・やり方・気付くとよいこと・地図で分かることを出す（文は guideText.ts）。
+// 問題モードでは同じ段で問いを出し、答えは予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { api, type Feature, type Folder, type ModuleCard } from "../api";
 import { Loc } from "../components/Loc";
 import { SourceView } from "../components/SourceView";
 import { EMPTY_STRUCTURE, StructureCheck, type Structure } from "../components/StructureCheck";
 import type { ViewId, Zoom } from "../route";
+import { STEPS } from "../guideText";
 import { Status, useAsync } from "../useAsync";
 import { FlowView } from "./FlowView";
 import { IoView } from "./IoView";
@@ -30,14 +31,6 @@ const load = (mapId: string): Saved => ({
   ...JSON.parse(localStorage.getItem(store(mapId)) ?? "{}"),
 });
 
-const STEPS = [
-  { n: 1, short: "構造", title: "構造からアーキテクチャを推測する" },
-  { n: 2, short: "責務", title: "モジュールの責務を言葉にする" },
-  { n: 3, short: "機能", title: "機能を 1 つ選ぶ" },
-  { n: 4, short: "追う", title: "入口から処理を追う" },
-  { n: 5, short: "入出力", title: "入出力と依存を確かめる" },
-  { n: 6, short: "テスト", title: "テストと見本で確かめる" },
-];
 
 const LAYER: Record<string, string> = {
   api: "API（受け口）",
@@ -51,9 +44,11 @@ const LAYER: Record<string, string> = {
 };
 const layerName = (id: string | null) => (id ? LAYER[id] ?? id : "");
 
-type Props = { mapId: string; onOpen: (view: ViewId, entry?: string) => void };
+const QuizMode = createContext(false);
 
-export function GuideView({ mapId, onOpen }: Props) {
+type Props = { mapId: string; quiz?: boolean; onOpen: (view: ViewId, entry?: string) => void };
+
+export function GuideView({ mapId, quiz = false, onOpen }: Props) {
   const [saved, setSaved] = useState<Saved>(() => load(mapId));
   const save = (patch: Partial<Saved>) => {
     setSaved((prev) => {
@@ -76,13 +71,21 @@ export function GuideView({ mapId, onOpen }: Props) {
   const go = (n: number) => save({ step: n });
 
   return (
+    <QuizMode.Provider value={quiz}>
     <div className="guide">
       <div className="view-head">
-        <h1>読み方ガイド</h1>
-        <p className="muted">
-          コードを読む手順を 6 つの段にしました。段ごとに、まず自分で予想を書き、そのあと地図（プログラムが決まった手順で作った事実）と比べます。
-          予想を書くまで、地図の答えは伏せてあります。
-        </p>
+        <h1>{quiz ? "問題モード" : "読み方ガイド"}</h1>
+        {quiz ? (
+          <p className="muted">
+            ガイドと同じ 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと地図（プログラムが決まった手順で作った事実）の答えを開いて比べます。
+            自分で考えてから確かめると、ただ読むよりも覚えやすくなります。急ぐときは「予想を飛ばして見る」で答えを開けます。
+          </p>
+        ) : (
+          <p className="muted">
+            コードを読む手順を 6 つの段にしました。上の段から順に進めると、初めてのリポジトリでも、全体の形から 1 つの機能の中身まで読めるようになっています。
+            段ごとに「この段のねらい」「やり方」「気付くとよいこと」と、プログラムが地図から出した事実を並べています。問題を解きたいときは、左の「問題モード」から同じ段で解けます。
+          </p>
+        )}
       </div>
       <div className="steps-bar">
         <ol className="steps" aria-label="段">
@@ -94,7 +97,7 @@ export function GuideView({ mapId, onOpen }: Props) {
             </li>
           ))}
         </ol>
-        <span className="small muted">答えた問い {answered}</span>
+        {quiz && <span className="small muted">答えた問い {answered}</span>}
       </div>
       {step.n === 1 && (
         <Step1
@@ -114,6 +117,7 @@ export function GuideView({ mapId, onOpen }: Props) {
       {step.n === 4 && (
         <Step4
           mapId={mapId}
+          quiz={quiz}
           entry={saved.entry}
           ask={ask}
           trail={(saved.entry && saved.trail?.[saved.entry]) || []}
@@ -127,29 +131,61 @@ export function GuideView({ mapId, onOpen }: Props) {
           next={() => go(5)}
         />
       )}
-      {step.n === 5 && <Step5 mapId={mapId} entry={saved.entry} ask={ask} back={() => go(3)} next={() => go(6)} onOpen={onOpen} />}
+      {step.n === 5 && <Step5 mapId={mapId} quiz={quiz} entry={saved.entry} ask={ask} back={() => go(3)} next={() => go(6)} onOpen={onOpen} />}
       {step.n === 6 && <Step6 mapId={mapId} ask={ask} again={() => go(3)} />}
     </div>
+    </QuizMode.Provider>
   );
 }
 
 type Ask = { id: string; text: string; revealed: boolean; onText: (t: string) => void; onReveal: () => void };
 
-// 段の左：やること・見るところ・問い・地図の答え・次へ
-function Side(p: { title: string; n: number; doing: ReactNode; look: ReactNode; ask?: Ask; question?: string; answer?: ReactNode; next?: ReactNode }) {
+// 段の左。ガイドでは、ねらい・やり方・気付くとよいこと・地図で分かることを初めから出す。
+// 問題モードでは、問いを出し、地図の答えは予想を書くまで伏せる（予想 → 確かめる）。
+function Side(p: { n: number; ask?: Ask; facts?: ReactNode; next?: ReactNode }) {
+  const quiz = useContext(QuizMode);
+  const t = STEPS[p.n - 1];
   return (
     <aside className="guide-side card">
       <span className="small muted">段 {p.n}</span>
-      <h2>{p.title}</h2>
-      <div>
-        <h3>この段でやること</h3>
-        {p.doing}
-      </div>
-      <div>
-        <h3>見るところ</h3>
-        {p.look}
-      </div>
-      {p.ask && p.question && <Question ask={p.ask} question={p.question} answer={p.answer} />}
+      <h2>{t.title}</h2>
+      {quiz ? (
+        p.ask ? (
+          <Question ask={p.ask} question={t.question} answer={p.facts} />
+        ) : (
+          <p className="small muted">右で選ぶと、問いが出ます。</p>
+        )
+      ) : (
+        <>
+          <div className="purpose">
+            {t.purpose.map((x) => (
+              <p key={x}>{x}</p>
+            ))}
+          </div>
+          <div>
+            <h3>やり方</h3>
+            <ol className="howto">
+              {t.howto.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ol>
+          </div>
+          <div>
+            <h3>気付くとよいこと</h3>
+            <ul className="notice-list">
+              {t.notice.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+          {p.facts && (
+            <div className="facts">
+              <span className="pill prog">地図で分かること（プログラム）</span>
+              {p.facts}
+            </div>
+          )}
+        </>
+      )}
       {p.next && (
         <div>
           <h3>次にやること</h3>
@@ -194,6 +230,7 @@ function Question({ ask, question, answer }: { ask: Ask; question: string; answe
 type Step1Props = { mapId: string; ask: Ask; structure: Structure; onStructure: (s: Structure) => void; next: () => void };
 
 function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
+  const quiz = useContext(QuizMode);
   const tree = useAsync(() => api.tree(mapId), [mapId]);
   const [src, setSrc] = useState<{ file: string; focus: [number, number] }>();
   const layers = useAsync(() => api.layers(mapId), [mapId]);
@@ -222,12 +259,8 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
     <div className="guide-grid">
       <Side
         n={1}
-        title={STEPS[0].title}
-        doing={<p>中のコードはまだ読まず、フォルダの名前と大きさだけで、全体の作りの見当を付けます。初めに地図を頭に作ると、あとで迷いにくくなります。</p>}
-        look={<p>右の木。大きいフォルダ（関数が多い）から見ます。名前が役目を表していることが多いです（api・services・models・db など）。</p>}
         ask={ask}
-        question="それぞれのフォルダは何の役目だと思いますか。どれがどれを使う向きになっていそうですか。"
-        answer={answer}
+        facts={answer}
         next={
           <button className="secondary" onClick={next}>
             段 2：モジュールの責務へ
@@ -241,15 +274,18 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
             <>
               <FolderTree
                 items={t.items}
-                layers={ask.revealed ? Object.fromEntries((layers.data?.layers ?? []).map((ly) => [ly.id, ly.title])) : undefined}
+                layers={!quiz || ask.revealed ? Object.fromEntries((layers.data?.layers ?? []).map((ly) => [ly.id, ly.title])) : undefined}
               />
-              <StructureCheck
-                mapId={mapId}
-                folders={t.items}
-                value={structure}
-                onChange={onStructure}
-                onSource={(file, line) => setSrc({ file, focus: [line, line] })}
-              />
+              <details className="aside-box" open={quiz}>
+                <summary>自分の推測と比べる（しなくても先へ進めます）</summary>
+                <StructureCheck
+                  mapId={mapId}
+                  folders={t.items}
+                  value={structure}
+                  onChange={onStructure}
+                  onSource={(file, line) => setSrc({ file, focus: [line, line] })}
+                />
+              </details>
             </>
           )}
         </Status>
@@ -320,21 +356,8 @@ function Step2(p: { mapId: string; module?: string; onModule: (m: string) => voi
     <div className="guide-grid">
       <Side
         n={2}
-        title={STEPS[1].title}
-        doing={
-          <p>
-            多くの機能が通る中核のモジュールを 1 つずつ取り上げ、「何を受け持つか」を一文にします。本文を全部読む前に、定義の名前の並びから当てます。
-          </p>
-        }
-        look={
-          <>
-            <p>右の上で、モジュールを選びます（プログラムが、届く入口の多い順に選びました）。</p>
-            <p>定義の名前を押すと、ソースのその場所が光ります。名前・引数・最初の数行だけを見ます。</p>
-          </>
-        }
         ask={ask}
-        question="このモジュールの責務を一文で書いてください。"
-        answer={card.data && <CardFacts card={card.data} />}
+        facts={card.data && <CardFacts card={card.data} />}
         next={
           <>
             <p className="small">ほかのモジュールでも同じことをします。2〜3 個できたら次へ。</p>
@@ -407,12 +430,8 @@ function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void;
     <div className="guide-grid">
       <Side
         n={3}
-        title={STEPS[2].title}
-        doing={<p>全部を読もうとせず、1 つの機能に絞ります。中くらいの大きさ（届く関数が数十）の機能が始めやすいです。</p>}
-        look={<p>右の表。名前と入口（URL やコマンド）から、自分が分かりそうなものを選びます。</p>}
         ask={ask}
-        question="名前と入口だけで、この機能が何をするか予想してください。"
-        answer={chosen && <FeatureFacts f={chosen} />}
+        facts={chosen && <FeatureFacts f={chosen} />}
         next={
           chosen ? (
             <button className="secondary" onClick={p.next}>
@@ -501,6 +520,7 @@ function NeedEntry({ n, back }: { n: number; back: () => void }) {
 // 段 4：入口から追う
 type Step4Props = {
   mapId: string;
+  quiz: boolean;
   entry?: string;
   ask: (id: string) => Ask;
   trail: Stop[];
@@ -525,36 +545,18 @@ function Step4(p: Step4Props) {
   const entryNode = head.data?.entry;
   const shown = src ?? (entryNode && { file: entryNode.file, focus: [entryNode.line, entryNode.line_end] as [number, number] });
   const ask = p.ask(`trace:${p.entry}`);
+  const tree = (
+    <div className="embedded">
+      <p className="small">呼ばれる順の木です。場所を押すと、そのソースを出します。段 1 は層をまたぐところだけ、段 2 は全部です。</p>
+      <FlowView mapId={p.mapId} entry={p.entry} zoom={zoom} onZoom={setZoom} onPick={() => {}} onSource={open} bare />
+    </div>
+  );
   return (
     <div className="guide-grid">
       <Side
         n={4}
-        title={STEPS[3].title}
-        doing={<p>入口の関数を読み、中で何を呼ぶかを追います。最初は制御の流れ（何を、どの順で呼ぶか）だけ。データの中身はあとの段で見ます。</p>}
-        look={
-          <>
-            <p>
-              右のソースの光っているところが入口 <span className="mono wrap">{p.entry.split(".").slice(-1)[0]}</span> です。
-            </p>
-            <p>呼んでいる関数の名前に印を付けるつもりで読みます。</p>
-          </>
-        }
         ask={ask}
-        question="入口から呼ばれる主な関数を、呼ばれる順に書き出してください。"
-        answer={
-          <div className="embedded">
-            <p className="small">呼ばれる順の木です。場所を押すと、右にそのソースを出します。段 1 は層をまたぐところだけ、段 2 は全部です。</p>
-            <FlowView
-              mapId={p.mapId}
-              entry={p.entry}
-              zoom={zoom}
-              onZoom={setZoom}
-              onPick={() => {}}
-              onSource={open}
-              bare
-            />
-          </div>
-        }
+        facts={p.quiz ? tree : undefined}
         next={
           <button className="secondary" onClick={p.next}>
             段 5：入出力と依存へ
@@ -570,6 +572,12 @@ function Step4(p: Step4Props) {
             </span>
           )}
         </div>
+        {!p.quiz && (
+          <section className="card">
+            <h3>呼ばれる順の木（地図で分かること）</h3>
+            {tree}
+          </section>
+        )}
         {shown && <SourceView mapId={p.mapId} file={shown.file} focus={shown.focus} title={src ? "押した場所" : "入口"} />}
         {p.trail.length > 0 && (
           <section className="card trail">
@@ -591,6 +599,7 @@ function Step4(p: Step4Props) {
 // 段 5：入出力と依存
 function Step5(p: {
   mapId: string;
+  quiz: boolean;
   entry?: string;
   ask: (id: string) => Ask;
   back: () => void;
@@ -601,20 +610,17 @@ function Step5(p: {
   if (!p.entry) return <NeedEntry n={5} back={p.back} />;
   const entryNode = head.data?.entry;
   const ask = p.ask(`io:${p.entry}`);
+  const io = (
+    <div className="embedded">
+      <IoView mapId={p.mapId} entry={p.entry} onPick={() => {}} onFlow={(e) => p.onOpen("flow", e)} />
+    </div>
+  );
   return (
     <div className="guide-grid">
       <Side
         n={5}
-        title={STEPS[4].title}
-        doing={<p>流れが分かったら、その機能の境目を確かめます。何を受け取り、何を返し、どのモジュールと外のライブラリに頼るか。</p>}
-        look={<p>右のソースで、入口の引数・依存（Depends など）・return を見ます。</p>}
         ask={ask}
-        question="この機能は何を受け取り、何を返し、何に頼っていますか。"
-        answer={
-          <div className="embedded">
-            <IoView mapId={p.mapId} entry={p.entry} onPick={() => {}} onFlow={(e) => p.onOpen("flow", e)} />
-          </div>
-        }
+        facts={p.quiz ? io : undefined}
         next={
           <button className="secondary" onClick={p.next}>
             段 6：テストと見本で確かめるへ
@@ -622,6 +628,12 @@ function Step5(p: {
         }
       />
       <section className="guide-material">
+        {!p.quiz && (
+          <section className="card">
+            <h3>受け取るもの・頼るもの（地図で分かること）</h3>
+            {io}
+          </section>
+        )}
         {entryNode && <SourceView mapId={p.mapId} file={entryNode.file} focus={[entryNode.line, entryNode.line_end]} title="入口" />}
       </section>
     </div>
@@ -639,12 +651,8 @@ function Step6(p: { mapId: string; ask: (id: string) => Ask; again: () => void }
     <div className="guide-grid">
       <Side
         n={6}
-        title={STEPS[5].title}
-        doing={<p>自分の理解を、テストと見本の使い方と照らします。テストは「この流れはこう動くはず」を書いた、いちばん確かな説明です。</p>}
-        look={<p>右の上で、代表の入口に届くテストか見本を選びます（プログラムが、入口に近い順に選びました）。何を渡し、何を確かめているかを見ます。</p>}
         ask={ask}
-        question="このテストは、流れのどこを確かめていますか。自分の予想と違ったところはありますか。"
-        answer={
+        facts={
           it && (
             <ul className="plain small">
               <li>{it.label}</li>

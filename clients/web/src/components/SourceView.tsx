@@ -1,6 +1,7 @@
 // 本物のソースを行番号つきで出す。見る範囲（focus）を光らせ、そこまでスクロールする
-import { useEffect, useRef } from "react";
-import { api } from "../api";
+import { useEffect, useMemo, useRef } from "react";
+import { api, type SourceLines } from "../api";
+import { highlightLines } from "../highlight";
 import { Status, useAsync } from "../useAsync";
 
 type Props = { mapId: string; file: string; focus?: [number, number]; title?: string };
@@ -30,24 +31,30 @@ export function SourceView({ mapId, file, focus, title }: Props) {
       </div>
       <div className="source-body" ref={box}>
         <Status s={s}>
-          {(src) => (
-            <table className="code">
-              <tbody>
-                {src.lines.map((text, i) => {
-                  const n = src.start + i;
-                  const hl = !!focus && n >= focus[0] && n <= focus[1];
-                  return (
-                    <tr key={n} className={hl ? "hl" : undefined}>
-                      <td className="ln">{n}</td>
-                      <td className="tx">{text || " "}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+          {(src) => <Code src={src} focus={focus} />}
         </Status>
       </div>
     </section>
+  );
+}
+
+function Code({ src, focus }: { src: SourceLines; focus?: [number, number] }) {
+  // highlightLines は中身を逃がした HTML を返す（highlight.ts）
+  const html = useMemo(() => highlightLines(src.lines, src.file), [src]);
+  return (
+    <table className="code hljs-light">
+      <tbody>
+        {html.map((h, i) => {
+          const n = src.start + i;
+          const hl = !!focus && n >= focus[0] && n <= focus[1];
+          return (
+            <tr key={n} className={hl ? "hl" : undefined}>
+              <td className="ln">{n}</td>
+              <td className="tx" dangerouslySetInnerHTML={{ __html: h || " " }} />
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

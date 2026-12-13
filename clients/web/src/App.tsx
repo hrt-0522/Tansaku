@@ -67,7 +67,7 @@ export function App() {
     );
 
   const flow = (entry: string) => go({ ...route, view: "flow", entry });
-  const label = [GUIDE, ...NAV].find((n) => n.id === route.view)?.label ?? "設定";
+  const label = [GUIDE, ...NAV, { id: "quiz", label: "問題モード" }].find((n) => n.id === route.view)?.label ?? "設定";
   const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › 段 ${route.zoom}` : label;
 
   return (
@@ -81,6 +81,9 @@ export function App() {
         <main className="main">
           {route.view === "guide" && (
             <GuideView key={route.mapId} mapId={route.mapId} onOpen={(view, entry) => go({ ...route, view, entry })} />
+          )}
+          {route.view === "quiz" && (
+            <GuideView key={`q-${route.mapId}`} mapId={route.mapId} quiz onOpen={(view, entry) => go({ ...route, view, entry })} />
           )}
           {route.view === "roadmap" && <RoadmapView mapId={route.mapId} onFlow={flow} />}
           {route.view === "arch" && <ArchView mapId={route.mapId} />}
@@ -116,8 +119,10 @@ export function App() {
             </div>
           </>
         ) : (
-          <button className="chat-rail" onClick={() => showChat(true)} aria-label="Claude と話すを開く">
-            Claude と話す
+          <button className="chat-fab" onClick={() => showChat(true)} aria-label="Claude と話すを開く" title="Claude と話す">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M4 5h16v11H9l-5 4z" strokeLinejoin="round" />
+            </svg>
           </button>
         )}
       </div>

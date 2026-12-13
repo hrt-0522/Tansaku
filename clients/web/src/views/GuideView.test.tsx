@@ -18,10 +18,21 @@ beforeEach(() => {
   });
 });
 
-test("段 1 は、やることと問いを出し、書くまで地図の答えを伏せる", async () => {
+test("ガイドは問いを出さず、ねらい・やり方と地図の事実を初めから見せる", async () => {
   render(<GuideView mapId="m" onOpen={() => {}} />);
   expect(await screen.findByTitle("app/services/")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: /構造からアーキテクチャを推測する/ })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "やり方" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "気付くとよいこと" })).toBeInTheDocument();
+  expect(await screen.findByText(/業務の手順/)).toBeInTheDocument();
+  expect(screen.queryByLabelText(/あなたの予想/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/答えた問い/)).not.toBeInTheDocument();
+});
+
+test("問題モードは、書くまで地図の答えを伏せ、書いたものを残す", async () => {
+  render(<GuideView mapId="m" quiz onOpen={() => {}} />);
+  expect(await screen.findByTitle("app/services/")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "問題モード" })).toBeInTheDocument();
   expect(screen.queryByText("業務の手順")).not.toBeInTheDocument();
   const reveal = screen.getByRole("button", { name: "地図の答えと比べる" });
   expect(reveal).toBeDisabled();
@@ -31,9 +42,9 @@ test("段 1 は、やることと問いを出し、書くまで地図の答え�
   expect(JSON.parse(localStorage.getItem("tansaku:guide:m")!).answers["arch"]).toBe("services が業務の中身");
 });
 
-test("段を移れて、進み具合を出す", async () => {
+test("段を移れる", async () => {
   vi.spyOn(api, "roadmap").mockResolvedValue({ functions: 1, reachable: 1, covered: 1, steps: [] });
-  render(<GuideView mapId="m" onOpen={() => {}} />);
+  render(<GuideView mapId="m" quiz onOpen={() => {}} />);
   await screen.findByTitle("app/services/");
   expect(screen.getByText(/答えた問い 0/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /2 責務/ }));
