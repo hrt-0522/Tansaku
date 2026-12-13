@@ -10,8 +10,8 @@ from collections import Counter
 from typing import Any
 
 from tansaku.application.usecases.audit import unreachable_functions
-from tansaku.application.usecases.flow import flow
 from tansaku.application.usecases.roadmap import roadmap
+from tansaku.application.usecases.zoom import zoom_flow
 from tansaku.domain.map import CodeMap, EdgeKind, Node, NodeKind
 
 DEFAULT_LIMIT = 50
@@ -80,21 +80,30 @@ def entries(
     return _page(items, offset, limit)
 
 
-def flow_view(code_map: CodeMap, entry: str, *, depth: int | None = None) -> dict[str, Any]:
-    """入口からの流れと、流れに出てくる点の場所。入口が地図に無ければ KeyError。"""
-    rows = flow(code_map, entry, max_depth=depth)
+def flow_view(
+    code_map: CodeMap,
+    entry: str,
+    *,
+    depth: int | None = None,
+    zoom: int = 2,
+    external: bool = False,
+) -> dict[str, Any]:
+    """入口からの流れを段で絞ったものと、出てくる点の場所（ADR 0014）。
+
+    入口が地図に無ければ KeyError。段 3 はまだ ZoomNotReady。
+    """
+    z = zoom_flow(code_map, entry, zoom=zoom, external=external, max_depth=depth)
     by_id = {n.id: n for n in code_map.nodes}
     used = {entry}
     out = []
-    for r in rows:
+    for r in z.rows:
         e = r.edge
-        used.add(e.src)
-        if e.dst is not None:
-            used.add(e.dst)
+        used.update(x for x in (r.src, e.src, e.dst) if x is not None)
         out.append(
             {
                 "depth": r.depth,
-                "src": e.src,
+                "src": r.src,
+                "via": r.via,
                 "dst": e.dst,
                 "kind": str(e.kind),
                 "status": str(e.status),
@@ -107,6 +116,9 @@ def flow_view(code_map: CodeMap, entry: str, *, depth: int | None = None) -> dic
         )
     return {
         "entry": _node(by_id[entry]),
+        "zoom": z.zoom,
+        "hidden": z.hidden,
+        "collapsed": z.collapsed,
         "rows": out,
         "nodes": {i: _node(by_id[i]) for i in sorted(used) if i in by_id},
     }

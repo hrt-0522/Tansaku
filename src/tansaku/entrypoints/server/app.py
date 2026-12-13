@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from tansaku.application.usecases import operations as ops
+from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.map import CodeMap
 from tansaku.entrypoints.composition import index
 
@@ -103,9 +104,14 @@ def create_app(cache_dir: Path | None = None, static_dir: Path | None = None) ->
         return ops.entries(get(map_id).code_map, framework=framework, offset=offset, limit=limit)
 
     @app.get("/api/maps/{map_id}/flow")
-    def get_flow(map_id: str, entry: str, depth: int | None = None) -> dict[str, Any]:
+    def get_flow(
+        map_id: str, entry: str, depth: int | None = None, zoom: int = 2, external: bool = False
+    ) -> dict[str, Any]:
+        code_map = get(map_id).code_map
         try:
-            return ops.flow_view(get(map_id).code_map, entry, depth=depth)
+            return ops.flow_view(code_map, entry, depth=depth, zoom=zoom, external=external)
+        except ZoomNotReady as exc:
+            raise ApiError(400, "zoom_not_ready", str(exc)) from None
         except KeyError:
             raise ApiError(404, "entry_not_found", f"入口の点が地図に無い：{entry}") from None
 

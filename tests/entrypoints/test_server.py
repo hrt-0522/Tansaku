@@ -80,3 +80,18 @@ def test_届かない関数(client: TestClient, map_id: str) -> None:
 def test_ロードマップ(client: TestClient, map_id: str) -> None:
     body = client.get(f"/api/maps/{map_id}/roadmap").json()
     assert body["steps"]
+
+
+def test_流れの段_1(client: TestClient, map_id: str) -> None:
+    body = client.get(
+        f"/api/maps/{map_id}/flow", params={"entry": f"{M}.main.create_order", "zoom": 1}
+    ).json()
+    assert body["zoom"] == 1
+
+
+def test_流れの段_3_はまだ_400(client: TestClient, map_id: str) -> None:
+    res = client.get(
+        f"/api/maps/{map_id}/flow", params={"entry": f"{M}.main.create_order", "zoom": 3}
+    )
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "zoom_not_ready"
