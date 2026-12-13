@@ -37,17 +37,13 @@ Tansaku そのものを作るための文書。置き方は Textbook Creator（`
 | アーキテクチャ | 実行時の振る舞い | 主な場面での動き（取り込み → 地図 → 機能 → 流れ → 段） | arc42 6 節 | ある（[overview.md](design/overview.md)） |
 | アーキテクチャ | 配置 | どこで何が動くか（今の Mac と、将来のバックエンド） | arc42 7 節 | ある（[deployment.md](architecture/deployment.md)） |
 | アーキテクチャ | 横断の考え方 | 鍵・誤りの扱い・LLM の出力の確かめ方・記録 | arc42 8 節 | ある（[crosscutting.md](architecture/crosscutting.md)） |
-<<<<<<< HEAD
-| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（0001〜0029）。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
-=======
-| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（0001〜0028）。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
->>>>>>> origin/main
+| アーキテクチャ | 決定の記録 | なぜそう決めたかと、どう変わってきたか | arc42 9 節 | [adr/](adr/README.md)（0001〜0035）。根拠に使うスパイク報告は [spikes/](spikes/README.md) |
 | アーキテクチャ | リスクと技術的負債 | 分かっている問題と借り | arc42 11 節 | ある（[risks.md](architecture/risks.md)） |
 | アーキテクチャ | 用語集 | この道具の言葉（地図・入口・機能・段・結べない呼び出し・候補など） | arc42 12 節 | ある（[glossary.md](architecture/glossary.md)） |
 | 詳細設計 | データの形 | コードの地図の形（点とつながりの種類）・バージョン・残す期間 | ― | ある（[data.md](design/data.md)。残す期間は置き場の詳細設計で足す） |
-| 詳細設計 | API | 資源と操作、誤りの形 | OpenAPI | まだ：詳細設計（`design/api.md`・`api/openapi.json`） |
-| 詳細設計 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ― | ある（[clients/cli.md](design/clients/cli.md)。Web・MCP はまだ：詳細設計。VS Code の拡張は段 4） |
-| 詳細設計 | 画面 | 画面と操作（機能の一覧・流れ・段の切り替え） | ― | まだ：詳細設計（`design/ui.md`） |
+| 詳細設計 | API | 資源と操作、誤りの形 | OpenAPI | まだ：#65（`design/api.md`・`api/openapi.json`） |
+| 詳細設計 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ― | ある（[clients/cli.md](design/clients/cli.md)。Web はまだ：#69。MCP はまだ：詳細設計。VS Code の拡張は段 4） |
+| 詳細設計 | 画面 | 画面と操作（左の見方・流れ・段の切り替え・チャット・認証の設定） | ― | ある（[ui.md](design/ui.md)） |
 | 詳細設計 | 観測の設計 | トレース・メトリクス・ログ（LLM の呼び出しとトークンを含む） | OpenTelemetry | まだ：詳細設計（`design/observability.md`） |
 | 詳細設計 | 評価の設計 | 抜けのなさ（見本のリポジトリとの比べ）と、名付け・説明の採点 | ― | ある（[evaluation.md](design/evaluation.md)） |
 | 詳細設計 | セキュリティ | 守るもの（社内のコード・鍵）・入口・脅威・手当て・残るリスク | 脅威モデル | ある（[security.md](design/security.md)） |
