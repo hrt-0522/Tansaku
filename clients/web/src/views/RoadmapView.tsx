@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type Roadmap, type RoadmapItem, type RoadmapStep } from "../api";
 import { Loc } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
+import { useProgress } from "../useProgress";
 
 // ロードマップの数の名前（docs/design/roadmap.md）。知らないものはそのまま出す
 const METRIC: Record<string, string> = {
@@ -14,19 +15,15 @@ const METRIC: Record<string, string> = {
   distance: "入口からの深さ",
 };
 
-const key = (mapId: string) => `tansaku:read:${mapId}`;
 const folder = (file: string) => file.replace(/[^/]*$/, "") || "./";
 
 export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: string) => void }) {
   const s = useAsync(() => api.roadmap(mapId), [mapId]);
   const [full, setFull] = useState<Roadmap>();
   const [opened, setOpened] = useState<string[]>([]);
-  const [read, setRead] = useState<string[]>(() => JSON.parse(localStorage.getItem(key(mapId)) ?? "[]"));
-  const toggle = (id: string) => {
-    const next = read.includes(id) ? read.filter((x) => x !== id) : [...read, id];
-    setRead(next);
-    localStorage.setItem(key(mapId), JSON.stringify(next));
-  };
+  // 読んだ印はサーバーに残す（Issue #115。鍵 roadmap.read）。前のブラウザの記録は一度だけ移す。
+  const [read, setRead, saveError] = useProgress<string[]>(mapId, "roadmap.read", `tansaku:read:${mapId}`, []);
+  const toggle = (id: string) => setRead((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const more = async (id: string) => {
     if (!full) setFull(await api.roadmap(mapId, true));
     setOpened((o) => [...o, id]);
@@ -37,6 +34,7 @@ export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: 
         <>
           <div className="view-head">
             <h1>読み方ロードマップ</h1>
+            {saveError && <p className="error small">{saveError}</p>}
             <p className="muted">
               地図の数字から、プログラムが決まった手順で選んだ読む順番です。代表の入口で、入口から届く関数 {r.reachable} のうち{" "}
               {r.covered} を覆います。テスト・見本・スパイクは外しています。

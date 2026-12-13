@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api } from "../api";
@@ -39,7 +39,9 @@ test("問題モードは、書くまで地図の答えを伏せ、書いたも�
   await userEvent.type(screen.getByLabelText(/あなたの予想/), "services が業務の中身");
   await userEvent.click(reveal);
   expect(await screen.findByText(/業務の手順/)).toBeInTheDocument();
-  expect(JSON.parse(localStorage.getItem("tansaku:guide:m")!).answers["arch"]).toBe("services が業務の中身");
+  await waitFor(() =>
+    expect(api.putProgress).toHaveBeenLastCalledWith("m", "guide", expect.objectContaining({ answers: { arch: "services が業務の中身" } })),
+  );
 });
 
 test("段を移れる", async () => {
@@ -74,4 +76,10 @@ test("段ごとに、どの研究に基づくかを出す", async () => {
   await userEvent.click(screen.getByText("この段の根拠（研究）"));
   expect(screen.getByText(/Brooks/)).toBeInTheDocument();
   expect(screen.getByText(/Murphy/)).toBeInTheDocument();
+});
+
+test("記録はサーバーから読む", async () => {
+  vi.spyOn(api, "progress").mockResolvedValue({ items: { guide: { step: 2, answers: {}, revealed: [] } }, updated_at: {} });
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  expect(await screen.findByRole("heading", { name: /モジュールの責務を言葉にする/ })).toBeInTheDocument();
 });
