@@ -50,7 +50,7 @@ CI の料金を抑えつつ、意図しない壊れ方を見逃さないよう�
 |---|---|---|
 | PR の決まりの検査 | ブランチ名の形（`<type>/<Issue 番号>-<英小文字のケバブケース>`）、タイトルが Conventional Commits の形、本文の `Closes #番号`、ブランチ名の番号が Closes に入っていること、その Issue があって開いていることを確かめ、外れたら落とす。文書だけの PR でも回す（[ADR 0021](../adr/0021-pr-rules-on-every-pr.md)） | [pr-rules.yml](../../.github/workflows/pr-rules.yml)・[tools/pr_rules/](../../tools/pr_rules/src/pr_rules/rules.py) |
 | 文書の鮮度 | 文書でないファイル（テストと lock を除く）を変えたのに、`docs/` の下も `.md` も直していない PR を落とす。直さなくてよいときは PR の本文に `文書の変更なし：<理由>` を書く | [pr-rules.yml](../../.github/workflows/pr-rules.yml)・[freshness.py](../../tools/pr_rules/src/pr_rules/freshness.py) |
-| 自動マージ | ci か pr-rules が PR で終わるたびに、head のチェックが全部通っていれば squash でマージし、ブランチを消す。コードを変えた PR は ci の `product` と `projects` も待つ。下書きはマージしない。マージのあとに main で ci を動かす（[ADR 0022](../adr/0022-automerge-by-workflow-run.md)） | [automerge.yml](../../.github/workflows/automerge.yml)・[automerge.py](../../tools/pr_rules/src/pr_rules/automerge.py) |
+| 自動マージ | ci か pr-rules が PR で終わるたびに、head のチェックが全部通っていれば squash でマージし、ブランチを消す。待つのは pr-rules と、コードを変えた PR では ci も。もとの workflow が落ちたときは動かない（[ADR 0028](../adr/0028-fewer-actions-minutes.md)）。下書きはマージしない。マージのあとに main で ci を動かす（[ADR 0022](../adr/0022-automerge-by-workflow-run.md)） | [automerge.yml](../../.github/workflows/automerge.yml)・[automerge.py](../../tools/pr_rules/src/pr_rules/automerge.py) |
 
 ### まだ無い仕組み（基本設計で決めて作る）
 
@@ -58,7 +58,7 @@ CI の料金を抑えつつ、意図しない壊れ方を見逃さないよう�
 
 | 仕組み | すること | 参考 |
 |---|---|---|
-| CI（GitHub Actions） | 影響のあるテストだけを選ぶ仕組みと、main のあとの全部のテストの分け方（[テストの方針](testing.md#4-影響のあるテストの選び方)）。今の [ci.yml](../../.github/workflows/ci.yml) は、製品のコード（`product`：ruff・mypy・import-linter・テスト）と、`spikes/*/`・`tools/*/` ごと（`projects`：ruff とテスト）を全部回す。文書だけの変更では動かない | Textbook Creator の `.github/workflows/ci.yml` |
+| CI（GitHub Actions） | 影響のあるテストだけを選ぶ仕組みと、main のあとの全部のテストの分け方（[テストの方針](testing.md#4-影響のあるテストの選び方)）。今の [ci.yml](../../.github/workflows/ci.yml) は、1 つのジョブ `ci` で、製品のコード（ruff・mypy・import-linter・テスト）と、`spikes/*/`・`tools/*/` ごと（ruff とテスト）を全部回す。ジョブは 1 分に切り上げて数えるので、短いジョブは分けない（[ADR 0028](../adr/0028-fewer-actions-minutes.md)）。文書だけの変更では動かない | Textbook Creator の `.github/workflows/ci.yml` |
 
 ## コミットのメッセージ
 

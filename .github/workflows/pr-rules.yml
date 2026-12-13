@@ -1,5 +1,5 @@
 # PR の決まりの検査と文書の鮮度（docs/development/contributing.md・ADR 0021）
-# 軽いので、文書だけの PR でも回す
+# 軽いので、文書だけの PR でも回す。ジョブは 1 分に切り上げて数えるので、1 つのジョブにまとめる（ADR 0028）
 name: pr-rules
 
 on:
@@ -29,17 +29,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: uv run --project tools/pr_rules --locked --no-dev check-pr-rules --event "$GITHUB_EVENT_PATH"
-
-  docs-freshness:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          cache-dependency-glob: "tools/pr_rules/uv.lock"
       - name: コードを変えたら文書も直したかを確かめる
+        if: ${{ !cancelled() }}  # 前の段が落ちても、こちらの答えも出す
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

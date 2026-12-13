@@ -1,7 +1,8 @@
 # 最低限の CI（docs/development/contributing.md の「CI の方針」）
 # - 文書だけの変更では動かさない
-# - product：製品のコード（リポジトリの根の pyproject.toml）の lint・型検査・層の向き・テスト
-# - projects：spikes/*/ と tools/*/ ごとに lint と単体テストを回す
+# - 製品のコード（リポジトリの根の pyproject.toml）の lint・型検査・層の向き・テスト
+# - spikes/*/ と tools/*/ ごとに lint と単体テストを回す
+# - ジョブは 1 分に切り上げて数えるので、1 つのジョブ（ci）にまとめる（ADR 0028）
 #   （影響のあるテストだけを選ぶ仕組みは基本設計で決める。今は全部で 1 秒もかからない）
 name: ci
 
@@ -26,15 +27,18 @@ permissions:
   contents: read
 
 jobs:
-  product:
+  ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: "uv.lock"
+          cache-dependency-glob: |
+            uv.lock
+            spikes/*/uv.lock
+            tools/*/uv.lock
       - run: uv sync --locked
       - name: lint
         run: uv run ruff check . && uv run ruff format --check .
@@ -44,19 +48,8 @@ jobs:
         run: uv run lint-imports
       - name: テスト
         run: uv run pytest -q
-
-  projects:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          cache-dependency-glob: |
-            spikes/*/uv.lock
-            tools/*/uv.lock
       - name: lint とテスト（spikes/*/ と tools/*/ ごと）
+        if: ${{ !cancelled() }}  # 前の段が落ちても、こちらの答えも出す
         run: |
           shopt -s nullglob
           found=0

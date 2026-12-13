@@ -1,6 +1,6 @@
 from pr_rules.automerge import Check, decide
 
-REQUIRED = ("pr-rules", "docs-freshness")  # 文書だけの PR の要るチェック
+REQUIRED = ("pr-rules",)  # 文書だけの PR の要るチェック
 
 
 def c(name, status="completed", conclusion="success"):
@@ -60,10 +60,10 @@ def test_同じ名前が何度も走ったら新しい方で決める():
 def test_文書だけなら_ci_を待たない():
     from pr_rules.automerge import required_checks
 
-    assert required_checks(["docs/a.md", "README.md"]) == ("pr-rules", "docs-freshness")
+    assert required_checks(["docs/a.md", "README.md"]) == ("pr-rules",)
 
 
-def test_コードを変えたら_ci_の_projects_も要る():
+def test_コードを変えたら_ci_も要る():
     from pr_rules.automerge import required_checks
 
-    assert {"product", "projects"} <= set(required_checks(["docs/a.md", "tools/x/a.py"]))
+    assert required_checks(["docs/a.md", "tools/x/a.py"]) == ("pr-rules", "ci")
