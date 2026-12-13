@@ -157,6 +157,7 @@ class _Visitor:
     def __init__(self, facts: ModuleFacts):
         self.f = facts
         self.base_pkg = facts.module if facts.is_package else facts.module.rpartition(".")[0]
+        self._quals: set[str] = set()
 
     # --- imports ---
     def _abs(self, level: int, mod: str) -> str:
@@ -216,7 +217,13 @@ class _Visitor:
         name = _text(node.child_by_field_name("name"))
         qual = f"{scope}.{name}"
         kind = "class" if node.type == "class_definition" else "function"
-        d = DefFact(qual, kind, name, scope, node.start_point[0] + 1, node.end_point[0] + 1)
+        line = node.start_point[0] + 1
+        redefines = None
+        if qual in self._quals:
+            # 同じ名前で定義し直した：2 つ目からは行で区別し、最初の定義から結ぶ（Issue #73）
+            redefines, qual = qual, f"{qual}@L{line}"
+        self._quals.add(qual)
+        d = DefFact(qual, kind, name, scope, line, node.end_point[0] + 1, redefines=redefines)
         for dec in decorators:
             expr_node = dec.named_children[0] if dec.named_children else None
             d.decorators.append(to_expr(expr_node))
