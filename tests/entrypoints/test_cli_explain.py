@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
 from tansaku.application.ports import ToolSpec
 from tansaku.application.usecases import credentials as cred
@@ -60,3 +62,23 @@ def test_何回か作ってブレを数える() -> None:
     assert got["runs"][0]["unverified"] == 0
     assert got["stability"]["key_defs_jaccard"] == 1.0
     assert got["stability"]["only_one"] == 0
+
+
+def test_残さないときも_読み終わるまで作業フォルダを消さない(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import tansaku.adapters.llm.agent_sdk as sdk
+    import tansaku.adapters.secrets.keyring_store as ks
+    from tansaku.entrypoints.cli.main import main
+
+    creds = MemoryCredentialStore()
+    cred.save(creds, "api_key", KEY)
+    monkeypatch.setattr(sdk, "AgentSdkArchitectModel", FakeArchitect)
+    monkeypatch.setattr(ks, "KeyringCredentialStore", lambda: creds)
+    code = main(["explain", str(SAMPLE), "--runs", "1", "--no-cache"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert out["runs"][0]["modules"] > 0
+    first = out["first_run"]
+    assert first["overview"]["purpose"]
+    assert all(m["role"] for m in first["modules"].values())

@@ -11,6 +11,7 @@ import json
 import shutil
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -150,22 +151,28 @@ def _token(host: str) -> str | None:
     return git_token(KeyringCredentialStore(), host)
 
 
-def _load(args: argparse.Namespace) -> tuple[CodeMap, Path] | None:
-    """取り込み元をワークスペースに用意して地図を作る。だめなら理由を stderr に出して None。"""
+def _with_map(args: argparse.Namespace, use: Callable[[CodeMap, Path], int]) -> int:
+    """取り込み元をワークスペースに用意して地図を作り、use に渡す。だめなら理由を stderr に出して 2。
+
+    残さない（--no-cache）ときは、use が終わってから作業フォルダを消す（explain はソースを読む）。
+    """
     cache = _cache_dir(args)
     work = workspaces_dir(cache)
     try:
         spec = classify_source(args.path, args.ref)
         ws = open_source(spec, work, _token)
-        return index_workspace(ws, cache), ws.root
+        m = index_workspace(ws, cache)
     except FileNotFoundError:
         print(f"フォルダが無い：{args.path}", file=sys.stderr)
+        return 2
     except (SourceRejected, FetchFailed, RepoTooLarge, GitUnavailable, StoreBusy) as exc:
         print(str(exc), file=sys.stderr)
+        return 2
+    else:
+        return use(m, ws.root)
     finally:
         if cache is None:
             shutil.rmtree(work, ignore_errors=True)
-    return None
 
 
 async def explain_eval(
@@ -186,10 +193,13 @@ async def explain_eval(
     limit = max_modules if max_modules is not None else uc.MAX_MODULES
     out: list[dict[str, Any]] = []
     made: list[dict[str, d.ModuleInsight]] = []
+    first: dict[str, Any] = {}
     for _ in range(runs):
         store = MemoryInsightStore()
         store.set_consent("eval", allow)
         v = await uc.build(m, model, store, creds, repo="eval", read=read, max_modules=limit)
+        if not out:
+            first = {k: v[k] for k in ("overview", "modules", "features")}
         mods = {k: d.module_from_json(x) for k, x in v["modules"].items()}
         made.append(mods)
         out.append(
@@ -204,7 +214,9 @@ async def explain_eval(
             }
         )
     pairs = [d.stability(made[0], x) for x in made[1:]]
-    return {"runs": out, "stability": pairs[0] if len(pairs) == 1 else pairs}
+    stability: Any = pairs[0] if len(pairs) == 1 else pairs
+    # 読みやすさを人が見られるよう、1 回目の解説の文も出す
+    return {"runs": out, "stability": stability, "first_run": first}
 
 
 def _explain(m: CodeMap, root: Path, args: argparse.Namespace) -> int:
@@ -279,10 +291,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "serve":
         return _serve(args)
-    loaded = _load(args)
-    if loaded is None:
-        return 2
-    m, root = loaded
+    return _with_map(args, lambda m, root: _run(args, m, root))
+
+
+def _run(args: argparse.Namespace, m: CodeMap, root: Path) -> int:
     if args.command == "explain":
         return _explain(m, root, args)
     if args.command == "map":
