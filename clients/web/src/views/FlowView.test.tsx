@@ -36,3 +36,13 @@ test("段 3 はまだ押せない", async () => {
   render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
   expect(await screen.findByRole("button", { name: /段 3/ })).toBeDisabled();
 });
+
+test("流れの木は、呼ぶ元の下に呼ぶ順の番号を付け、名前で定義を開ける", async () => {
+  vi.spyOn(api, "flow").mockResolvedValue(flow(2));
+  const open = vi.fn();
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} onSource={open} />);
+  expect(await screen.findByText("1")).toHaveClass("call-no");
+  expect(screen.getByText(/r の 3 行目で呼ぶ/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "crud.c" }));
+  expect(open).toHaveBeenCalledWith("a.py", 1);
+});

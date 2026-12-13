@@ -67,3 +67,11 @@ test("段 4 は、届く関数のうち見た数を出す", async () => {
   expect(await screen.findByText("届く関数 2 のうち 1 を見た")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "たどった道" })).toBeInTheDocument();
 });
+
+test("段ごとに、どの研究に基づくかを出す", async () => {
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  await screen.findByTitle("app/services/");
+  await userEvent.click(screen.getByText("この段の根拠（研究）"));
+  expect(screen.getByText(/Brooks/)).toBeInTheDocument();
+  expect(screen.getByText(/Murphy/)).toBeInTheDocument();
+});
