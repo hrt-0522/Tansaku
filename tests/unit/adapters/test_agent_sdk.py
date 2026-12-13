@@ -1,0 +1,46 @@
+"""Agent SDK のアダプター（ADR 0034・0035）。本物の LLM は呼ばず、渡す設定だけを確かめる。"""
+
+import asyncio
+import json
+from typing import Any
+
+from tansaku.adapters.llm.agent_sdk import SERVER, build_options, sdk_tools
+from tansaku.application.ports import ToolSpec
+
+SPEC = ToolSpec(
+    "node",
+    "点を出す",
+    {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+    lambda a: {"id": a["id"], "file": "a.py", "line": 3},
+)
+ENV = {"ANTHROPIC_API_KEY": "x" * 30, "CLAUDE_CODE_OAUTH_TOKEN": ""}
+
+
+def test_組み込みの道具は使わせず_地図の道具だけを許す() -> None:
+    o = build_options("決まり", [SPEC], ENV, cwd="/tmp/empty")
+    assert o.tools == []
+    assert o.allowed_tools == [f"mcp__{SERVER}__node"]
+    assert o.permission_mode == "dontAsk"
+    assert "Bash" in o.disallowed_tools
+    assert "Read" in o.disallowed_tools
+    assert "WebFetch" in o.disallowed_tools
+    assert o.setting_sources == []
+    assert isinstance(o.mcp_servers, dict)
+    assert set(o.mcp_servers) == {SERVER}
+    assert o.system_prompt == "決まり"
+    assert str(o.cwd) == "/tmp/empty"
+
+
+def test_認証は子のプロセスの環境にだけ入れる() -> None:
+    o = build_options("決まり", [SPEC], ENV, cwd="/tmp/empty")
+    assert o.env == ENV
+
+
+def test_道具は_プログラムの答えを_JSON_の文で返す() -> None:
+    (t,) = sdk_tools([SPEC])
+
+    async def call() -> dict[str, Any]:
+        return await t.handler({"id": "app.x"})
+
+    got = asyncio.run(call())
+    assert json.loads(got["content"][0]["text"]) == {"id": "app.x", "file": "a.py", "line": 3}

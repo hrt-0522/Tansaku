@@ -1,0 +1,98 @@
+"""Claude Agent SDK のアダプター（ADR 0016・0034・0035）。
+
+- 組み込みの道具（ファイル・コマンド・Web）は持たせない。渡すのは地図への問い合わせだけ
+- 手元の設定（CLAUDE.md・settings）は読ませない。空の作業フォルダで動かす
+- 認証は子のプロセスの環境にだけ入れる。サーバーの環境変数には入れない
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKError,
+    ResultMessage,
+    SdkMcpTool,
+    TextBlock,
+    create_sdk_mcp_server,
+    query,
+    tool,
+)
+
+from tansaku.application.ports import LlmFailed, ToolSpec
+
+SERVER = "tansaku_map"
+MODEL = "claude-opus-5-5"
+MAX_TURNS = 12
+# tools=[] で組み込みの道具は消えるが、念のため名前でも断る
+BUILTIN = [
+    "Bash",
+    "Read",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "Glob",
+    "Grep",
+    "LS",
+    "WebFetch",
+    "WebSearch",
+    "Task",
+    "TodoWrite",
+]
+
+
+def sdk_tools(specs: list[ToolSpec]) -> list[SdkMcpTool[Any]]:
+    out: list[SdkMcpTool[Any]] = []
+    for spec in specs:
+
+        async def handler(args: dict[str, Any], spec: ToolSpec = spec) -> dict[str, Any]:
+            result = spec.run(args)
+            return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]}
+
+        out.append(tool(spec.name, spec.description, spec.input_schema)(handler))
+    return out
+
+
+def build_options(
+    system: str, specs: list[ToolSpec], env: dict[str, str], *, cwd: str | Path
+) -> ClaudeAgentOptions:
+    server = create_sdk_mcp_server(name=SERVER, tools=sdk_tools(specs))
+    return ClaudeAgentOptions(
+        system_prompt=system,
+        tools=[],
+        mcp_servers={SERVER: server},
+        allowed_tools=[f"mcp__{SERVER}__{s.name}" for s in specs],
+        disallowed_tools=list(BUILTIN),
+        permission_mode="dontAsk",
+        setting_sources=[],
+        max_turns=MAX_TURNS,
+        model=MODEL,
+        cwd=cwd,
+        env=dict(env),
+    )
+
+
+class AgentSdkChatModel:
+    async def ask(
+        self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
+    ) -> str:
+        texts: list[str] = []
+        with tempfile.TemporaryDirectory(prefix="tansaku-chat-") as cwd:
+            options = build_options(system, tools, env, cwd=cwd)
+            try:
+                async for msg in query(prompt=prompt, options=options):
+                    if isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
+                        texts += [b.text for b in msg.content if isinstance(b, TextBlock)]
+                    elif isinstance(msg, ResultMessage) and msg.is_error:
+                        raise LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
+            except LlmFailed:
+                raise
+            except ClaudeSDKError as e:  # 例外の文は出さず、種類だけ出す
+                raise LlmFailed(f"LLM を呼べませんでした（{type(e).__name__}）") from None
+        return "\n\n".join(t for t in texts if t.strip())

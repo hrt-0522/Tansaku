@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
+from tansaku.application.ports import LlmFailed, ToolSpec
 from tansaku.application.usecases.credentials import CredentialStoreUnavailable
 from tansaku.entrypoints.server.app import create_app
 
@@ -18,9 +19,27 @@ def secrets() -> MemoryCredentialStore:
     return MemoryCredentialStore()
 
 
+class FakeChat:
+    def __init__(self) -> None:
+        self.fail = False
+
+    async def ask(
+        self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
+    ) -> str:
+        if self.fail:
+            raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
+        tools[0].run({"query": "create_order"})
+        return "sample_app/main.py:17 で受けます"
+
+
 @pytest.fixture
-def client(tmp_path: Path, secrets: MemoryCredentialStore) -> TestClient:
-    return TestClient(create_app(cache_dir=tmp_path, credentials=secrets))
+def fake_chat() -> FakeChat:
+    return FakeChat()
+
+
+@pytest.fixture
+def client(tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat) -> TestClient:
+    return TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
 
 
 @pytest.fixture
@@ -191,3 +210,44 @@ def test_キーチェーンが使えなければ_503(tmp_path: Path) -> None:
     res = c.get("/api/settings/llm")
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "keyring_unavailable"
+
+
+def test_チャットは_認証が無ければ_409(client: TestClient, map_id: str) -> None:
+    res = client.post(f"/api/maps/{map_id}/chat", json={"question": "何をする？"})
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "no_credential"
+
+
+def test_チャットは_地図の問い合わせから答え_AI_の印を付ける(
+    client: TestClient, map_id: str
+) -> None:
+    client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    res = client.post(
+        f"/api/maps/{map_id}/chat",
+        json={
+            "question": "注文は？",
+            "context": {"view": "flow", "entry": f"{M}.main.create_order", "zoom": 2},
+            "history": [{"role": "user", "text": "前"}],
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["origin"] == "llm"
+    assert body["queries"][0]["tool"] == "find_nodes"
+    assert f"{M}.main.create_order" in body["nodes"]
+    assert body["cited"] == [{"file": "sample_app/main.py", "line": 17, "known": True}]
+    assert KEY not in res.text
+
+
+def test_LLM_が答えられなければ_502(client: TestClient, map_id: str, fake_chat: FakeChat) -> None:
+    client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    fake_chat.fail = True
+    res = client.post(f"/api/maps/{map_id}/chat", json={"question": "q"})
+    assert res.status_code == 502
+    assert res.json()["error"]["code"] == "llm_failed"
+
+
+def test_空の質問は_400(client: TestClient, map_id: str) -> None:
+    client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    res = client.post(f"/api/maps/{map_id}/chat", json={"question": "  "})
+    assert res.status_code == 400

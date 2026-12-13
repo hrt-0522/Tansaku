@@ -5,9 +5,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from tansaku.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
 from tansaku.languages.python.facts import ModuleFacts
@@ -40,6 +41,31 @@ class GraphStore(Protocol):
         ...
 
     def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """LLM に渡す道具。中身はプログラムが走らせる（ADR 0035）。答えは JSON にできる dict。"""
+
+    name: str
+    description: str
+    input_schema: dict[str, Any]  # JSON Schema
+    run: Callable[[dict[str, Any]], dict[str, Any]]
+
+
+class LlmFailed(RuntimeError):
+    """LLM が答えを返せなかった。文に認証の値は入れない。"""
+
+
+class ChatModel(Protocol):
+    """チャットの LLM（ADR 0035）。渡した道具だけを使わせ、組み込みの道具は持たせない。
+
+    env は LLM の認証。子のプロセスの環境にだけ入れる（ADR 0034）。
+    """
+
+    async def ask(
+        self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
+    ) -> str: ...
 
 
 class CredentialStore(Protocol):
