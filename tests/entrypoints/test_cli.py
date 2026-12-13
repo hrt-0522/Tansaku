@@ -11,6 +11,14 @@ SAMPLE = str(Path(__file__).parents[1] / "fixtures" / "sample_repo")
 M = "sample_app"
 
 
+@pytest.fixture(autouse=True)
+def _cache_in_tmp(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """テストでは利用者のホームに地図を残さない。"""
+    monkeypatch.setenv("CRA_CACHE_DIR", str(tmp_path_factory.mktemp("cra-cache")))
+
+
 def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
     code = main(list(args))
     return code, capsys.readouterr().out
@@ -52,3 +60,23 @@ def test_unreachable_は手がかり付きで出す(capsys: pytest.CaptureFixtur
     code, out = run(capsys, "unreachable", SAMPLE)
     assert code == 0
     assert f"{M}.util.unused_helper" in out and "no_inbound" in out
+
+
+def test_cache_dir_に地図を残して使い回す(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    cache = str(tmp_path / "cache")
+    code1, out1 = run(capsys, "map", SAMPLE, "--json", "--cache-dir", cache)
+    assert (tmp_path / "cache" / "maps.duckdb").exists()
+    code2, out2 = run(capsys, "map", SAMPLE, "--json", "--cache-dir", cache)
+    assert code1 == code2 == 0
+    assert json.loads(out1) == json.loads(out2)
+
+
+def test_no_cache_なら残さない(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRA_CACHE_DIR", str(tmp_path / "c"))
+    code, _ = run(capsys, "map", SAMPLE, "--no-cache")
+    assert code == 0
+    assert not (tmp_path / "c").exists()

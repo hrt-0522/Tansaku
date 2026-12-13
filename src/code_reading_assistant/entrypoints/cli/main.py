@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -98,6 +99,16 @@ def _unreachable(m: CodeMap, as_json: bool) -> int:
     return 0
 
 
+def _cache_dir(args: argparse.Namespace) -> Path | None:
+    """地図の置き場。--no-cache なら残さない。既定は CRA_CACHE_DIR か ~/.cache/code-reading-assistant。"""
+    if args.no_cache:
+        return None
+    if args.cache_dir is not None:
+        return Path(args.cache_dir)
+    env = os.environ.get("CRA_CACHE_DIR")
+    return Path(env) if env else Path.home() / ".cache" / "code-reading-assistant"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cra", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -113,8 +124,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("entry")
             p.add_argument("--depth", type=int, default=None)
         p.add_argument("--json", action="store_true")
+        p.add_argument("--cache-dir", default=None, help="地図を残す場所")
+        p.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
     args = parser.parse_args(argv)
-    m = index(args.path)
+    m = index(args.path, _cache_dir(args))
     if args.command == "map":
         return _map(m, args.json)
     if args.command == "entries":
