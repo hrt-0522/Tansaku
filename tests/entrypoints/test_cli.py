@@ -97,3 +97,21 @@ def test_既定の置き場は_tansaku(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.delenv("TANSAKU_CACHE_DIR", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     assert default_cache_dir() == tmp_path / ".cache" / "tansaku"
+
+
+def test_roadmap_は段ごとに読む順を出す(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = run(capsys, "roadmap", SAMPLE, "--json")
+    data = json.loads(out)
+    assert code == 0
+    assert [s["id"] for s in data["steps"]] == ["overview", "entries", "core", "shared", "check"]
+    entries = data["steps"][1]["items"]
+    assert entries[0]["order"] == 1
+    assert {"node_id", "label", "file", "line", "metrics", "target"} <= set(entries[0])
+    assert f"{M}.main.create_order" in [i["node_id"] for i in entries]
+
+
+def test_roadmap_は文字でも読める(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = run(capsys, "roadmap", SAMPLE)
+    assert code == 0
+    assert "1. 全体の形をつかむ" in out
+    assert "なぜ：" in out
