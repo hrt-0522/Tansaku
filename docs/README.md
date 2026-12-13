@@ -43,6 +43,7 @@ Tansaku そのものを作るための文書。置き方は Textbook Creator（`
 | 詳細設計 | データの形 | コードの地図の形（点とつながりの種類）・バージョン・残す期間 | ― | ある（[data.md](design/data.md)。残す期間は置き場の詳細設計で足す） |
 | 詳細設計 | API | 資源と操作、誤りの形 | OpenAPI | まだ：#65（`design/api.md`・`api/openapi.json`） |
 | 詳細設計 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ― | ある（[clients/cli.md](design/clients/cli.md)。Web はまだ：#69。MCP はまだ：詳細設計。VS Code の拡張は段 4） |
+| 詳細設計 | 読み方のロードマップ | 何から・どの順で・どの粒度で読むかの選び方と出す形 | ― | ある（[roadmap.md](design/roadmap.md)） |
 | 詳細設計 | 画面 | 画面と操作（左の見方・流れ・段の切り替え・チャット・認証の設定） | ― | ある（[ui.md](design/ui.md)） |
 | 詳細設計 | 観測の設計 | トレース・メトリクス・ログ（LLM の呼び出しとトークンを含む） | OpenTelemetry | まだ：詳細設計（`design/observability.md`） |
 | 詳細設計 | 評価の設計 | 抜けのなさ（見本のリポジトリとの比べ）と、名付け・説明の採点 | ― | ある（[evaluation.md](design/evaluation.md)） |
