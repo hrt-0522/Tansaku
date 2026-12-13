@@ -1,0 +1,56 @@
+---
+title: API
+kicker: TANSAKU · API
+lead: サーバーの操作。Web・CLI・MCP は同じ操作を呼ぶ。どれも地図だけから答え、対象のコードは動かさない。
+numbered: true
+meta:
+  - [型, 詳細設計（API）]
+  - [関係する文書, '[画面](ui.md)・[入口ごと：CLI](clients/cli.md)・[データの形](data.md)・[ADR 0015](../adr/0015-client-server.md)']
+  - [コード, '`src/tansaku/entrypoints/server/app.py`・`src/tansaku/application/usecases/operations.py`']
+---
+
+## 1. 立て方
+
+```sh
+uv run tansaku serve              # http://127.0.0.1:8765（--port で変える）
+```
+
+- 127.0.0.1 だけで待つ。ほかの機械からは読めない
+- OpenAPI は `GET /openapi.json`、読める形は `GET /docs`（FastAPI が出す）
+- 地図は CLI と同じ置き場（`--cache-dir`・`TANSAKU_CACHE_DIR`・`~/.cache/tansaku`）に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
+- 作った画面のファイルが `entrypoints/server/web/` にあれば、`/` で配る（[ADR 0033](../adr/0033-web-client-tech.md)）
+
+## 2. 操作
+
+| 操作 | すること | 中で呼ぶもの |
+|---|---|---|
+| `GET /api/health` | 動いているか | ― |
+| `POST /api/maps` `{"path": "<フォルダ>"}` | 手元のフォルダから地図を作り、`id`・`root`・`name`・`summary` を返す。同じフォルダは同じ `id` | `composition.index` |
+| `GET /api/maps` | 作った地図の一覧 | ― |
+| `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
+| `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
+| `GET /api/maps/{id}/flow?entry=&depth=` | 入口からの流れ（`rows`）と、出てくる点の場所（`nodes`） | `operations.flow_view` |
+| `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
+| `GET /api/maps/{id}/roadmap` | 読み方のロードマップ（[roadmap.md](roadmap.md) の 3 節の形） | `operations.roadmap_view` |
+
+- 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
+- `summary` は `files`（モジュールの数）・`nodes`（種類ごと）・`calls`（状態ごと）・`entry_points`・`frameworks`（フレームワークごとの入口の数）・`unreached_functions`
+- 地図は今はサーバーのメモリに持つ。サーバーを立て直したら `POST /api/maps` をし直す（置き場から使い回すので速い）
+
+## 3. 誤りの形
+
+```json
+{"error": {"code": "map_not_found", "message": "地図が無い：..."}}
+```
+
+| code | HTTP | いつ |
+|---|---|---|
+| `path_not_found` | 400 | `POST /api/maps` のフォルダが無い |
+| `map_not_found` | 404 | `id` の地図が無い（作っていない・サーバーを立て直した） |
+| `entry_not_found` | 404 | `entry` の点が地図に無い |
+
+## 4. まだ無いもの
+
+- 機能一覧・層・入出力（#66・#67）、段での絞り込み（#68）、LLM の認証の設定（#71）、チャット（#72）
+- CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
+- Git の URL からの取り込み（FR-IN-02）
