@@ -44,3 +44,12 @@ def test_道具は_プログラムの答えを_JSON_の文で返す() -> None:
 
     got = asyncio.run(call())
     assert json.loads(got["content"][0]["text"]) == {"id": "app.x", "file": "a.py", "line": 3}
+
+
+def test_エージェントは答えの形を決め_回数の上限を渡す() -> None:
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
+    o = build_options("決まり", [SPEC], ENV, cwd="/tmp/empty", schema=schema, max_turns=7)
+    assert o.output_format == {"type": "json_schema", "schema": schema}
+    assert o.max_turns == 7
+    assert o.tools == []
+    assert o.setting_sources == []

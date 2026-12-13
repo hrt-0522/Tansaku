@@ -11,6 +11,7 @@ import json
 import shutil
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -150,22 +151,101 @@ def _token(host: str) -> str | None:
     return git_token(KeyringCredentialStore(), host)
 
 
-def _load(args: argparse.Namespace) -> CodeMap | None:
-    """取り込み元をワークスペースに用意して地図を作る。だめなら理由を stderr に出して None。"""
+def _with_map(args: argparse.Namespace, use: Callable[[CodeMap, Path], int]) -> int:
+    """取り込み元をワークスペースに用意して地図を作り、use に渡す。だめなら理由を stderr に出して 2。
+
+    残さない（--no-cache）ときは、use が終わってから作業フォルダを消す（explain はソースを読む）。
+    """
     cache = _cache_dir(args)
     work = workspaces_dir(cache)
     try:
         spec = classify_source(args.path, args.ref)
         ws = open_source(spec, work, _token)
-        return index_workspace(ws, cache)
+        m = index_workspace(ws, cache)
     except FileNotFoundError:
         print(f"フォルダが無い：{args.path}", file=sys.stderr)
+        return 2
     except (SourceRejected, FetchFailed, RepoTooLarge, GitUnavailable, StoreBusy) as exc:
         print(str(exc), file=sys.stderr)
+        return 2
+    else:
+        return use(m, ws.root)
     finally:
         if cache is None:
             shutil.rmtree(work, ignore_errors=True)
-    return None
+
+
+async def explain_eval(
+    m: CodeMap,
+    read: Any,
+    model: Any,
+    creds: Any,
+    *,
+    runs: int = 2,
+    allow: bool = True,
+    max_modules: int | None = None,
+) -> dict[str, Any]:
+    """同じ地図で runs 回、置き場を空にして解説を作り、ブレと地図との食い違いを数える（ADR 0044）。"""
+    from tansaku.adapters.store.memory import MemoryInsightStore
+    from tansaku.application.usecases import insight as uc
+    from tansaku.domain import insight as d
+
+    limit = max_modules if max_modules is not None else uc.MAX_MODULES
+    out: list[dict[str, Any]] = []
+    made: list[dict[str, d.ModuleInsight]] = []
+    first: dict[str, Any] = {}
+    for _ in range(runs):
+        store = MemoryInsightStore()
+        store.set_consent("eval", allow)
+        v = await uc.build(m, model, store, creds, repo="eval", read=read, max_modules=limit)
+        if not out:
+            first = {k: v[k] for k in ("overview", "modules", "features")}
+        mods = {k: d.module_from_json(x) for k, x in v["modules"].items()}
+        made.append(mods)
+        out.append(
+            {
+                "modules": len(mods),
+                "planned": v["progress"]["total"] - 1,
+                "overview": v["overview"] is not None,
+                "features": len(v["features"]),
+                "dropped": v["dropped"],
+                "unverified": sum(len(x.unverified) for x in mods.values()),
+                "layers_by_llm": sum(1 for x in mods.values() if x.layer),
+            }
+        )
+    pairs = [d.stability(made[0], x) for x in made[1:]]
+    stability: Any = pairs[0] if len(pairs) == 1 else pairs
+    # 読みやすさを人が見られるよう、1 回目の解説の文も出す
+    return {"runs": out, "stability": stability, "first_run": first}
+
+
+def _explain(m: CodeMap, root: Path, args: argparse.Namespace) -> int:
+    """本物の LLM で解説を作って評価する。CI では走らせない（ADR 0019）。"""
+    import asyncio
+
+    from tansaku.adapters.llm.agent_sdk import AgentSdkArchitectModel
+    from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
+    from tansaku.adapters.source.local import LocalSourceFiles
+    from tansaku.application.usecases.credentials import NoCredential
+
+    files = LocalSourceFiles()
+    try:
+        got = asyncio.run(
+            explain_eval(
+                m,
+                lambda rel: files.read_text(root, rel),
+                AgentSdkArchitectModel(),
+                KeyringCredentialStore(),
+                runs=args.runs,
+                allow=not args.map_only,
+                max_modules=args.max_modules,
+            )
+        )
+    except NoCredential as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(got, ensure_ascii=False, indent=2))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -177,12 +257,17 @@ def main(argv: list[str] | None = None) -> int:
         ("flow", "入口からの流れ"),
         ("unreachable", "どの入口からも届かない関数"),
         ("roadmap", "読み方のロードマップ"),
+        ("explain", "本物の LLM で解説を作り、ブレを測る（評価用）"),
     ]:
         p = sub.add_parser(name, help=text)
         p.add_argument("path", help="手元のフォルダか Git の URL（https://・ssh://・git@）")
         if name == "flow":
             p.add_argument("entry")
             p.add_argument("--depth", type=int, default=None)
+        if name == "explain":
+            p.add_argument("--runs", type=int, default=2)
+            p.add_argument("--map-only", action="store_true", help="ソースを送らず地図だけで作る")
+            p.add_argument("--max-modules", type=int, default=None)
         p.add_argument("--ref", default=None, help="Git のブランチ・タグ・コミット")
         p.add_argument("--json", action="store_true")
         p.add_argument(
@@ -206,9 +291,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "serve":
         return _serve(args)
-    m = _load(args)
-    if m is None:
-        return 2
+    return _with_map(args, lambda m, root: _run(args, m, root))
+
+
+def _run(args: argparse.Namespace, m: CodeMap, root: Path) -> int:
+    if args.command == "explain":
+        return _explain(m, root, args)
     if args.command == "map":
         return _map(m, args.json)
     if args.command == "entries":

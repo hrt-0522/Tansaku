@@ -60,7 +60,13 @@ def sdk_tools(specs: list[ToolSpec]) -> list[SdkMcpTool[Any]]:
 
 
 def build_options(
-    system: str, specs: list[ToolSpec], env: dict[str, str], *, cwd: str | Path
+    system: str,
+    specs: list[ToolSpec],
+    env: dict[str, str],
+    *,
+    cwd: str | Path,
+    schema: dict[str, Any] | None = None,
+    max_turns: int = MAX_TURNS,
 ) -> ClaudeAgentOptions:
     server = create_sdk_mcp_server(name=SERVER, tools=sdk_tools(specs))
     return ClaudeAgentOptions(
@@ -71,10 +77,11 @@ def build_options(
         disallowed_tools=list(BUILTIN),
         permission_mode="dontAsk",
         setting_sources=[],
-        max_turns=MAX_TURNS,
+        max_turns=max_turns,
         model=MODEL,
         cwd=cwd,
         env=dict(env),
+        output_format={"type": "json_schema", "schema": schema} if schema is not None else None,
     )
 
 
@@ -96,3 +103,46 @@ class AgentSdkChatModel:
             except ClaudeSDKError as e:  # 例外の文は出さず、種類だけ出す
                 raise LlmFailed(f"LLM を呼べませんでした（{type(e).__name__}）") from None
         return "\n\n".join(t for t in texts if t.strip())
+
+
+class AgentSdkArchitectModel:
+    """裏で動く設計読み役（ADR 0044）。答えは決めた形（JSON Schema）で受け取る。"""
+
+    async def run(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        tools: list[ToolSpec],
+        env: dict[str, str],
+        schema: dict[str, Any],
+        max_turns: int,
+    ) -> dict[str, Any]:
+        out: Any = None
+        with tempfile.TemporaryDirectory(prefix="tansaku-agent-") as cwd:
+            options = build_options(system, tools, env, cwd=cwd, schema=schema, max_turns=max_turns)
+            try:
+                async for msg in query(prompt=prompt, options=options):
+                    if isinstance(msg, ResultMessage):
+                        if msg.is_error:
+                            raise LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
+                        out = msg.structured_output
+                        if out is None and msg.result:
+                            out = _json_or_none(msg.result)
+            except LlmFailed:
+                raise
+            except ClaudeSDKError as e:
+                raise LlmFailed(f"LLM を呼べませんでした（{type(e).__name__}）") from None
+        if not isinstance(out, dict):
+            raise LlmFailed("LLM の答えが決めた形になっていませんでした")
+        return out
+
+
+def _json_or_none(text: str) -> Any:
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.strip("`").removeprefix("json").strip()
+    try:
+        return json.loads(t)
+    except ValueError:
+        return None
