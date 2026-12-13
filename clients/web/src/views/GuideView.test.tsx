@@ -83,3 +83,31 @@ test("記録はサーバーから読む", async () => {
   render(<GuideView mapId="m" onOpen={() => {}} />);
   expect(await screen.findByRole("heading", { name: /モジュールの責務を言葉にする/ })).toBeInTheDocument();
 });
+
+const ins = {
+  consent: true,
+  status: "done" as const,
+  progress: { done: 2, total: 2 },
+  error: null,
+  overview: { purpose: "注文を受けて保存する API", how_to_read: "routes から読む", start_at: ["app.api"], unverified: [], origin: "llm" as const },
+  modules: {},
+  features: {},
+  dropped: 0,
+  omitted: 0,
+  source_sent: true,
+};
+
+test("ガイドの段 1 に、AI のあらましを印つきで出す", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue(ins);
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  expect(await screen.findByText("注文を受けて保存する API")).toBeInTheDocument();
+  expect(screen.getAllByText("AI が書いた").length).toBeGreaterThan(0);
+});
+
+test("問題モードでは AI の解説を出さない", async () => {
+  const get = vi.spyOn(api, "insights").mockResolvedValue(ins);
+  render(<GuideView mapId="m" quiz onOpen={() => {}} />);
+  await screen.findByTitle("app/services/");
+  expect(screen.queryByText("注文を受けて保存する API")).not.toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+});

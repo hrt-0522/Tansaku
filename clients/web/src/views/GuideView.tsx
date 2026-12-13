@@ -2,13 +2,14 @@
 // ねらい・やり方・気付くとよいこと・地図で分かることを出す（文は guideText.ts）。
 // 問題モードでは同じ段で問いを出し、答えは予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { api, type Feature, type Folder, type ModuleCard } from "../api";
+import { api, type Feature, type Folder, type Insights, type ModuleCard } from "../api";
 import { Loc } from "../components/Loc";
 import { SourceView } from "../components/SourceView";
 import { EMPTY_STRUCTURE, StructureCheck, type Structure } from "../components/StructureCheck";
 import type { ViewId, Zoom } from "../route";
 import { STEPS } from "../guideText";
 import { useProgress } from "../useProgress";
+import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { Status, useAsync } from "../useAsync";
 import { FlowView } from "./FlowView";
 import { IoView } from "./IoView";
@@ -40,6 +41,8 @@ const LAYER: Record<string, string> = {
 const layerName = (id: string | null) => (id ? LAYER[id] ?? id : "");
 
 const QuizMode = createContext(false);
+// 裏で作った AI の解説（Issue #117）。問題モードでは渡さない（答えを先に言わせない）。
+const InsightsCtx = createContext<Insights | undefined>(undefined);
 
 type Props = { mapId: string; quiz?: boolean; onOpen: (view: ViewId, entry?: string) => void };
 
@@ -58,11 +61,13 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
     onText: (t: string) => answer(id, t),
     onReveal: () => reveal(id),
   });
+  const insights = useInsights(mapId, !quiz);
   const step = STEPS.find((s) => s.n === saved.step) ?? STEPS[0];
   const go = (n: number) => save({ step: n });
 
   return (
     <QuizMode.Provider value={quiz}>
+    <InsightsCtx.Provider value={quiz ? undefined : insights.data}>
     <div className="guide">
       <div className="view-head">
         <h1>{quiz ? "問題モード" : "読み方ガイド"}</h1>
@@ -79,6 +84,7 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
           </p>
         )}
       </div>
+      {!quiz && <InsightsBar mapId={mapId} state={insights} onSettings={() => onOpen("settings")} />}
       <div className="steps-bar">
         <ol className="steps" aria-label="段">
           {STEPS.map((s) => (
@@ -126,6 +132,7 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
       {step.n === 5 && <Step5 mapId={mapId} quiz={quiz} entry={saved.entry} ask={ask} back={() => go(3)} next={() => go(6)} onOpen={onOpen} />}
       {step.n === 6 && <Step6 mapId={mapId} ask={ask} again={() => go(3)} />}
     </div>
+    </InsightsCtx.Provider>
     </QuizMode.Provider>
   );
 }
@@ -234,7 +241,24 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
   const tree = useAsync(() => api.tree(mapId), [mapId]);
   const [src, setSrc] = useState<{ file: string; focus: [number, number] }>();
   const layers = useAsync(() => api.layers(mapId), [mapId]);
+  const ov = useContext(InsightsCtx)?.overview;
   const answer = (
+    <>
+    {ov && (
+      <AiNote title="このリポジトリのあらまし" unverified={ov.unverified}>
+        <p className="small">{ov.purpose}</p>
+        <p className="small">
+          <strong>読み方：</strong>
+          {ov.how_to_read}
+        </p>
+        {ov.start_at.length > 0 && (
+          <p className="small">
+            <strong>始める場所：</strong>
+            <span className="mono">{ov.start_at.join("、")}</span>
+          </p>
+        )}
+      </AiNote>
+    )}
     <Status s={layers}>
       {(v) => (
         <>
@@ -254,6 +278,7 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
         </>
       )}
     </Status>
+    </>
   );
   return (
     <div className="guide-grid">
@@ -352,12 +377,28 @@ function Step2(p: { mapId: string; module?: string; onModule: (m: string) => voi
   const card = useAsync(() => (module ? api.module(p.mapId, module) : Promise.resolve(undefined)), [p.mapId, module]);
   const [focus, setFocus] = useState<[number, number]>();
   const ask = module ? p.ask(`resp:${module}`) : undefined;
+  const insightMods = useContext(InsightsCtx)?.modules;
+  const mi = module ? insightMods?.[module] : undefined;
   return (
     <div className="guide-grid">
       <Side
         n={2}
         ask={ask}
-        facts={card.data && <CardFacts card={card.data} />}
+        facts={
+          card.data && (
+            <>
+              {mi && (
+                <AiNote title="このモジュールの役目" unverified={mi.unverified}>
+                  <p className="small">
+                    <strong>{mi.role}</strong>
+                  </p>
+                  <p className="small">{mi.detail}</p>
+                </AiNote>
+              )}
+              <CardFacts card={card.data} />
+            </>
+          )
+        }
         next={
           <>
             <p className="small">ほかのモジュールでも同じことをします。2〜3 個できたら次へ。</p>
@@ -423,6 +464,7 @@ function CardFacts({ card }: { card: ModuleCard }) {
 // 段 3：機能を選ぶ
 function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void; ask: (id: string) => Ask; next: () => void }) {
   const feats = useAsync(() => api.features(p.mapId), [p.mapId]);
+  const fi = useContext(InsightsCtx)?.features ?? {};
   const main = (feats.data?.items ?? []).filter((f) => !f.aside).sort((a, b) => b.reach - a.reach);
   const chosen = main.find((f) => p.entry && f.entries.includes(p.entry));
   const ask = chosen ? p.ask(`feat:${chosen.id}`) : undefined;
@@ -459,6 +501,12 @@ function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void;
                     <tr key={f.id} className={chosen?.id === f.id ? "chosen" : undefined}>
                       <td>
                         <span className="feature-name">{f.name}</span>
+                        {fi[f.id] && (
+                          <span className="small block feature-ai">
+                            <span className="pill ai">AI</span> <strong>{fi[f.id].name}</strong>：{fi[f.id].summary}
+                            {fi[f.id].unverified.length > 0 && <span className="muted">（確かめられなかった名前あり）</span>}
+                          </span>
+                        )}
                         <span className="mono small muted wrap block">{f.module}</span>
                       </td>
                       <td className="num">{f.reach}</td>

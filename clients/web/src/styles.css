@@ -344,3 +344,18 @@ span.mod-file { color: #6b7280; cursor: default; }
 .basis { margin: 4px 0; }
 .basis summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .basis ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* AI の解説（Issue #117） */
+.insights-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; margin: 0 0 12px; border: 1px solid #f3d2b0; background: var(--ai-bg); border-radius: 10px; color: var(--ink2); }
+.insights-bar.ask { flex-direction: column; align-items: flex-start; }
+.insights-bar.ask p, .insights-bar.ask ul { margin: 0; }
+.insights-bar .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.insights-bar.warn { border-color: #e7a3a3; background: #fdf0f0; }
+.insights-bar progress { width: 160px; }
+.spinner { width: 14px; height: 14px; border: 2px solid var(--ai); border-right-color: transparent; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ai-note { border: 1px solid #f3d2b0; background: var(--ai-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.ai-note p { margin: 6px 0 0; }
+.ai-note-head { display: flex; gap: 8px; align-items: center; }
+.ai-unverified { color: var(--ai); }
+.feature-ai { margin-top: 4px; }

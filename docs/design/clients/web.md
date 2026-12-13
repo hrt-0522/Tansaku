@@ -35,6 +35,7 @@ uv run tansaku serve          # http://127.0.0.1:8765 で画面と API を出す
 - 一覧はサーバーが返す `total` と `items` で出し、残りは「ほか N 件」で開く。画面は自分で落とさない
 - 段はサーバーが絞る。外の呼び出しは既定で畳み、数を出す。段 1 で飛ばした点は「経由」と出す
 - ガイドの進み具合・答え・たどった道（鍵 `guide`）と、ロードマップの「読んだ」の印（鍵 `roadmap.read`）は、サーバーの progress の API に残す（`src/useProgress.ts`、Issue #115）。前にブラウザ（localStorage）へ残した記録は、サーバーに無ければ一度だけ移して消す。ペインの幅とチャットの開け閉めはブラウザに残す
+- 裏で作る AI の解説は `src/components/InsightsBar.tsx`（`useInsights` で読み、作っている間は 3 秒おきに読み直す。`AiNote` で印を付けて出す）。「今は決めない」は、そのタブの間だけ覚える（sessionStorage）
 
 ## 3. 確かめ方
 
