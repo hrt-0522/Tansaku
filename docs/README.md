@@ -42,7 +42,7 @@ Tansaku そのものを作るための文書。置き方は Textbook Creator（`
 | アーキテクチャ | 用語集 | この道具の言葉（地図・入口・機能・段・結べない呼び出し・候補など） | arc42 12 節 | ある（[glossary.md](architecture/glossary.md)） |
 | 詳細設計 | データの形 | コードの地図の形（点とつながりの種類）・バージョン・残す期間 | ― | ある（[data.md](design/data.md)。残す期間は置き場の詳細設計で足す） |
 | 詳細設計 | API | 資源と操作、誤りの形 | OpenAPI | ある（[api.md](design/api.md)。OpenAPI はサーバーが `/openapi.json` で出す） |
-| 詳細設計 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ― | ある（[clients/cli.md](design/clients/cli.md)。Web はまだ：#69。MCP はまだ：詳細設計。VS Code の拡張は段 4） |
+| 詳細設計 | 入口ごと | Web・CLI・MCP・VS Code の拡張 | ― | ある（[clients/cli.md](design/clients/cli.md)・[clients/web.md](design/clients/web.md)。MCP はまだ：詳細設計。VS Code の拡張は段 4） |
 | 詳細設計 | 読み方のロードマップ | 何から・どの順で・どの粒度で読むかの選び方と出す形 | ― | ある（[roadmap.md](design/roadmap.md)） |
 | 詳細設計 | 画面 | 画面と操作（左の見方・流れ・段の切り替え・チャット・認証の設定） | ― | ある（[ui.md](design/ui.md)） |
 | 詳細設計 | 観測の設計 | トレース・メトリクス・ログ（LLM の呼び出しとトークンを含む） | OpenTelemetry | まだ：詳細設計（`design/observability.md`） |

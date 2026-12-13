@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import flow
 from tansaku.application.usecases.roadmap import roadmap
@@ -148,4 +149,19 @@ def roadmap_view(code_map: CodeMap) -> dict[str, Any]:
             }
             for s in r.steps
         ],
+    }
+
+
+def features_view(code_map: CodeMap) -> dict[str, Any]:
+    """機能の一覧（LLM を使わない分。ADR 0037）。"""
+    items = [dict(f.__dict__) for f in architecture.features(code_map)]
+    return _page(items, 0, None)
+
+
+def layers_view(code_map: CodeMap) -> dict[str, Any]:
+    """層と、層の向きに逆らう呼び出し。"""
+    v = architecture.layers(code_map)
+    return {
+        "layers": [dict(ly.__dict__) for ly in v.layers],
+        "violations": [dict(x.__dict__) for x in v.violations],
     }

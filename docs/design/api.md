@@ -31,6 +31,8 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
 | `GET /api/maps/{id}/flow?entry=&depth=` | 入口からの流れ（`rows`）と、出てくる点の場所（`nodes`） | `operations.flow_view` |
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
+| `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)） | `operations.features_view` |
+| `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
 | `GET /api/maps/{id}/roadmap` | 読み方のロードマップ（[roadmap.md](roadmap.md) の 3 節の形） | `operations.roadmap_view` |
 
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
@@ -51,6 +53,6 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 
 ## 4. まだ無いもの
 
-- 機能一覧・層・入出力（#66・#67）、段での絞り込み（#68）、LLM の認証の設定（#71）、チャット（#72）
+- 入出力（#67）、段での絞り込み（#68）、LLM の認証の設定（#71）、チャット（#72）
 - CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
 - Git の URL からの取り込み（FR-IN-02）

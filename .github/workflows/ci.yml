@@ -2,6 +2,7 @@
 # - 文書だけの変更では動かさない
 # - 製品のコード（リポジトリの根の pyproject.toml）の lint・型検査・層の向き・テスト
 # - spikes/*/ と tools/*/ ごとに lint と単体テストを回す
+# - 画面（clients/web）を変えた PR と main では、画面の型検査とテストも回す（ADR 0033）
 # - ジョブは 1 分に切り上げて数えるので、1 つのジョブ（ci）にまとめる（ADR 0028）
 #   （影響のあるテストだけを選ぶ仕組みは基本設計で決める。今は全部で 1 秒もかからない）
 name: ci
@@ -32,6 +33,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 画面（clients/web）を変えたかを main と比べる
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -48,6 +51,23 @@ jobs:
         run: uv run lint-imports
       - name: テスト
         run: uv run pytest -q
+      - name: 画面を変えたか
+        id: web
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] \
+            || git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -q '^clients/web/'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.web.outputs.changed == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+      - name: 画面の型検査とテスト（clients/web。ADR 0033）
+        if: ${{ !cancelled() && steps.web.outputs.changed == 'true' }}
+        working-directory: clients/web
+        run: npm ci --no-audit --no-fund && npm run typecheck && npm test
       - name: lint とテスト（spikes/*/ と tools/*/ ごと）
         if: ${{ !cancelled() }}  # 前の段が落ちても、こちらの答えも出す
         run: |
