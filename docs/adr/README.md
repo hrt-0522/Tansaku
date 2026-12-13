@@ -66,6 +66,7 @@ Application Creator の ADR と同じ形にする。
 | [0040](0040-agent-sdk-without-builtin-tools.md) | チャットの Agent SDK は、組み込みの道具も手元の設定も持たせず、地図の道具だけで動かす | 決めた | 2026-12-14 |
 | [0041](0041-workspace-copy.md) | 取り込み元をワークスペースにコピーしてから読み、Git の URL も受ける | 決めた | 2026-12-14 |
 | [0042](0042-guide-screen-and-source-view.md) | 地図を開いたら読み方のガイドを出し、ソースは画面に見せる（LLM には送らない） | 決めた | 2026-12-14 |
+| [0044](0044-architect-agent-behind-the-guide.md) | ガイドの解説は裏で動く設計読み役が作る。流れと照らし合わせはプログラム、LLM は言葉にするだけ | 決めた | 2026-12-14 |
 
 ## 企画とスパイクの判断との対応
 

@@ -40,6 +40,9 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `POST /api/maps/{id}/reflexion` | 本文 `{"groups": [{"name", "places": [フォルダかファイルの場所]}], "arrows": [{"src", "dst"}]}`。推測した構造を、実際のモジュールの依存（プログラムが結んだ呼び出し・依存・参照）と比べ、`matches`（合う）・`divergences`（食い違う。例の場所 3 つまで）・`absences`（無い）・`unassigned_modules` を返す。モジュールは一番長く合う場所のまとまりに入る。知らないまとまりの矢印は `invalid_groups`（400）。ガイドの段 1（[reading-practice.md](reading-practice.md) の 6.2） | `guide.reflexion` |
 | `GET /api/maps/{id}/source?file=&start=&end=` | 地図にあるファイルの行（一度に 400 行まで）。ワークスペースの中だけを読み、LLM には送らない。地図に無いファイルは `file_not_in_map`（404） | `guide.source_lines` |
 | `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）だけから答える（ADR 0035・0040）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか） | `chat.ask`（`usecases/chat.py`） |
+| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{consent（true・false・null）, status（idle・running・done・failed）, progress: {done, total}, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
+| `PUT /api/maps/{id}/insights/consent` | 本文 `{"allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
+| `POST /api/maps/{id}/insights` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
@@ -70,7 +73,8 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `entry_not_found` | 404 | `entry` の点が地図に無い |
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |
 | `cache_busy` | 503 | 地図のファイル（`maps.duckdb`）を、ほかの Tansaku のプロセスが使っている。10 秒まで待ってやり直してから返す（Issue #90） |
-| `no_credential` | 409 | LLM の認証が入っていない。チャットは LLM を呼ばない（手元のログインに落ちない） |
+| `no_credential` | 409 | LLM の認証が入っていない。チャットと解説は LLM を呼ばない（手元のログインに落ちない） |
+| `consent_required` | 409 | このリポジトリのソースを LLM に送るかを、まだ決めていない（ADR 0044） |
 | `llm_failed` | 502 | LLM が答えを返せなかった（回数の上限・つながらないなど）。文に認証の値は入れない |
 | `invalid_credential` | 400 | 入れた LLM の認証がおかしい。文に値は入れない |
 | `invalid_request` | 400 | 頼みの形が違う。FastAPI の既定と違い、入れた値（input）は返さない（認証の値を返さないため） |

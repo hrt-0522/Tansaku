@@ -1,0 +1,236 @@
+"""設計読み役（Architect）の流れ（ADR 0044）。何をどの順で頼むかはプログラムが決める。偽物の LLM で確かめる。"""
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tansaku.adapters.secrets.memory import MemoryCredentialStore
+from tansaku.adapters.store.memory import MemoryInsightStore
+from tansaku.application.ports import LlmFailed, ToolSpec
+from tansaku.application.usecases import architecture
+from tansaku.application.usecases import credentials as cred
+from tansaku.application.usecases import insight as uc
+from tansaku.domain import insight
+from tansaku.domain.map import CodeMap
+from tansaku.entrypoints.composition import index
+
+SAMPLE = Path(__file__).parents[2] / "fixtures" / "sample_repo"
+KEY = "sk-ant-" + "api03-" + "k" * 40 + "ABCD"
+REPO = "/repo"
+
+
+@pytest.fixture(scope="module")
+def code_map() -> CodeMap:
+    return index(SAMPLE)
+
+
+def _read(rel: str) -> str:
+    return (SAMPLE / rel).read_text()
+
+
+class FakeArchitect:
+    """頼まれたモジュールに決まった解説を返す偽物。渡されたものを覚える。"""
+
+    def __init__(self, broken: set[str] | None = None, fail: bool = False) -> None:
+        self.runs: list[dict[str, Any]] = []
+        self.broken = broken or set()  # 1 回目は地図に無い名前を書くモジュール
+        self.fail = fail
+
+    async def run(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        tools: list[ToolSpec],
+        env: dict[str, str],
+        schema: dict[str, Any],
+        max_turns: int,
+    ) -> dict[str, Any]:
+        self.runs.append(
+            {"system": system, "prompt": prompt, "tools": tools, "env": env, "schema": schema}
+        )
+        if self.fail:
+            raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
+        task = json.loads(prompt.split(uc.TASK_MARK, 1)[1])
+        if task["kind"] == "modules":
+            out = []
+            for m in task["modules"]:
+                bad = m["id"] in self.broken
+                if bad:
+                    self.broken.discard(m["id"])
+                out.append(
+                    {
+                        "module": m["id"],
+                        "role": f"{m['id'].split('.')[-1]} の役目を受け持つ",
+                        "detail": "`ghost_fn` を呼びます。"
+                        if bad
+                        else "この部分の仕事をまとめます。",
+                        "layer": None,
+                        "key_defs": [d["id"] for d in m["defs"][:2]],
+                    }
+                )
+            return {"modules": out}
+        return {
+            "overview": {
+                "purpose": "品物と注文を扱う小さな Web API です。",
+                "how_to_read": "受け口から処理へ順にたどります。",
+                "start_at": [task["entries"][0]["id"]] if task["entries"] else [],
+            },
+            "features": [
+                {"feature": f["id"], "name": f"{f['name']}の機能", "summary": "まとめた入口です。"}
+                for f in task["features"]
+            ],
+        }
+
+
+def _creds() -> MemoryCredentialStore:
+    s = MemoryCredentialStore()
+    cred.save(s, "api_key", KEY)
+    return s
+
+
+def _build(code_map: CodeMap, model: FakeArchitect, store: MemoryInsightStore, **kw: Any):
+    return asyncio.run(
+        uc.build(code_map, model, store, _creds(), repo=REPO, read=kw.pop("read", _read), **kw)
+    )
+
+
+def test_読む順はプログラムが決め_毎回同じ(code_map: CodeMap) -> None:
+    a, omitted = uc.plan(code_map)
+    b, _ = uc.plan(code_map)
+    assert a == b
+    assert omitted == 0
+    assert all(not m.startswith("tests") for m in a)
+    small, omitted = uc.plan(code_map, max_modules=2)
+    assert small == a[:2]
+    assert omitted == len(a) - 2
+
+
+def test_許可が無ければ始めない(code_map: CodeMap) -> None:
+    with pytest.raises(uc.ConsentRequired):
+        _build(code_map, FakeArchitect(), MemoryInsightStore())
+
+
+def test_認証が無ければ始めない(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    with pytest.raises(cred.NoCredential):
+        asyncio.run(
+            uc.build(
+                code_map, FakeArchitect(), store, MemoryCredentialStore(), repo=REPO, read=_read
+            )
+        )
+
+
+def test_許可があればソースを渡し_無ければ地図だけを渡す(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = FakeArchitect()
+    view = _build(code_map, model, store)
+    assert view["source_sent"] is True
+    first = model.runs[0]
+    assert "def " in first["prompt"]  # ソースの行が入る
+    assert "read_source" in {t.name for t in first["tools"]}
+
+    store2 = MemoryInsightStore()
+    store2.set_consent(REPO, False)
+    model2 = FakeArchitect()
+    view2 = _build(code_map, model2, store2)
+    assert view2["source_sent"] is False
+    assert "def " not in model2.runs[0]["prompt"]
+    assert "read_source" not in {t.name for t in model2.runs[0]["tools"]}
+
+
+def test_形を決めて頼み_道具は読むものだけ(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = FakeArchitect()
+    _build(code_map, model, store)
+    run = model.runs[0]
+    assert run["schema"]["required"] == ["modules"]
+    assert {t.name for t in run["tools"]} <= {"read_source", "node", "callers", "find_nodes"}
+    assert run["env"]["ANTHROPIC_API_KEY"] == KEY
+    assert insight.PROMPT_VERSION in uc.system_prompt()
+
+
+def test_全部のモジュールと全体像と機能の解説ができる(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    view = _build(code_map, FakeArchitect(), store)
+    planned, _ = uc.plan(code_map)
+    assert sorted(view["modules"]) == sorted(planned)
+    assert all(m["origin"] == "llm" for m in view["modules"].values())
+    assert view["overview"]["origin"] == "llm"
+    feats = {f.id for f in architecture.features(code_map)}
+    assert set(view["features"]) == feats
+    assert view["progress"] == {"done": view["progress"]["total"], "total": len(planned) + 1}
+
+
+def test_地図に無い名前を書いたモジュールだけ_誤りを添えて頼み直す(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    planned, _ = uc.plan(code_map)
+    model = FakeArchitect(broken={planned[0]})
+    view = _build(code_map, model, store)
+    retry = [r for r in model.runs if "ghost_fn" in r["prompt"]]
+    assert len(retry) == 1
+    task = json.loads(retry[0]["prompt"].split(uc.TASK_MARK, 1)[1])
+    assert [m["id"] for m in task["modules"]] == [planned[0]]
+    assert view["modules"][planned[0]]["unverified"] == []
+
+
+def test_同じ中身なら使い回し_LLM_を呼ばない(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _build(code_map, FakeArchitect(), store)
+    again = FakeArchitect()
+    view = _build(code_map, again, store)
+    assert again.runs == []
+    assert view["modules"]
+
+
+def test_許可を変えたら作り直す(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _build(code_map, FakeArchitect(), store)
+    store.set_consent(REPO, False)
+    assert uc.view(code_map, store, repo=REPO, read=_read)["modules"] == {}
+    model = FakeArchitect()
+    _build(code_map, model, store)
+    assert model.runs
+
+
+def test_LLM_が落ちたら_そこまでの分は残る(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    with pytest.raises(LlmFailed):
+        _build(code_map, FakeArchitect(fail=True), store)
+    assert uc.view(code_map, store, repo=REPO, read=_read)["modules"] == {}
+
+
+def test_read_source_は地図にあるファイルだけを_行の上限まで返す(code_map: CodeMap) -> None:
+    budget = uc.ReadBudget(2)
+    tool = uc.read_source_tool(code_map, _read, budget)
+    got = tool.run({"file": "sample_app/main.py", "start": 1, "end": 5})
+    assert got["lines"][0].startswith("1|")
+    assert len(got["lines"]) <= 5
+    assert "error" in tool.run({"file": "../secret.txt"})
+    tool.run({"file": "sample_app/main.py"})
+    assert "error" in tool.run({"file": "sample_app/main.py"})  # 回数の上限
+
+
+def test_進み具合を知らせる(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    seen: list[tuple[int, int]] = []
+    _build(code_map, FakeArchitect(), store, on_progress=lambda d, t: seen.append((d, t)))
+    assert seen[-1][0] == seen[-1][1]
+    assert [d for d, _ in seen] == sorted(d for d, _ in seen)
+
+
+def test_層の名前はアーキテクチャの層と同じ() -> None:
+    ids = {ly[0] for ly in architecture.LAYERS} - {architecture.UNCLASSIFIED}
+    assert set(insight.LAYER_IDS) == ids

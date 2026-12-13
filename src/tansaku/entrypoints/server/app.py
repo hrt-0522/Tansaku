@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import threading
 from dataclasses import asdict, dataclass
@@ -19,12 +20,16 @@ from pydantic import BaseModel
 
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
 from tansaku.adapters.source.local import LocalSourceFiles
+from tansaku.adapters.store.insight_duckdb import DuckDbInsightStore
+from tansaku.adapters.store.memory import MemoryInsightStore
 from tansaku.application.ports import (
+    AgentModel,
     ChatModel,
     CredentialStore,
     FetchFailed,
     GitAuthFailed,
     GitUnavailable,
+    InsightStore,
     LlmFailed,
     Origin,
     RepositorySource,
@@ -33,6 +38,7 @@ from tansaku.application.ports import (
 )
 from tansaku.application.usecases import chat, guide
 from tansaku.application.usecases import credentials as cred
+from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
@@ -54,6 +60,7 @@ class _Loaded:
     root: Path
     code_map: CodeMap
     origin: Origin
+    repo: str  # 地図の鍵のリポジトリ。ソースを送る許可はこれごと
 
 
 class MapRequest(BaseModel):
@@ -82,6 +89,10 @@ class ReflexionRequest(BaseModel):
     arrows: list[Arrow]
 
 
+class ConsentRequest(BaseModel):
+    allow: bool
+
+
 class LlmRequest(BaseModel):
     kind: str
     value: str
@@ -105,6 +116,55 @@ def _default_chat() -> ChatModel:
     return AgentSdkChatModel()
 
 
+def _default_architect() -> AgentModel:
+    from tansaku.adapters.llm.agent_sdk import AgentSdkArchitectModel
+
+    return AgentSdkArchitectModel()
+
+
+class InsightJobs:
+    """解説を作る仕事（ADR 0044）。地図ごとに 1 つだけ、別のスレッドで走らせる。"""
+
+    def __init__(self) -> None:
+        self.state: dict[str, dict[str, Any]] = {}
+        self.threads: dict[str, threading.Thread] = {}
+        self.lock = threading.Lock()
+
+    def running(self, map_id: str) -> bool:
+        t = self.threads.get(map_id)
+        return t is not None and t.is_alive()
+
+    def start(self, map_id: str, work: Any) -> None:
+        with self.lock:
+            if self.running(map_id):
+                return
+            self.state[map_id] = {"status": "running", "error": None, "done": 0, "total": 0}
+
+            def progress(done: int, total: int) -> None:
+                self.state[map_id].update(done=done, total=total)
+
+            def main() -> None:
+                try:
+                    asyncio.run(work(progress))
+                    self.state[map_id].update(status="done", error=None)
+                except LlmFailed as exc:
+                    self.state[map_id].update(status="failed", error=str(exc))
+                except cred.NoCredential as exc:
+                    self.state[map_id].update(status="failed", error=str(exc))
+                except Exception as exc:  # noqa: BLE001 止まったまま running に残さない。文は種類だけ
+                    self.state[map_id].update(
+                        status="failed", error=f"解説を作れませんでした（{type(exc).__name__}）"
+                    )
+
+            t = threading.Thread(target=main, name=f"insight-{map_id}", daemon=True)
+            self.threads[map_id] = t
+            t.start()
+
+    def wait(self, timeout: float | None = 30) -> None:
+        for t in list(self.threads.values()):
+            t.join(timeout)
+
+
 def map_id_for(root: Path) -> str:
     """地図の id：フォルダの場所から決まる。同じフォルダなら同じ id。"""
     return hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
@@ -123,9 +183,20 @@ def create_app(
     credentials: CredentialStore | None = None,
     chat_model: ChatModel | None = None,
     remote: RepositorySource | None = None,
+    architect_model: AgentModel | None = None,
+    insight_store: InsightStore | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Tansaku", version="0.0.1")
     secrets: CredentialStore = credentials or KeyringCredentialStore()
+    if insight_store is None:
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            insight_store = DuckDbInsightStore(cache_dir / "maps.duckdb")
+        else:
+            insight_store = MemoryInsightStore()
+    notes: InsightStore = insight_store
+    jobs = InsightJobs()
+    app.state.insight_jobs = jobs
     work_dir = workspaces_dir(cache_dir)
     maps: dict[str, _Loaded] = {}
     lock = threading.Lock()
@@ -203,9 +274,12 @@ def create_app(
             raise ApiError(503, "git_unavailable", str(exc)) from None
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
-        loaded = _Loaded(map_id_for_spec(spec), ws.root, code_map, ws.origin)
+        loaded = _Loaded(map_id_for_spec(spec), ws.root, code_map, ws.origin, ws.repo)
         with lock:
             maps[loaded.id] = loaded
+        # 許可を一度決めたリポジトリは、開くたびに裏で解説を作る（同じ中身なら使い回し）
+        if notes.consent(loaded.repo) is not None and cred.status(secrets)["configured"]:
+            start_insights(loaded)
         return head(loaded)
 
     @app.get("/api/maps")
@@ -297,6 +371,61 @@ def create_app(
             )
         except (guide.NotInMap, OSError):
             raise ApiError(404, "file_not_in_map", f"地図に無いファイル：{file}") from None
+
+    def reader(loaded: _Loaded) -> insights.Reader:
+        return lambda rel: files.read_text(loaded.root, rel)
+
+    def start_insights(loaded: _Loaded) -> None:
+        async def work(progress: Any) -> None:
+            await insights.build(
+                loaded.code_map,
+                architect_model or _default_architect(),
+                notes,
+                secrets,
+                repo=loaded.repo,
+                read=reader(loaded),
+                on_progress=progress,
+            )
+
+        jobs.start(loaded.id, work)
+
+    def insight_view(loaded: _Loaded) -> dict[str, Any]:
+        st = jobs.state.get(loaded.id)
+        v = insights.view(
+            loaded.code_map,
+            notes,
+            repo=loaded.repo,
+            read=reader(loaded),
+            status=st["status"] if st else None,
+            error=st["error"] if st else None,
+        )
+        if st and st["status"] == "running" and st["total"]:
+            v["progress"] = {"done": st["done"], "total": st["total"]}
+        return v
+
+    @app.get("/api/maps/{map_id}/insights")
+    def get_insights(map_id: str) -> dict[str, Any]:
+        """裏のエージェントが作った解説（AI の印つき）と、作る仕事の状態（ADR 0044）。"""
+        return insight_view(get(map_id))
+
+    @app.put("/api/maps/{map_id}/insights/consent")
+    def put_consent(map_id: str, req: ConsentRequest) -> dict[str, Any]:
+        """このリポジトリのソースを LLM に送るかを決める。決めたら作り始める（認証があれば）。"""
+        loaded = get(map_id)
+        notes.set_consent(loaded.repo, req.allow)
+        if cred.status(secrets)["configured"]:
+            start_insights(loaded)
+        return insight_view(loaded)
+
+    @app.post("/api/maps/{map_id}/insights")
+    def post_insights(map_id: str) -> dict[str, Any]:
+        loaded = get(map_id)
+        if notes.consent(loaded.repo) is None:
+            raise ApiError(409, "consent_required", "ソースを LLM に送るかを先に決めてください")
+        if not cred.status(secrets)["configured"]:
+            raise ApiError(409, "no_credential", "LLM の認証が入っていません。設定で入れてください")
+        start_insights(loaded)
+        return insight_view(loaded)
 
     @app.post("/api/maps/{map_id}/chat")
     async def post_chat(map_id: str, req: ChatRequest) -> dict[str, Any]:

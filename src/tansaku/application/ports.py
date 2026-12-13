@@ -73,6 +73,41 @@ class ChatModel(Protocol):
     ) -> str: ...
 
 
+class AgentModel(Protocol):
+    """裏で動くエージェントの LLM（ADR 0044）。渡した道具だけを使わせ、答えは schema の形で返す。
+
+    形の答えが無ければ LlmFailed。env は LLM の認証（ADR 0034）。
+    """
+
+    async def run(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        tools: list[ToolSpec],
+        env: dict[str, str],
+        schema: dict[str, Any],
+        max_turns: int,
+    ) -> dict[str, Any]: ...
+
+
+class InsightStore(Protocol):
+    """LLM の解説と、リポジトリごとのソースを送る許可の置き場（ADR 0044）。
+
+    解説は（種類・鍵・指紋）で 1 つ。同じ鍵で残すと置き換える。
+    """
+
+    def get(self, kind: str, key: str, digest: str) -> dict[str, Any] | None: ...
+
+    def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None: ...
+
+    def consent(self, repo: str) -> bool | None:
+        """まだ決めていなければ None。"""
+        ...
+
+    def set_consent(self, repo: str, allow: bool) -> None: ...
+
+
 class CredentialStore(Protocol):
     """秘密の値（LLM の認証）の置き場（ADR 0034）。既定は OS のキーチェーン。
 

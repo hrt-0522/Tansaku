@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterable
+from typing import Any
 
 from tansaku.domain.map import CodeMap, EdgeKind, MapKey
 from tansaku.domain.reach import reach
@@ -35,3 +36,24 @@ class MemoryGraphStore:
 
     def close(self) -> None:
         self._maps.clear()
+
+
+class MemoryInsightStore:
+    """解説の置き場（メモリ）。テストの偽物と、口の約束の見本に使う。"""
+
+    def __init__(self) -> None:
+        self._items: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        self._consent: dict[str, bool] = {}
+
+    def get(self, kind: str, key: str, digest: str) -> dict[str, Any] | None:
+        got = self._items.get((kind, key))
+        return copy.deepcopy(got[1]) if got and got[0] == digest else None
+
+    def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
+        self._items[(kind, key)] = (digest, copy.deepcopy(payload))
+
+    def consent(self, repo: str) -> bool | None:
+        return self._consent.get(repo)
+
+    def set_consent(self, repo: str, allow: bool) -> None:
+        self._consent[repo] = allow

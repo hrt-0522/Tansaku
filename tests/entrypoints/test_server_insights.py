@@ -1,0 +1,141 @@
+"""解説の API（ADR 0044）：許可を一度決めると裏で作り、状態と中身を返す。"""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tansaku.adapters.secrets.memory import MemoryCredentialStore
+from tansaku.application.ports import LlmFailed, ToolSpec
+from tansaku.application.usecases import credentials as cred
+from tansaku.entrypoints.server.app import create_app
+
+SAMPLE = str(Path(__file__).parents[1] / "fixtures" / "sample_repo")
+KEY = "sk-ant-" + "api03-" + "k" * 40 + "ABCD"
+
+
+class FakeArchitect:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.fail = False
+
+    async def run(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        tools: list[ToolSpec],
+        env: dict[str, str],
+        schema: dict[str, Any],
+        max_turns: int,
+    ) -> dict[str, Any]:
+        import json
+
+        from tansaku.application.usecases.insight import TASK_MARK
+
+        self.calls += 1
+        if self.fail:
+            raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
+        task = json.loads(prompt.split(TASK_MARK, 1)[1])
+        if task["kind"] == "modules":
+            return {
+                "modules": [
+                    {
+                        "module": m["id"],
+                        "role": "役目です",
+                        "detail": "説明です。",
+                        "layer": None,
+                        "key_defs": [],
+                    }
+                    for m in task["modules"]
+                ]
+            }
+        return {
+            "overview": {"purpose": "目的です。", "how_to_read": "読み方です。", "start_at": []},
+            "features": [],
+        }
+
+
+@pytest.fixture
+def secrets() -> MemoryCredentialStore:
+    s = MemoryCredentialStore()
+    cred.save(s, "api_key", KEY)
+    return s
+
+
+@pytest.fixture
+def model() -> FakeArchitect:
+    return FakeArchitect()
+
+
+def _client(tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect) -> TestClient:
+    return TestClient(create_app(cache_dir=tmp_path, credentials=secrets, architect_model=model))
+
+
+def _wait(client: TestClient) -> None:
+    client.app.state.insight_jobs.wait()  # type: ignore[attr-defined]
+
+
+def test_許可を決める前は_何も作らない(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    body = c.get(f"/api/maps/{mid}/insights").json()
+    assert body["consent"] is None
+    assert body["status"] == "idle"
+    assert body["modules"] == {}
+    res = c.post(f"/api/maps/{mid}/insights")
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "consent_required"
+    assert model.calls == 0
+
+
+def test_許可すると裏で作り_次に開いたときは自動で使い回す(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    res = c.put(f"/api/maps/{mid}/insights/consent", json={"allow": True})
+    assert res.status_code == 200
+    assert res.json()["consent"] is True
+    _wait(c)
+    body = c.get(f"/api/maps/{mid}/insights").json()
+    assert body["status"] == "done"
+    assert body["source_sent"] is True
+    assert body["modules"]
+    assert body["overview"]["origin"] == "llm"
+    calls = model.calls
+
+    c2 = _client(tmp_path, secrets, model)  # 立て直したサーバー
+    mid2 = c2.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    _wait(c2)
+    body2 = c2.get(f"/api/maps/{mid2}/insights").json()
+    assert body2["consent"] is True
+    assert body2["status"] == "done"
+    assert body2["modules"] == body["modules"]
+    assert model.calls == calls
+
+
+def test_認証が無ければ_409(tmp_path: Path, model: FakeArchitect) -> None:
+    c = _client(tmp_path, MemoryCredentialStore(), model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    c.put(f"/api/maps/{mid}/insights/consent", json={"allow": False})
+    res = c.post(f"/api/maps/{mid}/insights")
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "no_credential"
+
+
+def test_LLM_が落ちたら_状態に出す(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    model.fail = True
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    c.put(f"/api/maps/{mid}/insights/consent", json={"allow": False})
+    _wait(c)
+    body = c.get(f"/api/maps/{mid}/insights").json()
+    assert body["status"] == "failed"
+    assert "error_max_turns" in body["error"]
+    assert KEY not in str(body)
