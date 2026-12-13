@@ -12,8 +12,8 @@ meta:
 
 | 口 | すること | 最初のアダプター | ADR |
 |---|---|---|---|
-| SourceFetcher（取り込み） | 場所（パス・URL）とコミットから、読むだけの作業フォルダを用意する。コミットの id を返す | 手元・Git | ― |
-| SourceSnapshot（中身の指紋） | 読むファイルの中身から指紋を返す。地図の鍵のコミットに使う（今は手元のフォルダだけ。SourceFetcher ができたらその一部にする） | 手元（`adapters/source/local.py`） | [0026](../adr/0026-map-cache-by-content.md) |
+| RepositorySource（取り込み） | 取り込み元（Git の URL と ref、または手元のフォルダ）から、Tansaku が持つワークスペースを用意する。元は書き換えない。除く決まり（`domain/intake.py`）に通し、出どころ（`Origin`：コミット・除いた理由ごとの数）を返す。だめなら `FetchFailed`・`GitAuthFailed`・`RepoTooLarge`・`GitUnavailable` | Git（`adapters/source/git.py`）・手元のコピー（`adapters/source/local.py`） | [0020](../adr/0020-safe-fetch.md)・[0041](../adr/0041-workspace-copy.md) |
+| SourceSnapshot（中身の指紋） | 読むファイルの中身から指紋を返す。地図の鍵のコミットに使う。ワークスペースの中身から作る | 手元（`adapters/source/local.py`） | [0026](../adr/0026-map-cache-by-content.md) |
 | SourceParser（読む役） | 作業フォルダの Python のファイルを読み、言語の「事実」を返す。読めなかったファイルを理由付きで返す | tree-sitter | [0005](../adr/0005-tree-sitter-parser.md) |
 | FrameworkAdapter（フレームワーク） | prepare：結ぶ前に型を教える。detect：入口とつながりを足す | 8 つ（[ADR 0009](../adr/0009-framework-adapters.md)） | [0009](../adr/0009-framework-adapters.md) |
 | GraphStore（置き場） | 地図を残す・読む。入口から流れをたどる。届かない関数を出す。決まった問い合わせを走らせる | DuckDB | [0011](../adr/0011-duckdb-graph-store.md) |
@@ -35,5 +35,5 @@ meta:
 - 地図は、作ったコミットと、地図の形の版（スキーマの版）に結び付ける
 - 置き場の口は、置き場の道具の言葉（SQL など）を外に出さない
 - LLM の答えに入っている点の id は、呼ぶ側が地図にあるか確かめる。無いものは捨て、捨てた数を出す（[横断の考え方](crosscutting.md#llm-の出力の確かめ方)）
-- 口の形は `src/tansaku/application/ports.py` に置く（今あるのは GraphStore・SourceParser・SourceSnapshot・FrameworkAdapter・CredentialStore・ChatModel）。既定の道具の組（読む役と 8 つのフレームワークのアダプター）は `entrypoints/composition.py` で組み立てる。アダプターどうしで分け合う決まり（読まないフォルダ）は `languages/python/layout.py` に置く。同じ口のアダプターは、同じ口の約束のテスト（`tests/contract/`）を通す。置き場はメモリの偽物と DuckDB が同じ答えを返す
+- 口の形は `src/tansaku/application/ports.py` に置く（今あるのは GraphStore・RepositorySource・SourceParser・SourceSnapshot・FrameworkAdapter・CredentialStore・ChatModel）。既定の道具の組（読む役と 8 つのフレームワークのアダプター）は `entrypoints/composition.py` で組み立てる。アダプターどうしで分け合う決まり（読まないフォルダ）は `languages/python/layout.py` に置く。同じ口のアダプターは、同じ口の約束のテスト（`tests/contract/`）を通す。置き場はメモリの偽物と DuckDB が同じ答えを返す
 - 口の形を変えるときは、ADR を足す

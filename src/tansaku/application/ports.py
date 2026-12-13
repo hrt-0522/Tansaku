@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from tansaku.domain.intake import Spec
 from tansaku.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
 from tansaku.languages.python.facts import ModuleFacts
 from tansaku.languages.python.resolver import Resolver
@@ -91,6 +92,52 @@ class SourceParser(Protocol):
     """読む役：作業フォルダの Python のファイルを読み、言語の事実を返す。"""
 
     def parse(self, root: Path) -> list[ModuleFacts]: ...
+
+
+@dataclass(frozen=True)
+class Origin:
+    """ワークスペースの出どころ。画面と API に出す。鍵は入れない。"""
+
+    kind: str  # git か local
+    source: str  # 利用者が渡したもの（URL か手元のパス）
+    ref: str | None
+    commit: str | None  # 取り込んだコミット。git でない手元のフォルダは None
+    excluded: dict[str, int]  # 除いた理由ごとの数（domain.intake.REASONS）
+    samples: dict[str, list[str]]  # 除いたファイルの例（理由ごとに 20 まで）
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """Tansaku が持つ作業フォルダ（ADR 0041）。読む役はここだけを読む。"""
+
+    root: Path
+    repo: str  # 地図の鍵の「リポジトリ」（手元は元の絶対パス、Git は git:<key>）
+    origin: Origin
+
+
+class FetchFailed(RuntimeError):
+    """取り込めなかった（つながらない・ref が無いなど）。文に鍵は入れない。"""
+
+
+class GitAuthFailed(FetchFailed):
+    """リポジトリが無いか、非公開で鍵が要る・違う。"""
+
+
+class RepoTooLarge(RuntimeError):
+    """取り込むものが上限を超えた。"""
+
+
+class GitUnavailable(RuntimeError):
+    """git のコマンドが無い。"""
+
+
+class RepositorySource(Protocol):
+    """取り込みの口（ADR 0041）。取り込み元から、Tansaku が持つワークスペースを用意する。
+
+    元は書き換えない。何を入れて何を除くかは domain.intake の決まりに従い、除いた数を返す。
+    """
+
+    def prepare(self, spec: Spec) -> Workspace: ...
 
 
 class SourceSnapshot(Protocol):

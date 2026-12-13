@@ -129,3 +129,32 @@ def test_serve_は_127_0_0_1_でサーバーを立てる(monkeypatch: pytest.Mon
     assert main(["serve", "--port", "9999"]) == 0
     assert seen["host"] == "127.0.0.1"
     assert seen["port"] == 9999
+
+
+def test_受けない_URL_は_2_で終わる(capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(["map", "file:///etc"])
+    out = capsys.readouterr()
+    assert code == 2
+    assert "受けない" in out.err
+
+
+def test_無いフォルダは_2_で終わる(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    code = main(["map", str(tmp_path / "nope")])
+    assert code == 2
+    assert "フォルダが無い" in capsys.readouterr().err
+
+
+def test_手元のフォルダに_ref_は付けられない(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["map", SAMPLE, "--ref", "main"]) == 2
+
+
+def test_no_cache_でも動いて一時のワークスペースを消す(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    code, out = run(capsys, "map", SAMPLE, "--json", "--no-cache")
+    assert code == 0 and json.loads(out)["entry_points"] == 4
+    assert not list(tmp_path.glob("tansaku-ws-*"))
