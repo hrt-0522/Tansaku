@@ -28,6 +28,7 @@ export type NodeInfo = { id: string; kind: string; name: string; file: string; l
 export type FlowRow = {
   depth: number;
   src: string;
+  via?: string | null; // 段 1 で飛ばした、本当に呼んでいる点
   dst: string | null;
   kind: string;
   status: string;
@@ -38,7 +39,14 @@ export type FlowRow = {
   confidence: string | null;
 };
 
-export type FlowView = { entry: NodeInfo; rows: FlowRow[]; nodes: Record<string, NodeInfo> };
+export type FlowView = {
+  entry: NodeInfo;
+  zoom: number;
+  hidden: number;
+  collapsed: Record<string, number>;
+  rows: FlowRow[];
+  nodes: Record<string, NodeInfo>;
+};
 
 export type Unreached = { node_id: string; hint: string; file: string; line: number };
 
@@ -107,7 +115,8 @@ export const api = {
   map: (id: string) => call<MapHead>(`/api/maps/${id}`),
   entries: (id: string, p: { framework?: string; offset?: number; limit?: number } = {}) =>
     call<Page<Entry>>(`/api/maps/${id}/entries${q(p)}`),
-  flow: (id: string, entry: string, depth?: number) => call<FlowView>(`/api/maps/${id}/flow${q({ entry, depth })}`),
+  flow: (id: string, entry: string, o: { zoom?: number; external?: boolean; depth?: number } = {}) =>
+    call<FlowView>(`/api/maps/${id}/flow${q({ entry, zoom: o.zoom, external: o.external ? "true" : undefined, depth: o.depth })}`),
   unreachable: (id: string) => call<Page<Unreached>>(`/api/maps/${id}/unreachable`),
   roadmap: (id: string) => call<Roadmap>(`/api/maps/${id}/roadmap`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),

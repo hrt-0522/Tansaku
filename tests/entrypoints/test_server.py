@@ -95,6 +95,8 @@ def test_流れの段_3_はまだ_400(client: TestClient, map_id: str) -> None:
     )
     assert res.status_code == 400
     assert res.json()["error"]["code"] == "zoom_not_ready"
+
+
 def test_機能一覧(client: TestClient, map_id: str) -> None:
     body = client.get(f"/api/maps/{map_id}/features").json()
     assert body["total"] == len(body["items"])
