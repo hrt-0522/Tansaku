@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import duckdb
 import pyarrow as pa
 
+from tansaku.application.ports import StoreBusy
 from tansaku.domain.map import (
     CodeMap,
     Confidence,
@@ -65,9 +67,32 @@ def map_id(key: MapKey) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
+WAIT_SECONDS = 10.0
+
+
+def _connect(path: str, wait_seconds: float) -> duckdb.DuckDBPyConnection:
+    """ほかのプロセスが鍵を持つ間は、少しずつ間を空けてやり直す（Issue #90）。"""
+    deadline = time.monotonic() + wait_seconds
+    pause = 0.05
+    while True:
+        try:
+            return duckdb.connect(path)
+        except duckdb.IOException as e:
+            if "lock" not in str(e).lower():
+                raise
+            if time.monotonic() >= deadline:
+                raise StoreBusy(
+                    "ほかの Tansaku が地図のファイルを使っています。少し待ってからやり直してください"
+                ) from None
+            time.sleep(min(pause, max(deadline - time.monotonic(), 0.01)))
+            pause = min(pause * 2, 1.0)
+
+
 class DuckDbGraphStore:
-    def __init__(self, path: Path | str = ":memory:") -> None:
-        self.con = duckdb.connect(str(path))
+    def __init__(
+        self, path: Path | str = ":memory:", *, wait_seconds: float = WAIT_SECONDS
+    ) -> None:
+        self.con = _connect(str(path), wait_seconds)
         self.con.execute(_SCHEMA)
 
     def save(self, key: MapKey, code_map: CodeMap) -> None:

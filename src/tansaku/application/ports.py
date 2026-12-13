@@ -15,6 +15,10 @@ from tansaku.languages.python.facts import ModuleFacts
 from tansaku.languages.python.resolver import Resolver
 
 
+class StoreBusy(RuntimeError):
+    """置き場のファイルを、ほかのプロセス（別の Tansaku）が使っていて開けない。"""
+
+
 class GraphStore(Protocol):
     """地図の置き場。置き場の道具の言葉（SQL など）を外に出さない。"""
 
