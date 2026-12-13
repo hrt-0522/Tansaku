@@ -6,6 +6,7 @@ export type Zoom = 1 | 2 | 3;
 export type Route = { mapId?: string; view: ViewId; entry?: string; zoom: Zoom };
 
 export function parseRoute(hash: string): Route {
+  if (/^#\/settings\/?$/.test(hash)) return { view: "settings", zoom: 2 };
   const m = /^#\/m\/([^/?]+)(?:\/([^?]*))?(?:\?(.*))?$/.exec(hash);
   if (!m) return { view: "roadmap", zoom: 2 };
   const view = (VIEWS as readonly string[]).includes(m[2] ?? "") ? (m[2] as ViewId) : "roadmap";
@@ -18,7 +19,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export function formatRoute(r: Route): string {
-  if (!r.mapId) return "#/";
+  if (!r.mapId) return r.view === "settings" ? "#/settings" : "#/";
   const params = new URLSearchParams();
   if (r.entry) params.set("entry", r.entry);
   if (r.zoom !== 2) params.set("zoom", String(r.zoom));
