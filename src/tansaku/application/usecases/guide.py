@@ -157,3 +157,72 @@ def source_lines(
         "total": total,
         "lines": lines[first - 1 : last],
     }
+
+
+EXAMPLES = 3
+
+
+def reflexion(
+    code_map: CodeMap,
+    groups: dict[str, list[str]],
+    arrows: list[tuple[str, str]],
+) -> dict[str, Any]:
+    """推測した構造（まとまりと使う向き）を、実際のモジュールの依存と比べる（reflexion model）。
+
+    groups はまとまりの名前 → フォルダ（末尾 /）かファイルの場所。モジュールは一番長く合う場所の
+    まとまりに入れる。依存はプログラムが結んだ呼び出し・依存・参照だけを数える。
+    返すのは、合う（矢印も依存もある）・食い違う（依存はあるが矢印が無い）・無い（矢印はあるが依存が無い）。
+    """
+    for a, b in arrows:
+        if a not in groups or b not in groups:
+            raise ValueError(f"知らないまとまり：{a} → {b}")
+    by_id = {n.id: n for n in code_map.nodes}
+    places = sorted(((p, g) for g, ps in groups.items() for p in ps), key=lambda x: -len(x[0]))
+
+    def group_of(path: str) -> str | None:
+        for p, g in places:
+            if path == p or (p.endswith("/") and path.startswith(p)) or p in ("./", ""):
+                return g
+        return None
+
+    mod_group: dict[str, str | None] = {}
+    unassigned = 0
+    for n in code_map.nodes:
+        if n.kind is NodeKind.MODULE and not is_aside_module(n.id, n.path):
+            mod_group[n.id] = group_of(n.path)
+            if mod_group[n.id] is None:
+                unassigned += 1
+    counts: Counter[tuple[str, str]] = Counter()
+    examples: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for e in code_map.edges:
+        if (
+            e.kind not in _USE_KINDS
+            or e.status is not EdgeStatus.RESOLVED
+            or e.origin is not Origin.PROGRAM
+            or e.dst is None
+            or e.dst not in by_id
+        ):
+            continue
+        sg = mod_group.get(module_of(e.src, by_id))
+        dg = mod_group.get(module_of(e.dst, by_id))
+        if sg is None or dg is None or sg == dg:
+            continue
+        counts[(sg, dg)] += 1
+        if len(examples[(sg, dg)]) < EXAMPLES:
+            src = by_id.get(e.src)
+            examples[(sg, dg)].append(
+                {"src": e.src, "dst": e.dst, "file": src.path if src else "", "line": e.line}
+            )
+    said = set(arrows)
+
+    def item(pair: tuple[str, str]) -> dict[str, Any]:
+        return {"src": pair[0], "dst": pair[1], "edges": counts[pair], "examples": examples[pair]}
+
+    return {
+        "matches": [item(p) for p in sorted(said) if counts[p] > 0],
+        "divergences": [
+            item(p) for p, _ in sorted(counts.items(), key=lambda x: (-x[1], x[0])) if p not in said
+        ],
+        "absences": [{"src": a, "dst": b} for a, b in sorted(said) if counts[(a, b)] == 0],
+        "unassigned_modules": unassigned,
+    }

@@ -214,7 +214,7 @@ tr.sub td { background: var(--soft); }
 .answer-box .pill { align-self: flex-start; background: #fff; }
 .embedded { display: flex; flex-direction: column; gap: 8px; background: #fff; border-radius: 8px; padding: 8px; max-height: 60vh; overflow: auto; }
 .embedded h1 { font-size: 15px; }
-.guide-material { display: flex; flex-direction: column; gap: 12px; min-width: 0; position: sticky; top: 0; }
+.guide-material { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .tree li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 6px; border-radius: 6px; }
 .tree li > * { flex: none; }
@@ -236,3 +236,17 @@ tr.sub td { background: var(--soft); }
 tr.chosen td { background: var(--accent-bg); }
 .nav .guide-item { border: 1px solid var(--accent-bg); margin-bottom: 8px; }
 .question .row { display: flex; align-items: center; gap: 12px; }
+.structure { gap: 10px; }
+.group-names { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.group-names input { width: 9em; padding: 6px 8px; border: 1px solid #d5d5cf; border-radius: 8px; }
+.assign { font-size: 13px; }
+.assign td { padding: 4px 8px; }
+.assign select { padding: 4px 6px; border-radius: 6px; border: 1px solid #d5d5cf; background: #fff; }
+.arrows { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.structure .primary { align-self: flex-start; min-height: 38px; padding: 6px 14px; }
+.reflexion { display: flex; flex-direction: column; gap: 10px; background: var(--ok-bg); border-radius: 10px; padding: 10px 12px; }
+.reflexion .pill { align-self: flex-start; background: #fff; }
+.reflexion h4 { margin: 0; font-size: 13px; }
+.reflexion p { margin: 0; }
+.examples { display: inline-flex; gap: 8px; margin-left: 8px; flex-wrap: wrap; }
+.trail ol { margin: 0; padding-left: 1.5em; }

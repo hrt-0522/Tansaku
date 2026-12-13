@@ -77,3 +77,35 @@ def test_source_lines_は地図に無いファイルを読まない(code_map: Co
     files = FakeFiles({"../secret": "x"})
     with pytest.raises(guide.NotInMap):
         guide.source_lines(code_map, Path("/r"), files, "../secret")
+
+
+GROUPS = {
+    "全体": ["sample_app/"],
+    "受け口": ["sample_app/routers/"],
+    "処理": ["sample_app/services/"],
+}
+
+
+def test_reflexion_は推測の矢印を実際の依存と比べる(code_map: CodeMap) -> None:
+    got = guide.reflexion(
+        code_map, GROUPS, [("受け口", "処理"), ("処理", "全体"), ("処理", "受け口")]
+    )
+    pairs = {(m["src"], m["dst"]) for m in got["matches"]}
+    assert ("受け口", "処理") in pairs
+    assert ("処理", "全体") in pairs
+    assert {(a["src"], a["dst"]) for a in got["absences"]} == {("処理", "受け口")}
+    div = {(d["src"], d["dst"]): d for d in got["divergences"]}
+    assert ("全体", "処理") in div  # main.py が OrderService を使う
+    ex = div[("全体", "処理")]["examples"][0]
+    assert ex["file"].startswith("sample_app/") and ex["line"] > 0
+    assert all(m["edges"] > 0 for m in got["matches"])
+
+
+def test_reflexion_はどのまとまりにも入らないモジュールを数える(code_map: CodeMap) -> None:
+    got = guide.reflexion(code_map, {"受け口": ["sample_app/routers/"]}, [])
+    assert got["unassigned_modules"] > 0
+
+
+def test_reflexion_は知らないまとまりの矢印を断る(code_map: CodeMap) -> None:
+    with pytest.raises(ValueError):
+        guide.reflexion(code_map, GROUPS, [("受け口", "無い")])

@@ -125,6 +125,14 @@ export type ModuleCard = {
   used_by: ModuleUseEdge[];
   externals: { package: string; calls: number }[];
 };
+export type DepExample = { src: string; dst: string; file: string; line: number };
+export type DepPair = { src: string; dst: string; edges: number; examples: DepExample[] };
+export type Reflexion = {
+  matches: DepPair[];
+  divergences: DepPair[];
+  absences: { src: string; dst: string }[];
+  unassigned_modules: number;
+};
 export type SourceLines = { file: string; start: number; end: number; total: number; lines: string[] };
 
 export type ChatContext = { view: string; entry?: string; zoom?: number };
@@ -177,6 +185,8 @@ export const api = {
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),
   tree: (id: string) => call<{ items: Folder[] }>(`/api/maps/${id}/tree`),
   module: (id: string, module: string) => call<ModuleCard>(`/api/maps/${id}/module${q({ id: module })}`),
+  reflexion: (id: string, body: { groups: { name: string; places: string[] }[]; arrows: { src: string; dst: string }[] }) =>
+    call<Reflexion>(`/api/maps/${id}/reflexion`, { method: "POST", body: JSON.stringify(body) }),
   source: (id: string, file: string, start?: number) => call<SourceLines>(`/api/maps/${id}/source${q({ file, start })}`),
   chat: (id: string, body: { question: string; context: ChatContext; history: ChatTurn[] }) =>
     call<ChatAnswer>(`/api/maps/${id}/chat`, { method: "POST", body: JSON.stringify(body) }),

@@ -37,6 +37,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
 | `GET /api/maps/{id}/tree` | 本体（テスト・見本・スパイクのほか）のフォルダの木。`path`・`depth`・`files`・`functions`・`classes`・`all_files`・`all_functions`（下のフォルダも含む）・`layer`（多い層）。ガイドの段 1（[ADR 0042](../adr/0042-guide-screen-and-source-view.md)） | `guide.tree` |
 | `GET /api/maps/{id}/module?id=` | モジュールの札：`defs`（関数・クラスの名前と行）・`uses`（呼ぶ先のモジュール）・`used_by`（呼ぶ元）・`externals`・`entries`・`layer`。ガイドの段 2 | `guide.module_card` |
+| `POST /api/maps/{id}/reflexion` | 本文 `{"groups": [{"name", "places": [フォルダかファイルの場所]}], "arrows": [{"src", "dst"}]}`。推測した構造を、実際のモジュールの依存（プログラムが結んだ呼び出し・依存・参照）と比べ、`matches`（合う）・`divergences`（食い違う。例の場所 3 つまで）・`absences`（無い）・`unassigned_modules` を返す。モジュールは一番長く合う場所のまとまりに入る。知らないまとまりの矢印は `invalid_groups`（400）。ガイドの段 1（[reading-practice.md](reading-practice.md) の 6.2） | `guide.reflexion` |
 | `GET /api/maps/{id}/source?file=&start=&end=` | 地図にあるファイルの行（一度に 400 行まで）。ワークスペースの中だけを読み、LLM には送らない。地図に無いファイルは `file_not_in_map`（404） | `guide.source_lines` |
 | `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）だけから答える（ADR 0035・0040）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか） | `chat.ask`（`usecases/chat.py`） |
 | `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
