@@ -92,7 +92,9 @@ def _creds() -> MemoryCredentialStore:
     return s
 
 
-def _build(code_map: CodeMap, model: FakeArchitect, store: MemoryInsightStore, **kw: Any):
+def _build(
+    code_map: CodeMap, model: FakeArchitect, store: MemoryInsightStore, **kw: Any
+) -> dict[str, Any]:
     return asyncio.run(
         uc.build(code_map, model, store, _creds(), repo=REPO, read=kw.pop("read", _read), **kw)
     )

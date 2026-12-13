@@ -30,10 +30,15 @@ def _mod(module: str = SVC, **kw: object) -> dict[str, object]:
     return base
 
 
-def _check(code_map: CodeMap, raw: object, *, final: bool = False, asked=(SVC,), **kw):
-    return insight.check_modules(
-        raw, list(asked), code_map, may_layer=set(kw.pop("may_layer", ())), final=final
-    )
+def _check(
+    code_map: CodeMap,
+    raw: object,
+    *,
+    final: bool = False,
+    asked: tuple[str, ...] = (SVC,),
+    may_layer: tuple[str, ...] = (),
+) -> insight.CheckedModules:
+    return insight.check_modules(raw, list(asked), code_map, may_layer=set(may_layer), final=final)
 
 
 def test_形が合えば通り_印が付く(code_map: CodeMap) -> None:
@@ -109,9 +114,9 @@ def test_外のライブラリと組み込みの名前は地図にあるとみ�
 def test_層はプログラムが分けられなかったモジュールだけ受け取る(code_map: CodeMap) -> None:
     got = _check(code_map, {"modules": [_mod(layer="service")]})
     assert got.items[0].layer is None
-    got = _check(code_map, {"modules": [_mod(layer="service")]}, may_layer={SVC})
+    got = _check(code_map, {"modules": [_mod(layer="service")]}, may_layer=(SVC,))
     assert got.items[0].layer == "service"
-    got = _check(code_map, {"modules": [_mod(layer="magic")]}, may_layer={SVC})
+    got = _check(code_map, {"modules": [_mod(layer="magic")]}, may_layer=(SVC,))
     assert got.items == []
     assert got.problems
 
