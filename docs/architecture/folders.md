@@ -31,7 +31,8 @@ code-reading-assistant/
 │       ├── cli/
 │       └── mcp/
 ├── tests/                    # 単体テスト（src と同じ形）と、見本の小さなリポジトリ
-├── clients/                  # Web の画面（あとで VS Code の拡張）
+├── clients/
+│   └── web/                  # Web の画面（TypeScript・React・Vite。あとで VS Code の拡張）
 ├── spikes/                   # スパイク（製品のコードではない）
 ├── tools/                    # 開発の道具（PR の決まりの検査など。製品のコードではない）
 └── docs/
@@ -41,5 +42,5 @@ code-reading-assistant/
 
 - パッケージの名前は `tansaku`、コマンドの名前も `tansaku`（[ADR 0027](../adr/0027-name-tansaku.md)）
 - スパイクと開発の道具のコードは、製品のコードから import しない。道具はそれぞれの uv のプロジェクトにする。使うものは、テストを付けて `src/` に移す
-- Web の画面の技術（言語・道具）は、画面の詳細設計で決める（未決：#26）
+- Web の画面は `clients/web/` に TypeScript・React・Vite で作る。作ったファイルはサーバーが配る（[ADR 0033](../adr/0033-web-client-tech.md)）
 - 見本の小さなリポジトリ（テストの入力）は `tests/fixtures/` に置き、lint と型検査から外す
