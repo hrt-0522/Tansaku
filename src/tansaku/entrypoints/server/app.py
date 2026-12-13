@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
 from tansaku.adapters.source.local import LocalSourceFiles
+from tansaku.adapters.store.memory import MemoryGraphStore
 from tansaku.application.ports import (
     ChatModel,
     CredentialStore,
@@ -34,6 +35,7 @@ from tansaku.application.ports import (
 from tansaku.application.usecases import chat, code, guide
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
+from tansaku.application.usecases import progress as prog
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
@@ -42,6 +44,7 @@ from tansaku.entrypoints.composition import (
     list_records,
     load_record,
     open_source,
+    with_store,
     workspaces_dir,
 )
 
@@ -67,6 +70,10 @@ class MapRequest(BaseModel):
     source: str | None = None  # URL か手元のフォルダ（ADR 0041）
     path: str | None = None  # 前の形。source が無いときだけ使う
     ref: str | None = None
+
+
+class ProgressRequest(BaseModel):
+    value: Any = None
 
 
 class GitTokenRequest(BaseModel):
@@ -403,6 +410,38 @@ def create_app(
     @app.delete("/api/settings/llm")
     def delete_llm() -> dict[str, Any]:
         return cred.clear(secrets)
+
+    memory_progress = MemoryGraphStore()  # 置き場を持たないときだけ使う
+
+    def progress_call(map_id: str, fn: Any) -> dict[str, Any]:
+        get(map_id)  # 無い地図は 404
+        try:
+            if cache_dir is None:
+                return dict(fn(memory_progress))
+            store = with_store(cache_dir)
+            try:
+                return dict(fn(store))
+            finally:
+                store.close()
+        except prog.ProgressTooLarge as exc:
+            raise ApiError(413, "progress_too_large", str(exc)) from None
+        except prog.InvalidProgress as exc:
+            raise ApiError(400, "invalid_request", str(exc)) from None
+        except StoreBusy as exc:
+            raise ApiError(503, "cache_busy", str(exc)) from None
+
+    @app.get("/api/maps/{map_id}/progress")
+    def get_progress(map_id: str) -> dict[str, Any]:
+        """地図ごとの学んだ記録（Issue #112）。サーバーの裏の DuckDB に残す。"""
+        return progress_call(map_id, lambda s: prog.read(s, map_id))
+
+    @app.put("/api/maps/{map_id}/progress/{key}")
+    def put_progress(map_id: str, key: str, req: ProgressRequest) -> dict[str, Any]:
+        return progress_call(map_id, lambda s: prog.save(s, map_id, key, req.value))
+
+    @app.delete("/api/maps/{map_id}/progress/{key}")
+    def delete_progress(map_id: str, key: str) -> dict[str, Any]:
+        return progress_call(map_id, lambda s: prog.delete(s, map_id, key))
 
     @app.get("/api/settings/git")
     def get_git() -> dict[str, Any]:

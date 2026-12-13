@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS sources (
     repo VARCHAR, map_commit VARCHAR, schema_version INTEGER, adapters VARCHAR[],
     summary JSON, updated_at VARCHAR
 );
+CREATE TABLE IF NOT EXISTS progress (
+    map_id VARCHAR, key VARCHAR, value JSON, updated_at VARCHAR, PRIMARY KEY (map_id, key)
+);
 CREATE TABLE IF NOT EXISTS entry_points (
     map_id VARCHAR, node_id VARCHAR, framework VARCHAR, kind VARCHAR, method VARCHAR,
     path VARCHAR
@@ -217,6 +220,21 @@ class DuckDbGraphStore:
     def records(self) -> list[SourceRecord]:
         rows = self.con.execute(f"{_SOURCES} ORDER BY updated_at DESC, id DESC").fetchall()
         return [_source(r) for r in rows]
+
+    def put_progress(self, map_id: str, key: str, value: Any, updated_at: str) -> None:
+        self.con.execute(
+            "INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?)",
+            [map_id, key, json.dumps(value, ensure_ascii=False), updated_at],
+        )
+
+    def progress(self, map_id: str) -> dict[str, tuple[Any, str]]:
+        rows = self.con.execute(
+            "SELECT key, value, updated_at FROM progress WHERE map_id = ? ORDER BY key", [map_id]
+        ).fetchall()
+        return {r[0]: (json.loads(r[1]), r[2]) for r in rows}
+
+    def delete_progress(self, map_id: str, key: str) -> None:
+        self.con.execute("DELETE FROM progress WHERE map_id = ? AND key = ?", [map_id, key])
 
     def close(self) -> None:
         self.con.close()

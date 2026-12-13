@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterable
+from typing import Any
 
 from tansaku.application.ports import SourceRecord
 from tansaku.domain.map import CodeMap, EdgeKind, MapKey
@@ -14,6 +15,7 @@ class MemoryGraphStore:
     def __init__(self) -> None:
         self._maps: dict[MapKey, CodeMap] = {}
         self._records: dict[str, SourceRecord] = {}
+        self._progress: dict[tuple[str, str], tuple[Any, str]] = {}
 
     def save(self, key: MapKey, code_map: CodeMap) -> None:
         self._maps[key] = copy.deepcopy(code_map)
@@ -44,6 +46,20 @@ class MemoryGraphStore:
     def records(self) -> list[SourceRecord]:
         return sorted(self._records.values(), key=lambda r: (r.updated_at, r.id), reverse=True)
 
+    def put_progress(self, map_id: str, key: str, value: Any, updated_at: str) -> None:
+        self._progress[(map_id, key)] = (copy.deepcopy(value), updated_at)
+
+    def progress(self, map_id: str) -> dict[str, tuple[Any, str]]:
+        return {
+            k: (copy.deepcopy(v), at)
+            for (m, k), (v, at) in sorted(self._progress.items())
+            if m == map_id
+        }
+
+    def delete_progress(self, map_id: str, key: str) -> None:
+        self._progress.pop((map_id, key), None)
+
     def close(self) -> None:
         self._maps.clear()
         self._records.clear()
+        self._progress.clear()
