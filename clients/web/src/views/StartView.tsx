@@ -22,14 +22,28 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
   return (
     <main className="start">
       <h1>リポジトリを読む</h1>
-      <p className="muted">手元のフォルダを入れると、地図を作ります。対象のコードは動かしません。</p>
+      <p className="muted">
+        GitHub の URL か手元のフォルダを入れると、コードを読んで地図を作ります。対象のコードは動かしません。
+      </p>
       <form onSubmit={submit} className="start-form">
-        <label htmlFor="path">フォルダ</label>
-        <input id="path" className="mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="~/src/my-app" />
+        <label htmlFor="path">GitHub の URL か手元のフォルダ</label>
+        <input
+          id="path"
+          className="mono"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder="https://github.com/owner/repo または ~/src/my-app"
+          disabled={busy}
+        />
         <button type="submit" className="primary" disabled={busy || !path.trim()}>
-          {busy ? "地図を作っています…" : "地図を作る"}
+          地図を作る
         </button>
       </form>
+      {busy && (
+        <p className="notice small" role="status">
+          取り込んで地図を作っています。URL だと数十秒かかることがあります。
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       <Status s={maps}>
         {(page) =>
@@ -42,7 +56,7 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
                     <button className="linklike" onClick={() => onOpen(m)}>
                       {m.name}
                     </button>{" "}
-                    <span className="mono muted small">{m.root}</span>
+                    <span className="mono muted small wrap">{m.root}</span>
                   </li>
                 ))}
               </ul>

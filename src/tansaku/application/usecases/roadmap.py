@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 
@@ -22,7 +23,9 @@ from tansaku.domain.map import CodeMap, EdgeKind, EntryPoint, Node, NodeKind, Or
 TEST_FRAMEWORKS = frozenset({"pytest"})
 # テストと使い方の見本のフォルダ。中核には数えず、確かめる段で使う
 TEST_PARTS = frozenset({"tests", "test", "conftest"})
-EXAMPLE_PARTS = frozenset({"docs", "docs_src", "examples", "example", "samples", "demo", "demos"})
+EXAMPLE_PARTS = frozenset(
+    {"docs", "docs_src", "examples", "example", "samples", "demo", "demos", "spikes", "spike"}
+)
 SHARED_MIN_CALLERS = 2
 
 
@@ -111,6 +114,10 @@ class _Graph:
             self._module[s] = result
         return result
 
+    def is_aside(self, module_id: str, test_modules: set[str]) -> bool:
+        node = self.nodes.get(module_id)
+        return _is_test_module(module_id, test_modules, node.path if node else "")
+
     def is_function(self, node_id: str) -> bool:
         node = self.nodes.get(node_id)
         return node is not None and node.kind is NodeKind.FUNCTION
@@ -137,14 +144,23 @@ class _Graph:
         return dist
 
 
-def _is_test_module(module_id: str, test_modules: set[str]) -> bool:
-    """テストか使い方の見本のモジュールか（名前の決まりと、テストの入口があるか）。"""
+def _is_test_module(module_id: str, test_modules: set[str], path: str = "") -> bool:
+    """テストか使い方の見本・スパイクのモジュールか（名前とファイルの場所の決まりと、テストの入口があるか）。"""
     if module_id in test_modules:
         return True
+    # モノレポの名前は「フォルダ/パッケージ.モジュール」。名前に出ないフォルダはファイルの場所で見る
+    parts = re.split(r"[./]", module_id) + path.split("/")[:-1]
     return any(
-        part in TEST_PARTS or part in EXAMPLE_PARTS or part.startswith("test_")
-        for part in module_id.split(".")
+        part in TEST_PARTS or part in EXAMPLE_PARTS or part.startswith("test_") for part in parts
     )
+
+
+def is_aside_module(module_id: str, path: str = "") -> bool:
+    """名前とファイルの場所から、テスト・使い方の見本・スパイクのモジュールか。"""
+    return _is_test_module(module_id, set(), path)
+
+
+NO_LIMITS = Limits(groups=10**9, entries=10**9, core=10**9, shared=10**9, tests_per_entry=10**9)
 
 
 def _where(g: _Graph, node_id: str) -> tuple[str, int]:
@@ -176,15 +192,13 @@ def roadmap(code_map: CodeMap, limits: Limits | None = None) -> Roadmap:
     prod_functions = [
         n
         for n in functions
-        if (mod := g.module_of(n.id)) is None or not _is_test_module(mod, test_modules)
+        if (mod := g.module_of(n.id)) is None or not g.is_aside(mod, test_modules)
     ]
 
     # 候補の入口：テストと見本のほかの入口。無ければテストと見本を入口にする
     def aside(e: EntryPoint) -> bool:
         mod = g.module_of(e.node_id)
-        return e.framework in TEST_FRAMEWORKS or (
-            mod is not None and _is_test_module(mod, test_modules)
-        )
+        return e.framework in TEST_FRAMEWORKS or (mod is not None and g.is_aside(mod, test_modules))
 
     by_node: dict[str, EntryPoint] = {}
     prod_entries = [e for e in code_map.entry_points if not aside(e)]
@@ -199,7 +213,7 @@ def roadmap(code_map: CodeMap, limits: Limits | None = None) -> Roadmap:
     ]
     picked, covered, entries_step = _entries(g, by_node, reaches, lim)
     steps.append(entries_step)
-    shared_ids, shared_step = _shared(g, reaches, reachable, lim)
+    shared_ids, shared_step = _shared(g, reaches, reachable, test_modules, lim)
     steps.append(_core(g, reaches, shared_ids, test_modules, lim))
     steps.append(shared_step)
     steps.append(_check(g, picked, examples, lim))
@@ -217,7 +231,7 @@ def _overview(
     modules = sorted(
         n.id
         for n in g.nodes.values()
-        if n.kind is NodeKind.MODULE and not _is_test_module(n.id, test_modules)
+        if n.kind is NodeKind.MODULE and not g.is_aside(n.id, test_modules)
     )
     k = _common_prefix([m.split(".") for m in modules])
     funcs: dict[str, int] = defaultdict(int)
@@ -273,8 +287,14 @@ def _entries(
         left.discard(best)
     # 選ばなかった入口（上限を超えた・自分のほかに新しく覆うものが無い）は「ほか」に数える
     ordered = sorted(picked, key=lambda p: (len(reaches[p[0]]), p[0]))
+    shown = list(ordered)
+    if lim == NO_LIMITS:
+        # 全部を見るときは、選ばなかった入口も「新しく覆うもの 0」として後ろに並べる
+        chosen = {nid for nid, _ in ordered}
+        rest = sorted((n for n in reaches if n not in chosen), key=lambda n: (len(reaches[n]), n))
+        shown += [(n, 0) for n in rest]
     items = []
-    for i, (nid, gained) in enumerate(ordered, start=1):
+    for i, (nid, gained) in enumerate(shown, start=1):
         file, line = _where(g, nid)
         items.append(
             RoadmapItem(
@@ -300,13 +320,17 @@ def _entries(
         "小さい流れから広げると、一度に持つ量が少なくて済む。",
         how,
         items,
-        len(reaches) - len(picked),
+        len(reaches) - len(shown),
     )
     return [nid for nid, _ in ordered], covered, step
 
 
 def _shared(
-    g: _Graph, reaches: dict[str, set[str]], reachable: set[str], lim: Limits
+    g: _Graph,
+    reaches: dict[str, set[str]],
+    reachable: set[str],
+    test_modules: set[str],
+    lim: Limits,
 ) -> tuple[set[str], RoadmapStep]:
     entry_count: dict[str, int] = defaultdict(int)
     for funcs in reaches.values():
@@ -318,6 +342,7 @@ def _shared(
             for f in reachable
             if len(g.callers[f]) >= SHARED_MIN_CALLERS
             and not any(g.is_function(c) for c in g.calls_out[f])
+            and not ((mod := g.module_of(f)) is not None and g.is_aside(mod, test_modules))
         ),
         key=lambda f: (-len(g.callers[f]), -entry_count[f], f),
     )
@@ -362,7 +387,7 @@ def _core(
             if f in shared:
                 continue
             mod = g.module_of(f)
-            if mod is None or _is_test_module(mod, test_modules):
+            if mod is None or g.is_aside(mod, test_modules):
                 continue
             funcs[mod].add(f)
             touched.add(mod)

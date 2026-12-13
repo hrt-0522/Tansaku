@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api, type Roadmap, type RoadmapItem, type RoadmapStep } from "../api";
 import { Loc } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
 
@@ -15,14 +15,21 @@ const METRIC: Record<string, string> = {
 };
 
 const key = (mapId: string) => `tansaku:read:${mapId}`;
+const folder = (file: string) => file.replace(/[^/]*$/, "") || "./";
 
 export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: string) => void }) {
   const s = useAsync(() => api.roadmap(mapId), [mapId]);
+  const [full, setFull] = useState<Roadmap>();
+  const [opened, setOpened] = useState<string[]>([]);
   const [read, setRead] = useState<string[]>(() => JSON.parse(localStorage.getItem(key(mapId)) ?? "[]"));
   const toggle = (id: string) => {
     const next = read.includes(id) ? read.filter((x) => x !== id) : [...read, id];
     setRead(next);
     localStorage.setItem(key(mapId), JSON.stringify(next));
+  };
+  const more = async (id: string) => {
+    if (!full) setFull(await api.roadmap(mapId, true));
+    setOpened((o) => [...o, id]);
   };
   return (
     <Status s={s}>
@@ -32,7 +39,7 @@ export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: 
             <h1>読み方ロードマップ</h1>
             <p className="muted">
               地図の数字から、プログラムが決まった手順で選んだ読む順番です。代表の入口で、入口から届く関数 {r.reachable} のうち{" "}
-              {r.covered} を覆います。
+              {r.covered} を覆います。テスト・見本・スパイクは外しています。
             </p>
           </div>
           <div className="progress">
@@ -44,40 +51,82 @@ export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: 
               {read.length} / {r.steps.length} 段
             </span>
           </div>
-          {r.steps.map((step) => (
-            <section key={step.id} className="card">
-              <div className="card-title">
-                <span className="mono step-no">{step.order}</span>
-                <h2>{step.title}</h2>
-                <label className="small muted check">
-                  <input type="checkbox" checked={read.includes(step.id)} onChange={() => toggle(step.id)} /> 読んだ
-                </label>
-              </div>
-              <p className="why">{step.why}</p>
-              <p className="how small muted">{step.how}</p>
-              <ul className="items">
-                {step.items.map((it) => (
-                  <li key={`${it.order}-${it.node_id}`}>
-                    <span className="item-label">{it.label}</span>
-                    <Loc file={it.file} line={it.line} />
-                    <span className="small muted metrics">
-                      {Object.entries(it.metrics)
-                        .map(([k, v]) => `${METRIC[k] ?? k} ${v}`)
-                        .join(" · ")}
-                    </span>
-                    {(step.id === "entries" || it.target) && (
-                      <button className="linklike small" onClick={() => onFlow(step.id === "entries" ? it.node_id : it.target!)}>
-                        流れを読む
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {step.omitted > 0 && <p className="small muted">ほか {step.omitted} 件</p>}
-            </section>
-          ))}
+          {r.steps.map((step) => {
+            const all = opened.includes(step.id) ? full?.steps.find((x) => x.id === step.id) : undefined;
+            return (
+              <Step
+                key={step.id}
+                step={all ?? step}
+                read={read.includes(step.id)}
+                onRead={() => toggle(step.id)}
+                onFlow={onFlow}
+                onMore={() => void more(step.id)}
+              />
+            );
+          })}
         </>
       )}
     </Status>
+  );
+}
+
+type StepProps = { step: RoadmapStep; read: boolean; onRead: () => void; onFlow: (e: string) => void; onMore: () => void };
+
+function Step({ step, read, onRead, onFlow, onMore }: StepProps) {
+  return (
+    <section className="card">
+      <div className="card-title">
+        <span className="mono step-no">{step.order}</span>
+        <h2>{step.title}</h2>
+        <label className="small muted check">
+          <input type="checkbox" checked={read} onChange={onRead} /> 読んだ
+        </label>
+      </div>
+      <p className="why">{step.why}</p>
+      <p className="how small muted">{step.how}</p>
+      {step.items.length === 0 && <p className="small muted">この段に出すものはありません。</p>}
+      <ul className="items">
+        {step.items.map((it) => (
+          <Item key={`${it.order}-${it.node_id}`} step={step.id} it={it} onFlow={onFlow} />
+        ))}
+      </ul>
+      {step.omitted > 0 && (
+        <button className="more" onClick={onMore}>
+          ほか {step.omitted} 件を見る
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Item({ step, it, onFlow }: { step: string; it: RoadmapItem; onFlow: (e: string) => void }) {
+  const metrics = Object.entries(it.metrics)
+    .map(([k, v]) => `${METRIC[k] ?? k} ${v}`)
+    .join(" · ");
+  if (step === "overview")
+    // まとまりはフォルダで見せる。__init__.py の 1 行目を指しても読むものが無い
+    return (
+      <li>
+        <span className="item-label mono">{folder(it.file)}</span>
+        <span className="small muted">{it.node_id}</span>
+        <span className="small muted metrics">{metrics}</span>
+      </li>
+    );
+  const entry = step === "entries" ? it.node_id : it.target;
+  const [title, ...rest] = it.label.split("  ");
+  return (
+    <li>
+      <span className="item-text">
+        <span className="item-label">{rest.length ? title : it.node_id.split(".").slice(-2).join(".")}</span>
+        <span className="mono small muted wrap">{it.node_id}</span>
+      </span>
+      <Loc file={it.file} line={it.line} />
+      <span className="small muted metrics">{metrics}</span>
+      {entry && (
+        <button className="linklike small" onClick={() => onFlow(entry)}>
+          流れを読む
+        </button>
+      )}
+    </li>
   );
 }

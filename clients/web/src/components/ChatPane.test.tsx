@@ -6,6 +6,10 @@ import { ChatPane } from "./ChatPane";
 
 const ctx = { view: "flow", entry: "app.api.r", zoom: 1 };
 
+beforeEach(() => {
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: true, kind: "api_key", last4: "ABCD" });
+});
+
 test("聞くと、今見ているものを添えて送り、答えに AI の印と場所を付ける", async () => {
   const spy = vi.spyOn(api, "chat").mockResolvedValue({
     answer: "r は crud.c を呼びます（app/crud.py:3）",
@@ -55,5 +59,15 @@ test("認証が無ければ、設定へ案内する", async () => {
   await userEvent.type(screen.getByLabelText("質問"), "q");
   await userEvent.click(screen.getByRole("button", { name: "送る" }));
   await userEvent.click(await screen.findByRole("button", { name: "設定で認証を入れる" }));
+  expect(settings).toHaveBeenCalled();
+});
+
+test("認証がまだ無いときは、初めから案内を出し、入力を止める", async () => {
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: false, kind: null, last4: null });
+  const settings = vi.fn();
+  render(<ChatPane mapId="m" label="x" context={ctx} onSettings={settings} />);
+  expect(await screen.findByText(/LLM の認証がまだ入っていません/)).toBeInTheDocument();
+  expect(screen.getByLabelText("質問")).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "設定を開く" }));
   expect(settings).toHaveBeenCalled();
 });

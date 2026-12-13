@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type ExternalUse, type IoView as Io } from "../api";
+import { EntryPicker } from "../components/EntryPicker";
 import { Loc } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
 
@@ -16,18 +17,17 @@ const LAYER: Record<string, string> = {
 };
 const NAMES = 4;
 
-type Props = { mapId: string; entry?: string; onPick: () => void; onFlow: (entry: string) => void };
+type Props = { mapId: string; entry?: string; onPick: (entry: string) => void; onFlow: (entry: string) => void };
 
 export function IoView(props: Props) {
   if (!props.entry)
     return (
-      <div className="view-head">
-        <h1>入出力と依存関係</h1>
-        <p className="muted">入口を選ぶと、受け取るもの・頼るモジュール・外のライブラリを出します。</p>
-        <button className="secondary" onClick={props.onPick}>
-          エントリーポイントから選ぶ
-        </button>
-      </div>
+      <EntryPicker mapId={props.mapId} title="入出力と依存関係" what="機能" onPick={props.onPick}>
+        <p className="muted">
+          入口を 1 つ選ぶと、その機能が受け取るもの（引数・依存）、通るモジュール（層ごと）、頼る外のライブラリを出します。
+          流れを読んだあとに見ると、その機能の境目がわかります。
+        </p>
+      </EntryPicker>
     );
   return <IoBody {...props} entry={props.entry} />;
 }

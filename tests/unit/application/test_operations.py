@@ -115,3 +115,17 @@ def test_io_view_は受け取るもの_頼るモジュール_外のライブラ�
 def test_io_view_で無い入口は_KeyError(code_map: CodeMap) -> None:
     with pytest.raises(KeyError):
         ops.io_view(code_map, "nope")
+
+
+def test_roadmap_view_は_all_で上限を外す(code_map: CodeMap) -> None:
+    some = ops.roadmap_view(code_map)
+    full = ops.roadmap_view(code_map, all_items=True)
+    for a, b in zip(some["steps"], full["steps"], strict=True):
+        assert b["omitted"] == 0
+        assert len(b["items"]) == len(a["items"]) + a["omitted"]
+
+
+def test_features_view_はテスト・見本の機能に印を付ける(code_map: CodeMap) -> None:
+    items = ops.features_view(code_map)["items"]
+    assert all("aside" in f for f in items)
+    assert any(not f["aside"] for f in items)

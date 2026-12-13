@@ -182,8 +182,8 @@ def create_app(
         return ops.unreachable(get(map_id).code_map, offset=offset, limit=limit)
 
     @app.get("/api/maps/{map_id}/roadmap")
-    def get_roadmap(map_id: str) -> dict[str, Any]:
-        return ops.roadmap_view(get(map_id).code_map)
+    def get_roadmap(map_id: str, all: bool = False) -> dict[str, Any]:
+        return ops.roadmap_view(get(map_id).code_map, all_items=all)
 
     @app.get("/api/maps/{map_id}/features")
     def get_features(map_id: str) -> dict[str, Any]:

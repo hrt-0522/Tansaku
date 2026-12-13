@@ -1,6 +1,6 @@
 import type { MapHead } from "../api";
 
-// 上の帯：読み取れていることが分かる数をいつも出す（FR-UI-03）
+// 上の帯：読み取れていることが分かる数をいつも出す（FR-UI-03）。場所は長いので title に全部持つ
 type Props = { head?: MapHead; onHome: () => void; onSettings: () => void };
 
 export function TopBar({ head, onHome, onSettings }: Props) {
@@ -16,9 +16,15 @@ export function TopBar({ head, onHome, onSettings }: Props) {
         <strong>Tansaku</strong>
       </button>
       {head && (
-        <div className="repo">
-          <span className="mono">{head.name}</span>
-          <span className="mono muted small">{head.root}</span>
+        <div className="repo" title={head.root}>
+          <span className="repo-name">{head.name}</span>
+          <button
+            className="loc mono"
+            aria-label="リポジトリの場所をコピー"
+            onClick={() => navigator.clipboard?.writeText(head.root)}
+          >
+            場所をコピー
+          </button>
         </div>
       )}
       {s && (
