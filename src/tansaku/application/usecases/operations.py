@@ -11,6 +11,7 @@ from typing import Any
 
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
+from tansaku.application.usecases.inout import entry_io
 from tansaku.application.usecases.roadmap import roadmap
 from tansaku.application.usecases.zoom import zoom_flow
 from tansaku.domain.map import CodeMap, EdgeKind, Node, NodeKind
@@ -122,6 +123,43 @@ def flow_view(
         "collapsed": z.collapsed,
         "rows": out,
         "nodes": {i: _node(by_id[i]) for i in sorted(used) if i in by_id},
+    }
+
+
+def io_view(code_map: CodeMap, entry: str) -> dict[str, Any]:
+    """入口の受け取るもの・頼る中のモジュール・外のライブラリ（FR-IO-01・02）。
+
+    入口が地図に無ければ KeyError。
+    """
+    io = entry_io(code_map, entry)
+    by_id = {n.id: n for n in code_map.nodes}
+    return {
+        "entry": _node(by_id[entry]),
+        "receives": [
+            {
+                "kind": r.kind,
+                "id": r.id,
+                "raw": r.raw,
+                "depth": r.depth,
+                "status": r.status,
+                "line": r.line,
+                "node": _node(by_id[r.id]) if r.id in by_id else None,
+            }
+            for r in io.receives
+        ],
+        "modules": [
+            {
+                "module": m.module,
+                "layer": m.layer,
+                "functions": m.functions,
+                "file": by_id[m.module].path if m.module in by_id else None,
+            }
+            for m in io.modules
+        ],
+        "externals": [
+            {"package": x.package, "calls": x.calls, "names": x.names} for x in io.externals
+        ],
+        "unresolved": io.unresolved,
     }
 
 

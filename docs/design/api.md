@@ -30,6 +30,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
 | `GET /api/maps/{id}/flow?entry=&zoom=&external=&depth=` | 入口からの流れを段で絞ったもの（`rows`・`hidden`・`collapsed`）と、出てくる点の場所（`nodes`）。`zoom` は 1（層をまたぐ呼び出しだけ。飛ばした点は `via`）か 2（既定。全部）。外の呼び出しは既定で畳み、`collapsed.external` に数を出す。`external=true` で出す | `operations.flow_view`（`usecases/zoom.py`） |
+| `GET /api/maps/{id}/io?entry=` | 入口の入出力と依存（ADR 0038）。`receives`（本文の形 `body`・依存の注入 `depends`。注入の先の注入は `depth` 2 以上）、`modules`（届く点の入ったモジュール・層・数）、`externals`（外のライブラリを一番上の名前でまとめ、呼ぶ数と名前）、`unresolved`（結べないつながりの数） | `operations.io_view`（`usecases/inout.py`） |
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
 | `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)） | `operations.features_view` |
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |
@@ -60,6 +61,6 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 
 ## 4. まだ無いもの
 
-- 入出力（#67）、段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、チャット（#72）
+- 入口の返すもの・投げる例外（#81）、段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、チャット（#72）
 - CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
 - Git の URL からの取り込み（FR-IN-02）

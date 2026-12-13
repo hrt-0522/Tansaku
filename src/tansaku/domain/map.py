@@ -64,6 +64,7 @@ class Edge:
     line: int = 0
     origin: Origin = Origin.PROGRAM
     confidence: Confidence | None = None
+    target: str | None = None  # 外のつながりが指す名前（例 sqlmodel.Session.add、builtins.len）
 
 
 @dataclass(frozen=True)

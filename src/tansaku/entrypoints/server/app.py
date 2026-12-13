@@ -145,6 +145,13 @@ def create_app(
         except KeyError:
             raise ApiError(404, "entry_not_found", f"入口の点が地図に無い：{entry}") from None
 
+    @app.get("/api/maps/{map_id}/io")
+    def get_io(map_id: str, entry: str) -> dict[str, Any]:
+        try:
+            return ops.io_view(get(map_id).code_map, entry)
+        except KeyError:
+            raise ApiError(404, "entry_not_found", f"入口の点が地図に無い：{entry}") from None
+
     @app.get("/api/maps/{map_id}/unreachable")
     def get_unreachable(
         map_id: str, offset: int = 0, limit: int = ops.DEFAULT_LIMIT

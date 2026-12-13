@@ -8,7 +8,7 @@ import { ArchView } from "./views/ArchView";
 import { EntriesView } from "./views/EntriesView";
 import { FeaturesView } from "./views/FeaturesView";
 import { FlowView } from "./views/FlowView";
-import { Placeholder } from "./views/Placeholder";
+import { IoView } from "./views/IoView";
 import { SettingsView } from "./views/SettingsView";
 import { RoadmapView } from "./views/RoadmapView";
 import { StartView } from "./views/StartView";
@@ -68,7 +68,7 @@ export function App() {
             />
           )}
           {route.view === "io" && (
-            <Placeholder title="入出力と依存関係" text="選んだ入口が受け取るもの・返すもの・頼るモジュールを出します。もうすぐ使えます。" />
+            <IoView mapId={route.mapId} entry={route.entry} onPick={() => go({ ...route, view: "entries" })} onFlow={flow} />
           )}
           {route.view === "settings" && (
             <SettingsView />

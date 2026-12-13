@@ -642,7 +642,7 @@ class Resolver:
                 return [Edge(src, m.id, kind, RESOLVED, None, text, line)]
             return [Edge(src, None, kind, UNRESOLVED, "instance_call", text, line)]
         if r.kind in ("external", "ext_instance"):
-            return [Edge(src, None, kind, EXTERNAL, r.reason, text, line)]
+            return [Edge(src, None, kind, EXTERNAL, r.reason, text, line, target=r.id)]
         if r.kind == "candidates":
             return [Edge(src, i, kind, CANDIDATE, r.reason, text, line) for i in r.ids]
         if r.kind == "dict":
@@ -788,7 +788,7 @@ class Resolver:
             return Edge(module, t, IMPORTS, RESOLVED, None, imp.raw, imp.line)
         parts = t.split(".")
         if parts[0] not in self.roots:
-            return Edge(module, None, IMPORTS, EXTERNAL, None, imp.raw, imp.line)
+            return Edge(module, None, IMPORTS, EXTERNAL, None, imp.raw, imp.line, target=t)
         r = self.resolve_target(t)
         if r.kind == "node":
             return Edge(module, r.id, IMPORTS, RESOLVED, None, imp.raw, imp.line)
