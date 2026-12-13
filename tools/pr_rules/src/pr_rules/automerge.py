@@ -94,8 +94,8 @@ class GitHub:
             page += 1
 
 
-RULES = ("pr-rules", "docs-freshness")
-CI = ("product", "projects")
+RULES = ("pr-rules",)
+CI = ("ci",)
 
 
 def required_checks(files: Iterable[str]) -> tuple[str, ...]:

@@ -50,6 +50,7 @@ Application Creator の ADR と同じ形にする。
 | [0025](0025-project-prefix-on-collision.md) | 名前がぶつかるプロジェクトのモジュールに、プロジェクトの場所を付ける | 決めた | 2026-12-13 |
 | [0026](0026-map-cache-by-content.md) | 地図を DuckDB に残し、中身の指紋が同じなら使い回す | 決めた | 2026-12-13 |
 | [0027](0027-name-tansaku.md) | 製品の名前を Tansaku（探索）にする | 決めた | 2026-12-13 |
+| [0028](0028-fewer-actions-minutes.md) | Actions のジョブをまとめ、落ちたときの自動マージを動かさない | 決めた | 2026-12-13 |
 
 ## 企画とスパイクの判断との対応
 
