@@ -62,7 +62,7 @@ export function ArchView({ mapId }: { mapId: string }) {
               <section className="arch-graph">
                 <h2>層の依存</h2>
                 <LayerDiagram layers={order} edges={edges} picked={picked} onPick={setPicked} />
-                <p className="small muted">右側の矢印は下へ向かうつながり、左側の矢印は上へ戻るつながりです。数字は呼び出しなどの本数です。</p>
+                <p className="small muted">まん中の矢印はとなりの層へ下るつながり、右は層を飛び越して下るつながり、左は上へ戻るつながりです。数字は呼び出しなどの本数で、線の太さも本数に合わせています。矢印にマウスを乗せると、その線だけが濃く出ます。</p>
                 {hiddenFree > 0 && (
                   <label className="small">
                     <input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} /> 層を決められなかったモジュールとのつながり（{hiddenFree} 本）も描く

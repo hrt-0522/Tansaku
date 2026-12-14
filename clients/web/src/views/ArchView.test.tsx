@@ -49,8 +49,8 @@ test("層の依存を矢印で描き、飛び越しは赤い矢印にする", as
   mocks();
   const { container } = render(<ArchView mapId="m" />);
   await screen.findByRole("img", { name: /層の依存/ });
-  expect(container.querySelectorAll("path.dep").length).toBe(2);
-  expect(container.querySelectorAll("path.dep.bad").length).toBe(1);
+  expect(container.querySelectorAll(".ld-edge .ld-line").length).toBe(2);
+  expect(container.querySelectorAll(".ld-edge.bad .ld-line").length).toBe(1);
 });
 
 test("矢印を押すと、その依存の例を出し、場所でコードを開く", async () => {

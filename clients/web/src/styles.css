@@ -329,22 +329,8 @@ tr.chosen td { background: var(--accent-bg); }
 
 /* アーキテクチャと責務：層の依存の図と縦の一覧（ADR 0043） */
 .arch { display: grid; grid-template-columns: minmax(320px, 520px) minmax(340px, 1fr); gap: 20px; align-items: start; margin-bottom: 24px; }
-.layer-svg { width: 100%; height: auto; }
-.layer-box rect { fill: var(--panel, #fff); stroke: var(--line, #c9ced6); stroke-width: 1.2; }
-.lb-title { font-size: 14px; font-weight: 600; fill: currentColor; }
-.lb-sub { font-size: 11px; fill: #6b7280; }
-.dep { fill: none; stroke: #9aa3af; stroke-width: 1.4; }
-.dep.bad { stroke: #d33; stroke-width: 3.2; }
-.dep.on { stroke-width: 4; }
-.dep:not(.bad).on { stroke: #2563eb; }
-.dep-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
-.dep-g { cursor: pointer; }
-.arr-ok { fill: #9aa3af; }
-.arr-bad { fill: #d33; }
-.dep-n { font-size: 11px; fill: #6b7280; paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 3px; }
-.dep-n.bad { fill: #d33; font-weight: 700; }
 .dep-list li { margin: 0 0 4px; }
-.dep-row { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 6px 10px; border: 1px solid var(--line, #d6dae0); border-radius: 6px; background: transparent; cursor: pointer; }
+.dep-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 6px 10px; border: 1px solid var(--line, #d6dae0); border-radius: 6px; background: transparent; cursor: pointer; }
 .dep-row.bad { border-color: #e7a3a3; color: #b22; }
 .dep-row.on { outline: 2px solid #2563eb; }
 .dep-row > span:last-child { white-space: nowrap; }
@@ -482,3 +468,23 @@ span.mod-file { color: #6b7280; cursor: default; }
 .walk-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .walk-code { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 code.warn { color: #b3261e; }
+
+/* 層の依存の図（Issue #155）。線は本数で太さを変え、指した線のほかは薄くする */
+.layer-svg { display: block; width: 100%; height: auto; margin: 0 auto; }
+.ld-box rect { fill: #fff; stroke: #cfd3da; stroke-width: 1.2; }
+.ld-title { font-size: 16px; font-weight: 700; fill: var(--ink); }
+.ld-sub { font-size: 12.5px; fill: var(--muted); }
+.ld-line { fill: none; stroke: #9aa3b2; stroke-linecap: round; stroke-linejoin: round; }
+.ld-edge.bad .ld-line { stroke: #d03a3a; }
+.ld-edge.on .ld-line { stroke: var(--accent); }
+.ld-edge.bad.on .ld-line { stroke: #a11d1d; }
+.ld-head { fill: #9aa3b2; }
+.ld-head.bad { fill: #d03a3a; }
+.ld-head.on { fill: var(--accent); }
+.ld-hit { fill: none; stroke: transparent; stroke-width: 14; }
+.ld-edge { cursor: pointer; transition: opacity .15s; }
+.ld-tag { fill: #fff; stroke: #cfd3da; stroke-width: 1; }
+.ld-edge.bad .ld-tag { stroke: #e8a5a5; fill: #fff6f6; }
+.ld-n { font-size: 12.5px; font-weight: 600; fill: var(--ink2); font-variant-numeric: tabular-nums; }
+.ld-edge.bad .ld-n { fill: #b42318; }
+.layer-svg:has(.ld-edge:hover) .ld-edge:not(:hover), .layer-svg.has-pick .ld-edge:not(.on) { opacity: 0.22; }
