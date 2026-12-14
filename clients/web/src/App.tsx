@@ -108,7 +108,11 @@ export function App() {
             <GuideView key={`q-${route.mapId}`} mapId={route.mapId} quiz onOpen={(view, entry) => go({ ...route, view, entry })} />
           )}
           {route.view === "overview" && (
-            <OverviewView mapId={route.mapId} onOpen={(view, entry) => go({ ...route, view, entry })} />
+            <OverviewView
+              mapId={route.mapId}
+              onOpen={(view, entry) => go({ ...route, view, entry })}
+              onChapter={(chapter) => go({ mapId: route.mapId, view: "guide", zoom: 2, chapter })}
+            />
           )}
           {route.view === "roadmap" && <RoadmapView mapId={route.mapId} onFlow={flow} />}
           {route.view === "arch" && <ArchView mapId={route.mapId} />}
