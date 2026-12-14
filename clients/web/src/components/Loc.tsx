@@ -4,10 +4,10 @@ import { createContext, useContext } from "react";
 
 export const OpenCode = createContext<((file: string, line: number) => void) | undefined>(undefined);
 
-export function Loc({ file, line, onOpen }: { file: string; line: number; onOpen?: (file: string, line: number) => void }) {
+export function Loc({ file, line, onOpen, depth = 1 }: { file: string; line: number; onOpen?: (file: string, line: number) => void; depth?: number }) {
   const open = useContext(OpenCode);
   if (!file) return null;
-  const short = file.split("/").slice(-1)[0];
+  const short = file.split("/").slice(-depth).join("/"); // depth：出すパスの段の数（1 ならファイル名だけ）
   const text = `${file}:${line}`;
   const go = onOpen ?? open;
   return (
