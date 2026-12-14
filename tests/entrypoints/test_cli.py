@@ -144,7 +144,10 @@ def test_engine_は置き場と標準入力の見張りを渡して_Engine_を�
         return 0
 
     monkeypatch.setattr(engine_run, "run_engine", fake)
+    monkeypatch.setattr(engine_run, "exit_now", lambda code: seen.update(exit=code))
     assert main(["engine", "--data-dir", str(tmp_path), "--watch-stdin"]) == 0
+    # 残った作業のスレッドを待たずにプロセスを終える（Issue #240）
+    assert seen["exit"] == 0
     assert seen["data_dir"] == tmp_path
     assert seen["watch_stdin"] is True
     assert seen["port"] == 0

@@ -204,7 +204,7 @@ def _engine(args: argparse.Namespace) -> int:
     from tansaku.entrypoints.engine import run as engine_run
 
     static = Path(__file__).parents[1] / "server" / "web"
-    return engine_run.run_engine(
+    code = engine_run.run_engine(
         data_dir(args.data_dir),
         static,
         stdout=sys.stdout,
@@ -212,6 +212,8 @@ def _engine(args: argparse.Namespace) -> int:
         watch_stdin=args.watch_stdin,
         port=args.port,
     )
+    engine_run.exit_now(code)
+    return code
 
 
 def _token(host: str) -> str | None:
