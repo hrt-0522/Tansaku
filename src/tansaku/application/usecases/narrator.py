@@ -1,10 +1,11 @@
-"""教科書の語り役（Narrator）：機能の章ごとに、各歩の説明と章のまとめを LLM に頼む（Issue #145）。
+"""教科書の語り役（Narrator）：本の文を LLM に頼む（Issue #145・#152）。
 
 流れはプログラムが決める（ADR 0044 と同じ作り）：
-1. 章と歩みは教科書（course）が決める。頼むのは、その章で説明する歩み（explain）だけ
-2. 歩みごとの材料（呼ぶ側・分かれ道・出口・外の呼び出し・許可があれば関数の本文）を決まった形で作る
-3. 答えの形を JSON Schema で固定し、地図と照らす（domain.narration）。外れたら問題を添えて 1 回頼み直す
-4. 説明は章の指紋（歩みの並びと本文）ごとに置き場に残し、同じ中身なら LLM を呼ばずに使い回す
+1. 本の前半（第 0〜2 章：このプロダクトについて・全体の作り・大事なデータ）を 1 回頼む
+2. 機能の章ごとに 1 回頼む。各歩の文を頼むのは、その章で初めて出る関数（explain）だけ
+3. 頼むときの情報（README・機能・入口・呼ばれる順・分かれ道・出口・外の呼び出し・許可があればソース）は決まった形
+4. 答えの形を JSON Schema で固定し、確かめる（domain.narration）。外れたら問題を添えて 1 回頼み直す
+5. 文は情報の指紋ごとに置き場に残し、同じ中身なら LLM を呼ばずに使い回す
 """
 
 from __future__ import annotations
@@ -16,24 +17,29 @@ from dataclasses import asdict
 from typing import Any
 
 from tansaku.application.ports import AgentModel, InsightStore, ScopeReader
+from tansaku.application.usecases import architecture
 from tansaku.application.usecases import narrator_prompt as P
-from tansaku.application.usecases.course import EXPLAIN, Chapter, chapter_outline, course
+from tansaku.application.usecases.course import EXPLAIN, Chapter, Course, chapter_outline, course
+from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain import insight as D
 from tansaku.domain import narration as N
-from tansaku.domain.map import CodeMap
+from tansaku.domain.map import CodeMap, NodeKind
 
 TASK_MARK = "<<材料>>"
-MAX_ASKED = 40  # 1 章で説明を頼む歩みの上限（超えた分は説明なし。数を出す）
-FUNC_LINES = 60  # 材料に入れる関数の本文の行
+MAX_ASKED = 40  # 1 章で文を頼む関数の上限（超えた分は文なし。数を出す）
+FUNC_LINES = 60  # 頼むときに入れる関数・クラスの本文の行
+README_LINES = 150
+MAX_ENTRIES = 60
+MAX_CLASSES = 20
 MAX_TURNS = 4
 RETRIES = 1
-KIND = "chapter"
+_READMES = ("README.md", "README.rst", "README.txt", "README")
 
 Reader = Callable[[str], str]
 
 
-def _key(repo: str, entry: str) -> str:
-    return f"{repo}\0chapter:{entry}"
+def _key(repo: str, name: str) -> str:
+    return f"{repo}\0{name}"
 
 
 def _sha(text: str) -> str:
@@ -51,6 +57,17 @@ def _lines(read: Reader | None, path: str, start: int, end: int) -> str | None:
     return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
 
 
+def _readme(read: Reader | None) -> str | None:
+    if read is None:
+        return None
+    for name in _READMES:
+        try:
+            return "\n".join(read(name).splitlines()[:README_LINES])
+        except (OSError, KeyError):
+            continue
+    return None
+
+
 def _rows(
     chapter: Chapter, read: Reader | None, scopes: ScopeReader | None
 ) -> list[dict[str, Any]]:
@@ -60,9 +77,9 @@ def _rows(
 
 
 def chapter_pack(
-    chapter: Chapter, read: Reader | None, scopes: ScopeReader | None
+    chapter: Chapter, read: Reader | None, scopes: ScopeReader | None, part_name: str = ""
 ) -> dict[str, Any]:
-    """章の材料。並びは決まっている。read が無ければ本文は入れない。"""
+    """機能の章を頼むときの情報。並びは決まっている。read が無ければ本文は入れない。"""
     rows = _rows(chapter, read, scopes)
     asked = [r["order"] for r in rows if r["status"] == EXPLAIN][:MAX_ASKED]
     steps = []
@@ -84,11 +101,10 @@ def chapter_pack(
             src = _lines(read, r["file"], r["line"], r["line_end"]) if r["order"] in asked else None
             if src is not None:
                 item["source"] = src
-        else:
-            item["ref"] = r["ref"]
         steps.append(item)
     return {
         "kind": "chapter",
+        "feature": part_name,
         "chapter": chapter.title,
         "entry": chapter.entry,
         "asked": asked,
@@ -97,13 +113,82 @@ def chapter_pack(
     }
 
 
+def book_pack(
+    code_map: CodeMap, c: Course, read: Reader | None, feature_names: dict[str, str]
+) -> dict[str, Any]:
+    """本の前半を頼むときの情報。"""
+    by_id = {n.id: n for n in code_map.nodes}
+    entry_part = {ch.entry: ch.part for ch in c.chapters if ch.entry}
+    for part in c.parts:
+        for same in part.same_shape:
+            entry_part[same] = part.id
+    entries: list[dict[str, Any]] = []
+    for ep in sorted(code_map.entry_points, key=lambda x: (x.framework, x.path or "", x.node_id)):
+        if ep.node_id not in entry_part:
+            continue
+        entries.append(
+            {
+                "id": ep.node_id,
+                "framework": ep.framework,
+                "kind": ep.kind,
+                "method": ep.method,
+                "path": ep.path,
+                "feature": entry_part[ep.node_id],
+            }
+        )
+    data = c.chapter("data")
+    classes = [i.node_id for i in data.items]
+    for n in code_map.nodes:
+        if len(classes) >= MAX_CLASSES:
+            break
+        if n.kind is NodeKind.CLASS and n.id not in classes:
+            mod = architecture.module_of(n.id, by_id)
+            if not is_aside_module(mod, by_id[mod].path if mod in by_id else ""):
+                classes.append(n.id)
+    pack: dict[str, Any] = {
+        "kind": "book",
+        "features": [
+            {
+                "id": p.id,
+                "name": feature_names.get(p.id, p.name),
+                "entries": len(p.chapters) + len(p.same_shape),
+            }
+            for p in c.parts
+        ],
+        "entries": entries[:MAX_ENTRIES],
+        "layers": [
+            {"layer": i.node_id, "title": i.label, "modules": i.members[:20]}
+            for i in c.chapter("architecture").items
+        ],
+        "classes": [],
+        "shared": [i.node_id for i in c.chapter("shared").items][:20],
+    }
+    for cid in classes:
+        n = by_id[cid]
+        item: dict[str, Any] = {"id": cid, "file": n.path}
+        src = _lines(read, n.path, n.line_start, n.line_end)
+        if src is not None:
+            item["source"] = src
+        pack["classes"].append(item)
+    readme = _readme(read)
+    if readme is not None:
+        pack["readme"] = readme
+    return pack
+
+
 def _digest(pack: dict[str, Any], sent: bool) -> str:
-    body = json.dumps(pack, ensure_ascii=False, sort_keys=True)
+    # 機能の名前（AI が後から付け直すもの）は指紋に入れない。名前が変わっても章の文は使い回す
+    stable = {k: v for k, v in pack.items() if k != "feature"}
+    if "features" in stable:
+        stable["features"] = [
+            {k: v for k, v in f.items() if k != "name"} for f in stable["features"]
+        ]
+    body = json.dumps(stable, ensure_ascii=False, sort_keys=True)
     return D.digest_of([N.NARRATOR_VERSION, "src" if sent else "map-only", _sha(body)])
 
 
-def _prompt(task: dict[str, Any], problems: list[str]) -> str:
-    parts = [P.RULES]
+def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
+    parts = [rules]
     if problems:
         parts.append(
             "前の答えには次の問題がありました。直して、もう一度すべて書いてください：\n"
@@ -113,8 +198,33 @@ def _prompt(task: dict[str, Any], problems: list[str]) -> str:
     return "\n\n".join(parts)
 
 
-def feature_chapters(code_map: CodeMap) -> list[Chapter]:
-    return [ch for ch in course(code_map).chapters if ch.kind == "feature"]
+async def _ask(
+    model: AgentModel,
+    env: dict[str, str],
+    rules: str,
+    task: dict[str, Any],
+    schema: dict[str, Any],
+    check: Callable[[Any, bool], N.Checked],
+) -> tuple[N.Checked, int]:
+    problems: list[str] = []
+    got = N.Checked()
+    retried = 0
+    for attempt in range(RETRIES + 1):
+        if attempt:
+            retried += 1
+        raw = await model.run(
+            system=P.SYSTEM,
+            prompt=_prompt(rules, task, problems),
+            tools=[],
+            env=env,
+            schema=schema,
+            max_turns=MAX_TURNS,
+        )
+        got = check(raw, attempt == RETRIES)
+        if not got.problems:
+            break
+        problems = got.problems
+    return got, retried
 
 
 async def narrate(
@@ -126,41 +236,71 @@ async def narrate(
     repo: str,
     read: Reader | None,
     scopes: ScopeReader | None,
+    feature_names: dict[str, str] | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
 ) -> dict[str, int]:
-    """機能の章ごとに説明を作って残す。read が None ならソースの本文は送らない。"""
-    chapters = feature_chapters(code_map)
+    """本の前半と機能の章の文を作って残す。read が None ならソースの本文は送らない。"""
+    c = course(code_map)
+    names = feature_names or {}
+    chapters = [ch for ch in c.chapters if ch.kind == "feature"]
     known = D.known_names(code_map)
-    asked_total = reused = retried = 0
-    for i, ch in enumerate(chapters, start=1):
+    asked = reused = retried = 0
+    total = len(chapters) + 1
+
+    book = book_pack(code_map, c, read, names)
+    digest = _digest(book, read is not None)
+    if store.get("book", _key(repo, "book"), digest) is not None:
+        reused += 1
+    else:
+        entries = {e["id"] for e in book["entries"]}
+        classes = {x["id"] for x in book["classes"]}
+        got, again = await _ask(
+            model,
+            env,
+            P.BOOK_RULES,
+            book,
+            P.book_schema(),
+            lambda raw, final: N.check_book(raw, entries, classes, known, final=final),
+        )
+        retried += again
+        asked += 1
+        if got.value is not None:
+            store.put("book", _key(repo, "book"), digest, N.to_json(got))
+    if on_chapter is not None:
+        on_chapter(1, total)
+
+    parts = {p.id: names.get(p.id, p.name) for p in c.parts}
+    for i, ch in enumerate(chapters, start=2):
         assert ch.entry is not None
-        pack = chapter_pack(ch, read, scopes)
+        pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""))
         digest = _digest(pack, read is not None)
-        if store.get(KIND, _key(repo, ch.entry), digest) is not None:
+        key = _key(repo, f"chapter:{ch.entry}")
+        if store.get("chapter", key, digest) is not None:
             reused += 1
         elif pack["asked"]:
-            problems: list[str] = []
-            got = N.CheckedChapter()
-            for attempt in range(RETRIES + 1):
-                if attempt:
-                    retried += 1
-                raw = await model.run(
-                    system=P.SYSTEM,
-                    prompt=_prompt(pack, problems),
-                    tools=[],
-                    env=env,
-                    schema=P.SCHEMA,
-                    max_turns=MAX_TURNS,
-                )
-                got = N.check_chapter(raw, pack["asked"], known, final=attempt == RETRIES)
-                if not got.problems:
-                    break
-                problems = got.problems
-            store.put(KIND, _key(repo, ch.entry), digest, N.chapter_json(got))
-            asked_total += 1
+            want = pack["asked"]
+            got, again = await _ask(
+                model,
+                env,
+                P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP,
+                pack,
+                P.chapter_schema(),
+                lambda raw, final, want=want: N.check_chapter(raw, want, known, final=final),  # type: ignore[misc]
+            )
+            retried += again
+            asked += 1
+            if got.value is not None:
+                store.put("chapter", key, digest, N.to_json(got))
         if on_chapter is not None:
-            on_chapter(i, len(chapters))
-    return {"chapters": len(chapters), "asked": asked_total, "reused": reused, "retried": retried}
+            on_chapter(i, total)
+    return {"chapters": len(chapters), "asked": asked, "reused": reused, "retried": retried}
+
+
+_BOOK_PARTS = {
+    "intro": ("product", "use_cases", "glossary", "stack"),
+    "architecture": ("design",),
+    "data": ("data",),
+}
 
 
 def attach(
@@ -171,24 +311,50 @@ def attach(
     repo: str,
     read: Reader,
     scopes: ScopeReader | None = None,
+    code_map: CodeMap | None = None,
+    feature_names: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """章の見た目（course_chapter_view の形）に、残っている説明を付ける。中身が変わっていたら付けない。"""
+    """章の見た目（course_chapter_view の形）に、残っている AI の文（ai）を付ける。中身が変わっていたら付けない。"""
     consent = store.consent(repo)
-    if chapter.entry is None or consent is None:
+    if consent is None:
         return view
     src = read if consent else None
-    digest = _digest(chapter_pack(chapter, src, scopes), src is not None)
-    saved = store.get(KIND, _key(repo, chapter.entry), digest)
+    if chapter.kind in _BOOK_PARTS:
+        if code_map is None:
+            return view
+        c = course(code_map)
+        saved = store.get(
+            "book",
+            _key(repo, "book"),
+            _digest(book_pack(code_map, c, src, feature_names or {}), src is not None),
+        )
+        if not saved:
+            return view
+        ai: dict[str, Any] = {k: saved.get(k) for k in _BOOK_PARTS[chapter.kind]}
+        if "use_cases" in ai:
+            by_entry = {ch.entry: ch.id for ch in c.chapters if ch.entry}
+            same = {e: p.chapters[0] for p in c.parts for e in p.same_shape if p.chapters}
+            ai["use_cases"] = [
+                {**u, "chapter": by_entry.get(u["entry"]) or same.get(u["entry"])}
+                for u in ai["use_cases"] or []
+            ]
+        return {**view, "ai": {**ai, "unverified": saved.get("unverified", []), "origin": "llm"}}
+    if chapter.entry is None:
+        return view
+    pack = chapter_pack(chapter, src, scopes)
+    saved = store.get(
+        "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(pack, src is not None)
+    )
     if not saved:
         return view
-    texts = saved.get("steps", {})
+    texts = {s["step"]: s for s in saved.get("steps", [])}
     steps = []
     for s in view["steps"]:
-        t = texts.get(str(s["order"]))
-        steps.append({**s, "text": t} if t else s)
-    narration = {
-        "summary": saved.get("summary"),
-        "summary_unverified": saved.get("summary_unverified", []),
-        "origin": "llm",
+        t = texts.get(s["order"])
+        steps.append({**s, "ai": {k: t[k] for k in ("what", "why", "tip")}} if t else s)
+    ai = {k: saved.get(k) for k in ("intro", "prerequisites", "flow", "pitfalls", "questions")}
+    return {
+        **view,
+        "steps": steps,
+        "ai": {**ai, "unverified": saved.get("unverified", []), "origin": "llm"},
     }
-    return {**view, "steps": steps, "narration": narration}

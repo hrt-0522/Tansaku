@@ -9,7 +9,7 @@ LLM は使わない（各歩の説明の文と機能の名前は、後で裏の�
 - data：大事なデータ（多くの章で使われるクラス）
 - f1, f2, …：機能ごとの章。入口から呼ばれる順に 1 歩ずつ（ウォークスルー）。小さい流れから
 - shared：付録 共通の部品
-- gaps：付録 地図で追えないところ
+- gaps：付録 たどれないところ
 
 抜けを出さない：候補の入口から届く関数は、どれかの機能の章か共通の部品の付録で、必ず 1 回は説明される。
 """
@@ -431,7 +431,7 @@ def _gaps(code_map: CodeMap, feature_chapters: list[Chapter], order: int) -> Cha
         "gaps",
         order,
         "gaps",
-        "付録：地図で追えないところ",
+        "付録：たどれないところ",
         items=items,
         metrics={"unresolved": len(items), "unreachable": len(unreachable_functions(code_map))},
     )

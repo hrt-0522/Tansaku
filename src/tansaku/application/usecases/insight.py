@@ -517,13 +517,25 @@ async def _build(
     def chapter_tick(i: int, n: int) -> None:
         steps.set("chapters", "running", done=i, total=n)
 
+    ov = store.get(
+        "overview", _key(repo, "repo"), _overview_digest(list(digests.values()), _readme(src))
+    )
+    names = {k: v["name"] for k, v in (ov or {}).get("features", {}).items()}
     told = await narrator.narrate(
-        code_map, model, store, env, repo=repo, read=src, scopes=scopes, on_chapter=chapter_tick
+        code_map,
+        model,
+        store,
+        env,
+        repo=repo,
+        read=src,
+        scopes=scopes,
+        feature_names=names,
+        on_chapter=chapter_tick,
     )
     steps.set(
         "chapters",
         "done",
-        note=f"{told['chapters']} 章のうち {told['asked']} 章を書きました"
+        note=f"本の前半と {told['chapters']} 章のうち、{told['asked']} か所を書きました"
         + (f"・{told['reused']} 章は前の説明を使い回し" if told["reused"] else ""),
     )
     steps.set("save", "running")

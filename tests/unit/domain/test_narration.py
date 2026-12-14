@@ -1,49 +1,125 @@
-"""教科書の各歩の説明（Narrator の出力）を地図と照らす決まり（Issue #145）。"""
+"""教科書の AI の文（語り役 Narrator の出力）を確かめる決まり（Issue #145・#152）。"""
+
+from typing import Any
 
 from tansaku.domain import narration as N
 
 
-def test_頼んだ歩みに1つずつ日本語で答えたら通す() -> None:
-    raw = {
-        "summary": "注文を受け付けて保存する流れです。",
-        "steps": [
-            {"step": 1, "text": "`create_order` が注文を受け取ります。"},
-            {"step": 2, "text": "DB のセッションを用意します。"},
+def chapter(**over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "intro": "利用者がメールとパスワードでログインすると、トークンが返ります。",
+        "prerequisites": [
+            {"term": "JWT", "explain": "署名つきの文字列で、ログインした人を表します。"}
         ],
+        "steps": [
+            {
+                "step": 1,
+                "what": "`create_order` が注文を受け取ります。",
+                "why": "入口を薄く保つためです。",
+                "tip": "",
+            },
+            {
+                "step": 2,
+                "what": "DB のセッションを用意します。",
+                "why": "",
+                "tip": "with 文で後片付けをします。",
+            },
+        ],
+        "flow": "注文はフォームから入り、検査され、保存されます。",
+        "pitfalls": ["例外は入口でまとめて返します。"],
+        "questions": [{"q": "注文が空のときはどうなりますか。", "a": "400 を返して終わります。"}],
     }
-    got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
+    base.update(over)
+    return base
+
+
+def test_機能の章は_はじめに_前提_各歩_流れ_つまずき_問いを持つ() -> None:
+    got = N.check_chapter(chapter(), [1, 2], {"create_order"}, final=False)
     assert got.problems == []
-    assert got.summary == "注文を受け付けて保存する流れです。"
-    assert [(t.step, t.text, t.unverified) for t in got.steps] == [
-        (1, "`create_order` が注文を受け取ります。", ()),
-        (2, "DB のセッションを用意します。", ()),
-    ]
+    assert got.value is not None
+    assert [s["step"] for s in got.value["steps"]] == [1, 2]
+    assert got.value["steps"][0]["why"] == "入口を薄く保つためです。"
+    assert got.value["prerequisites"][0]["term"] == "JWT"
+    assert N.to_json(got)["origin"] == "llm"
 
 
-def test_答えの無い歩み_頼んでいない歩み_長すぎる_日本語でないは問題にする() -> None:
-    raw = {
-        "summary": "流れです。",
-        "steps": [
-            {"step": 1, "text": "x" * (N.MAX_STEP_TEXT + 1)},
-            {"step": 9, "text": "知らない歩みです。"},
-            {"step": 3, "text": "only english"},
-        ],
-    }
+def test_答えの無い歩み_頼んでいない歩み_長すぎ_日本語でないは頼み直す() -> None:
+    raw = chapter(
+        steps=[
+            {"step": 1, "what": "x" * 600, "why": "", "tip": ""},
+            {"step": 9, "what": "知らない歩みです。", "why": "", "tip": ""},
+            {"step": 3, "what": "only english", "why": "", "tip": ""},
+        ]
+    )
     got = N.check_chapter(raw, [1, 2, 3], set(), final=False)
     text = "\n".join(got.problems)
-    assert "長すぎる" in text and "頼んでいない歩み：9" in text
-    assert "日本語" in text and "答えの無い歩み：2" in text
-    assert got.steps == []
+    assert got.value is None
+    assert "長すぎる" in text and "9" in text and "日本語" in text and "答えの無い歩み：2" in text
 
 
-def test_地図に無い名前は_最後の回だけ印を付けて残す() -> None:
-    raw = {"summary": "流れです。", "steps": [{"step": 1, "text": "`ghost` を呼びます。"}]}
-    first = N.check_chapter(raw, [1], {"real"}, final=False)
-    assert first.steps == [] and "ghost" in first.problems[0]
-    last = N.check_chapter(raw, [1], {"real"}, final=True)
-    assert last.steps[0].unverified == ("ghost",)
+def test_無い名前_作りの話_口語は頼み直し_最後の回は印を付けて残す() -> None:
+    raw = chapter(intro="地図によると `ghost` を呼ぶんだよね。")
+    first = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
+    joined = "\n".join(first.problems)
+    assert first.value is None
+    assert "ghost" in joined and "作りの話" in joined and "口語" in joined
+    last = N.check_chapter(raw, [1, 2], {"create_order"}, final=True)
+    assert last.value is not None and last.unverified == ["ghost"]
 
 
-def test_形が違えば全部やり直し() -> None:
-    got = N.check_chapter({"oops": 1}, [1], set(), final=False)
-    assert got.problems and got.summary is None and got.steps == []
+def book(**over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "product": {
+            "purpose": "品物の注文を受け付ける Web API です。",
+            "problem": "店の注文を手作業で受けていた手間を減らします。",
+            "users": "店の画面と、外のサービスが使います。",
+        },
+        "use_cases": [
+            {
+                "title": "注文する",
+                "story": "利用者が品物を選んで注文します。",
+                "entry": "app.main.create",
+            }
+        ],
+        "glossary": [{"term": "注文", "meaning": "品物と数をまとめたものです。"}],
+        "stack": [{"name": "FastAPI", "role": "HTTP の入口を作る道具です。"}],
+        "design": {
+            "idea": "入口・処理・データの 3 つの層に分けています。",
+            "journey": "リクエストは入口で受け取られ、処理の層で検査され、DB に保存されます。",
+            "where_to_add": "新しい入口は routers に足します。",
+            "cautions": ["処理の層から入口を呼ばないようにします。"],
+        },
+        "data": [
+            {
+                "class": "app.models.Order",
+                "represents": "1 件の注文を表します。",
+                "fields": "品物と数を持ちます。",
+                "lifecycle": "入口で作られ、保存されます。",
+            }
+        ],
+    }
+    base.update(over)
+    return base
+
+
+def test_本の前半は_目的_使い方_用語_技術_設計_データを持つ() -> None:
+    got = N.check_book(book(), {"app.main.create"}, {"app.models.Order"}, set(), final=False)
+    assert got.problems == []
+    assert got.value is not None
+    assert got.value["use_cases"][0]["entry"] == "app.main.create"
+    assert got.value["data"][0]["class"] == "app.models.Order"
+
+
+def test_使い方の入口とデータのクラスは_本当にあるものだけ() -> None:
+    raw = book(use_cases=[{"title": "注文する", "story": "注文します。", "entry": "app.ghost"}])
+    got = N.check_book(raw, {"app.main.create"}, {"app.models.Order"}, set(), final=False)
+    assert got.value is None
+    assert any("app.ghost" in p for p in got.problems)
+
+
+def test_答えの形は_確かめる決まりと同じものから作る() -> None:
+    s = N.schema(N.CHAPTER_SPEC)
+    assert s["required"] == ["intro", "prerequisites", "steps", "flow", "pitfalls", "questions"]
+    step = s["properties"]["steps"]["items"]
+    assert step["properties"]["step"] == {"type": "integer"}
+    assert N.schema(N.BOOK_SPEC)["properties"]["use_cases"]["maxItems"] == 6

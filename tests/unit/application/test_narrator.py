@@ -1,4 +1,4 @@
-"""教科書の語り役（Narrator。Issue #145）：章ごとに各歩の説明を頼む。何を頼むかはプログラムが決める。"""
+"""教科書の語り役（Narrator。Issue #145・#152）：本の前半を 1 回、機能の章ごとに 1 回頼む。偽物の LLM で確かめる。"""
 
 import asyncio
 import json
@@ -28,6 +28,61 @@ def _read(rel: str) -> str:
     return (SAMPLE / rel).read_text()
 
 
+def chapter_answer(task: dict[str, Any], bad: bool) -> dict[str, Any]:
+    return {
+        "intro": "注文を受け付けると、保存した結果が返ります。",
+        "prerequisites": [
+            {"term": "依存の注入", "explain": "必要な部品を外から渡してもらう書き方です。"}
+        ],
+        "steps": [
+            {
+                "step": n,
+                "what": "`ghost` を呼びます。" if bad else f"{n} 番目の関数が働きます。",
+                "why": "入口を薄く保つためです。",
+                "tip": "",
+            }
+            for n in task["asked"]
+        ],
+        "flow": "入力は検査され、保存され、結果が返ります。",
+        "pitfalls": ["例外の扱いに気を付けます。"],
+        "questions": [{"q": "空の注文はどうなりますか。", "a": "例外になります。"}],
+    }
+
+
+def book_answer(task: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "product": {
+            "purpose": "品物と注文を扱う Web API です。",
+            "problem": "注文の手作業を減らします。",
+            "users": "店の画面から使います。",
+        },
+        "use_cases": [
+            {
+                "title": "注文する",
+                "story": "品物を選んで注文します。",
+                "entry": task["entries"][0]["id"],
+            }
+        ],
+        "glossary": [{"term": "注文", "meaning": "品物と数をまとめたものです。"}],
+        "stack": [{"name": "FastAPI", "role": "HTTP の入口を作ります。"}],
+        "design": {
+            "idea": "入口と処理を分けています。",
+            "journey": "リクエストは入口から処理へ進み、保存されます。",
+            "where_to_add": "新しい入口は routers に足します。",
+            "cautions": [],
+        },
+        "data": [
+            {
+                "class": c["id"],
+                "represents": "注文を表します。",
+                "fields": "品物を持ちます。",
+                "lifecycle": "入口で作られます。",
+            }
+            for c in task["classes"][:1]
+        ],
+    }
+
+
 class FakeNarrator:
     def __init__(self, broken_once: bool = False) -> None:
         self.runs: list[dict[str, Any]] = []
@@ -45,55 +100,52 @@ class FakeNarrator:
     ) -> dict[str, Any]:
         task = json.loads(prompt.split(uc.TASK_MARK, 1)[1])
         self.runs.append({"system": system, "task": task, "schema": schema, "prompt": prompt})
+        if task["kind"] == "book":
+            return book_answer(task)
         bad = self.broken_once
         self.broken_once = False
-        return {
-            "summary": "入口から順に処理が進みます。",
-            "steps": [
-                {"step": n, "text": "`ghost` を呼びます。" if bad else f"{n} 歩目の働きです。"}
-                for n in task["asked"]
-            ],
-        }
+        return chapter_answer(task, bad)
 
 
 def _narrate(
     code_map: CodeMap, model: FakeNarrator, store: MemoryInsightStore, read: Any = _read
 ) -> dict[str, int]:
     return asyncio.run(
-        uc.narrate(
-            code_map,
-            model,
-            store,
-            {},
-            repo=REPO,
-            read=read,
-            scopes=TreeSitterScopeReader(),
-        )
+        uc.narrate(code_map, model, store, {}, repo=REPO, read=read, scopes=TreeSitterScopeReader())
     )
 
 
-def test_機能の章ごとに1回_この章で説明する歩みだけを頼む(code_map: CodeMap) -> None:
-    store = MemoryInsightStore()
+def chapter_runs(model: FakeNarrator) -> list[dict[str, Any]]:
+    return [r for r in model.runs if r["task"]["kind"] == "chapter"]
+
+
+def test_本の前半を1回_機能の章ごとに1回_この章で説明する関数だけを頼む(code_map: CodeMap) -> None:
     model = FakeNarrator()
-    got = _narrate(code_map, model, store)
+    got = _narrate(code_map, model, MemoryInsightStore())
     feats = [ch for ch in course(code_map).chapters if ch.kind == "feature"]
-    assert len(model.runs) == len(feats) == got["chapters"]
-    first = model.runs[1]["task"]  # POST /orders
-    explain = [s.order for s in feats[1].steps if s.status == "explain"]
-    assert first["asked"] == explain
-    step1 = first["steps"][0]
-    assert step1["source"].startswith("17|")  # 行の番号つきの本文
+    assert model.runs[0]["task"]["kind"] == "book"
+    assert len(chapter_runs(model)) == len(feats) == got["chapters"]
+    task = chapter_runs(model)[1]["task"]  # POST /orders
+    assert task["asked"] == [s.order for s in feats[1].steps if s.status == "explain"]
+    step1 = task["steps"][0]
+    assert step1["source"].startswith("17|")
     assert step1["exits"] == ["return svc.place(payload)"]
-    assert model.runs[0]["schema"]["required"] == ["summary", "steps"]
+    assert "intro" in chapter_runs(model)[0]["schema"]["required"]
+    book = model.runs[0]["task"]
+    assert book["entries"] and book["features"]
+    assert (
+        "読む人" in model.runs[0]["system"] and "地図" in model.runs[0]["system"]
+    )  # 作りの話を書かない決まり
 
 
 def test_ソースを送らないときは本文を入れない(code_map: CodeMap) -> None:
     model = FakeNarrator()
     _narrate(code_map, model, MemoryInsightStore(), read=None)
-    assert all("source" not in s for r in model.runs for s in r["task"]["steps"])
+    assert all("source" not in s for r in chapter_runs(model) for s in r["task"]["steps"])
+    assert "readme" not in model.runs[0]["task"]
 
 
-def test_説明は章の歩みに_AI_の印つきで付く(code_map: CodeMap) -> None:
+def test_文は章と各歩に_AI_の印つきで付く(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     store.set_consent(REPO, True)
     _narrate(code_map, FakeNarrator(), store)
@@ -101,28 +153,40 @@ def test_説明は章の歩みに_AI_の印つきで付く(code_map: CodeMap) ->
     ch = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
     view = {
         "id": ch.id,
-        "entry": ch.entry,
+        "kind": "feature",
         "steps": [{"order": s.order, "status": s.status} for s in ch.steps],
     }
     out = uc.attach(view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
-    assert out["narration"]["summary"] == "入口から順に処理が進みます。"
-    assert out["narration"]["origin"] == "llm"
-    first = out["steps"][0]
-    assert first["text"] == {"text": "1 歩目の働きです。", "unverified": [], "origin": "llm"}
-    shared = next(s for s in out["steps"] if s["status"] == "shared")
-    assert "text" not in shared
-    # 許可を「送らない」に変えると、本文を入れた説明は出さない
+    assert out["ai"]["intro"] == "注文を受け付けると、保存した結果が返ります。"
+    assert out["ai"]["origin"] == "llm"
+    assert out["steps"][0]["ai"] == {
+        "what": "1 番目の関数が働きます。",
+        "why": "入口を薄く保つためです。",
+        "tip": "",
+    }
+    assert "ai" not in next(s for s in out["steps"] if s["status"] == "shared")
+    intro = next(x for x in c.chapters if x.kind == "intro")
+    head = uc.attach(
+        {"id": "intro", "kind": "intro", "steps": []},
+        intro,
+        store,
+        repo=REPO,
+        read=_read,
+        code_map=code_map,
+    )
+    assert head["ai"]["product"]["purpose"] == "品物と注文を扱う Web API です。"
+    assert head["ai"]["use_cases"][0]["chapter"]  # 使い方から機能の章へつなぐ
     store.set_consent(REPO, False)
     again = uc.attach(view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
-    assert "narration" not in again
+    assert "ai" not in again
 
 
-def test_地図に無い名前を書いたら_誤りを添えて1回頼み直す(code_map: CodeMap) -> None:
+def test_無い名前を書いたら_誤りを添えて1回頼み直す(code_map: CodeMap) -> None:
     model = FakeNarrator(broken_once=True)
     _narrate(code_map, model, MemoryInsightStore())
     feats = [ch for ch in course(code_map).chapters if ch.kind == "feature"]
-    assert len(model.runs) == len(feats) + 1
-    assert "ghost" in model.runs[1]["prompt"]
+    assert len(chapter_runs(model)) == len(feats) + 1
+    assert "ghost" in chapter_runs(model)[1]["prompt"]
 
 
 def test_同じ中身なら使い回し_LLM_を呼ばない(code_map: CodeMap) -> None:
@@ -130,4 +194,4 @@ def test_同じ中身なら使い回し_LLM_を呼ばない(code_map: CodeMap) -
     _narrate(code_map, FakeNarrator(), store)
     again = FakeNarrator()
     got = _narrate(code_map, again, store)
-    assert again.runs == [] and got["reused"] == got["chapters"]
+    assert again.runs == [] and got["reused"] == got["chapters"] + 1

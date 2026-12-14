@@ -479,6 +479,17 @@ span.mod-file { color: #6b7280; cursor: default; }
 .walk-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .walk-code { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 code.warn { color: #b3261e; }
+/* 教科書の本文（Issue #152） */
+.book { line-height: 1.9; margin: 0 0 6px; }
+.ai-note h3 { font-size: 14px; margin: 10px 0 2px; }
+.book-terms { margin: 0; display: grid; gap: 8px; }
+.book-terms dt { font-weight: 600; }
+.book-terms dd { margin: 2px 0 0; line-height: 1.8; color: var(--ink2); }
+.book-cases { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; }
+.book-q { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.book-q summary { cursor: pointer; }
+.walk-ai { display: flex; flex-direction: column; gap: 4px; }
+.walk-tip { margin: 0; background: #fff8e6; border-radius: 6px; padding: 4px 8px; line-height: 1.7; }
 
 /* 層の依存の図（Issue #155）。線は本数で太さを変え、指した線のほかは薄くする */
 .layer-svg { display: block; width: 100%; height: auto; margin: 0 auto; }

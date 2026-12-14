@@ -19,7 +19,7 @@ const course: Course = {
     { id: "f1", order: 3, kind: "feature", title: "GET /health", part: "fastapi:app.main", entry: "app.main.health", steps: 1, metrics: { new: 1, reach: 1 } },
     { id: "f2", order: 4, kind: "feature", title: "POST /orders", part: "fastapi:app.main", entry: "app.main.create", steps: 3, metrics: { new: 2, reach: 3 } },
     { id: "shared", order: 5, kind: "shared", title: "付録：共通の部品", part: null, entry: null, steps: 0, metrics: {} },
-    { id: "gaps", order: 6, kind: "gaps", title: "付録：地図で追えないところ", part: null, entry: null, steps: 0, metrics: { unresolved: 0, unreachable: 3 } },
+    { id: "gaps", order: 6, kind: "gaps", title: "付録：たどれないところ", part: null, entry: null, steps: 0, metrics: { unresolved: 0, unreachable: 3 } },
   ],
 };
 
@@ -41,10 +41,18 @@ const step = (o: Partial<CourseChapter["steps"][number]>) => ({
 
 const f2: CourseChapter = {
   ...course.chapters[4],
-  narration: { summary: "注文を受けて保存する流れです。", summary_unverified: [], origin: "llm" },
+  ai: {
+    unverified: [],
+    origin: "llm",
+    intro: "注文を受けて保存する流れです。",
+    prerequisites: [{ term: "依存の注入", explain: "部品を外から渡す書き方です。" }],
+    flow: "入力は検査され、保存されます。",
+    pitfalls: ["空の注文に気を付けます。"],
+    questions: [{ q: "空の注文はどうなりますか。", a: "例外で止まります。" }],
+  },
   items: [],
   steps: [
-    step({ blocks: [{ kind: "if", line: 11, line_end: 12, depth: 0, label: "if not payload" }], exits: [{ kind: "raise", line: 12, text: "raise ValueError" }], text: { text: "注文を受け取ります。", unverified: [], origin: "llm" } }),
+    step({ blocks: [{ kind: "if", line: 11, line_end: 12, depth: 0, label: "if not payload" }], exits: [{ kind: "raise", line: 12, text: "raise ValueError" }], ai: { what: "注文を受け取ります。", why: "入口を薄くするためです。", tip: "デコレーターで URL を結びます。" } }),
     step({ order: 2, node_id: "app.db.get", depth: 1, via: "app.main.create", call_line: 13, status: "explained", ref: "f1", branch: { kind: "if", line: 11, label: "if not payload" } }),
     step({ order: 3, node_id: "app.util.log", depth: 1, via: "app.main.create", status: "shared", ref: "shared" }),
   ],
@@ -77,6 +85,11 @@ test("機能の章は、歩みを呼ばれる順に、分かれ道・出口・AI
   render(<CourseView mapId="m" chapter="f2" onChapter={onChapter} onOpen={() => {}} />);
   expect(await screen.findByText("注文を受けて保存する流れです。")).toBeInTheDocument();
   expect(screen.getByText("注文を受け取ります。")).toBeInTheDocument();
+  expect(screen.getByText("入口を薄くするためです。")).toBeInTheDocument();
+  expect(screen.getByText("デコレーターで URL を結びます。")).toBeInTheDocument();
+  expect(screen.getByText("依存の注入")).toBeInTheDocument();
+  expect(screen.getByText("入力は検査され、保存されます。")).toBeInTheDocument();
+  expect(screen.getByText("空の注文はどうなりますか。")).toBeInTheDocument();
   expect(screen.getAllByText("if not payload").length).toBeGreaterThan(0);
   expect(screen.getByText("raise ValueError")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /第 3 章で説明済み/ }));
@@ -90,4 +103,28 @@ test("読み終えた印をサーバーに残し、次の章へ進める", async
   await userEvent.click(await screen.findByRole("button", { name: /読み終えた/ }));
   await waitFor(() => expect(api.putProgress).toHaveBeenCalledWith("m", "course.read", ["f2"]));
   expect(onChapter).toHaveBeenCalledWith("shared");
+});
+
+
+test("第 0 章は、プロダクトの目的・使い方（章へつなぐ）・用語集・技術を出す", async () => {
+  const onChapter = vi.fn();
+  vi.spyOn(api, "chapter").mockResolvedValue({
+    ...course.chapters[0],
+    steps: [],
+    items: [],
+    ai: {
+      unverified: [],
+      origin: "llm",
+      product: { purpose: "注文を受け付ける API です。", problem: "手作業を減らします。", users: "店が使います。" },
+      use_cases: [{ title: "注文する", story: "品物を選んで注文します。", entry: "app.main.create", chapter: "f2" }],
+      glossary: [{ term: "注文", meaning: "品物と数のまとまりです。" }],
+      stack: [{ name: "FastAPI", role: "HTTP の入口を作ります。" }],
+    },
+  });
+  render(<CourseView mapId="m" chapter="intro" onChapter={onChapter} onOpen={() => {}} />);
+  expect(await screen.findByText("注文を受け付ける API です。")).toBeInTheDocument();
+  expect(screen.getByText("品物と数のまとまりです。")).toBeInTheDocument();
+  expect(screen.getByText("FastAPI")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "この使い方の章を読む" }));
+  expect(onChapter).toHaveBeenCalledWith("f2");
 });

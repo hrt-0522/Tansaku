@@ -231,7 +231,26 @@ export type ChatAnswer = {
 
 
 // ロードマップの教科書（Issue #139・#144・#145、docs/design/course.md）
-export type CourseStepText = { text: string; unverified: string[]; origin: "llm" };
+export type StepAi = { what: string; why: string; tip: string };
+export type ChapterAi = {
+  unverified: string[];
+  origin: "llm";
+  // 機能の章
+  intro?: string;
+  prerequisites?: { term: string; explain: string }[];
+  flow?: string;
+  pitfalls?: string[];
+  questions?: { q: string; a: string }[];
+  // 第 0 章
+  product?: { purpose: string; problem: string; users: string };
+  use_cases?: { title: string; story: string; entry: string; chapter: string | null }[];
+  glossary?: { term: string; meaning: string }[];
+  stack?: { name: string; role: string }[];
+  // 第 1 章
+  design?: { idea: string; journey: string; where_to_add: string; cautions: string[] };
+  // 第 2 章
+  data?: { class: string; represents: string; fields: string; lifecycle: string }[];
+};
 export type CourseStep = {
   order: number;
   node_id: string;
@@ -248,7 +267,7 @@ export type CourseStep = {
   blocks?: { kind: string; line: number; line_end: number; depth: number; label: string }[];
   exits?: { kind: string; line: number; text: string }[];
   branch?: { kind: string; line: number; label: string } | null;
-  text?: CourseStepText;
+  ai?: StepAi;
 };
 export type CourseItem = {
   order: number;
@@ -282,7 +301,7 @@ export type Course = {
 export type CourseChapter = Omit<ChapterHead, "steps"> & {
   steps: CourseStep[];
   items: CourseItem[];
-  narration?: { summary: string | null; summary_unverified: string[]; origin: "llm" };
+  ai?: ChapterAi;
 };
 
 export class ApiError extends Error {

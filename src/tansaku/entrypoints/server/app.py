@@ -457,7 +457,17 @@ def create_app(
         try:
             view = ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
             ch = next(c for c in course(loaded.code_map).chapters if c.id == chapter_id)
-            return narrator.attach(view, ch, notes, repo=loaded.repo, read=read, scopes=scopes)
+            names = {k: v["name"] for k, v in (insight_view(loaded).get("features") or {}).items()}
+            return narrator.attach(
+                view,
+                ch,
+                notes,
+                repo=loaded.repo,
+                read=read,
+                scopes=scopes,
+                code_map=loaded.code_map,
+                feature_names=names,
+            )
         except KeyError:
             raise ApiError(404, "chapter_not_found", f"教科書に無い章：{chapter_id}") from None
 
