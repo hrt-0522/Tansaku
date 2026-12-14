@@ -180,6 +180,36 @@ def test_新しく説明する関数の無い入口は_同じ形の入口とし�
     assert every == {"app.api.create", "app.api.read", "app.api.health", "app.services.place"}
 
 
+def test_機能の章は入口の層の順_受け口_起動_そのほか_移行() -> None:
+    """外から呼ばれる受け口を先に読む。同じ段の中は届く関数の少ない順（Issue #223）。"""
+    m = sample()
+    m.nodes += [
+        mod("app.seed"),
+        fn("app.seed.main"),
+        fn("app.services.export"),
+        mod("app.migrations"),
+        mod("app.migrations.v1"),
+        fn("app.migrations.v1.upgrade"),
+    ]
+    m.edges.append(call("app.seed.main", "app.db.save", 2))
+    m.entry_points += [
+        # 小さい入口ほど前に来ていたので、受け口より前に出てしまっていた
+        EntryPoint("app.services.export", "library", "public_api"),
+        EntryPoint("app.seed.main", "script", "script"),
+        EntryPoint("app.migrations.v1.upgrade", "alembic", "migration"),
+    ]
+    c = course(m)
+    entries = [ch.entry for ch in c.chapters if ch.kind == "feature"]
+    routes = {"app.api.create", "app.api.read", "app.api.health"}
+    assert set(entries[:3]) == routes
+    assert entries[3:] == [
+        "app.seed.main",
+        "app.services.export",
+        "app.migrations.v1.upgrade",
+    ]
+    assert c.unexplained == []
+
+
 def test_DB_の移行は製品の機能より後ろ() -> None:
     m = sample()
     m.nodes += [mod("app.migrations"), mod("app.migrations.v1"), fn("app.migrations.v1.upgrade")]

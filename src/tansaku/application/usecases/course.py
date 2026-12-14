@@ -122,6 +122,17 @@ class Course:
 # 製品の機能より後ろに回す入口（DB の移行は 1 本ずつ小さく、先に並ぶと本筋が見えない）
 LATER_FRAMEWORKS = frozenset({"alembic"})
 
+# 入口の層（Issue #223）。外から呼ばれる受け口を先に、起動の入口、そのほか（公開 API・検査など）の順
+_ENTRY_TIER = {"route": 0, "command": 0, "script": 1, "main": 1}
+_OTHER_TIER = 2
+
+
+def entry_tier(ep: EntryPoint) -> int:
+    """機能の章を並べる段。小さいほど先。DB の移行は 3（いちばん後ろ）。"""
+    if ep.framework in LATER_FRAMEWORKS:
+        return 3
+    return _ENTRY_TIER.get(ep.kind, _OTHER_TIER)
+
 
 def _entry_title(ep: EntryPoint, node_id: str) -> str:
     if ep.framework in LATER_FRAMEWORKS and ep.kind == "migration":
@@ -266,7 +277,7 @@ def _build(code_map: CodeMap) -> Course:
     part_order = sorted(
         by_feature,
         key=lambda p: (
-            framework.get(p) in LATER_FRAMEWORKS,
+            min(entry_tier(cand.by_node[n]) for n in by_feature[p]),
             # 移行の中では、移行を流す仕組み（env）を先に読む。バージョンの章はそのあと
             cand.by_node[by_feature[p][0]].kind == "migration",
             len(cand.reaches[by_feature[p][0]]),
