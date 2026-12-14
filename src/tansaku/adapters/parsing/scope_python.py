@@ -7,12 +7,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
+from collections import OrderedDict
 from collections.abc import Iterator
 
 import tree_sitter_python
-from tree_sitter import Language, Node, Parser
+from tree_sitter import Language, Node, Parser, Tree
 
 from tansaku.languages.python.scope import (
     AttrUse,
@@ -72,9 +74,16 @@ def _targets(n: Node | None) -> Iterator[Node]:
 
 
 def _find(root: Node, start: int, end: int) -> Node | None:
-    """行の範囲に合う定義。地図の行は decorator から始まることもあるので、終わりの行で合わせる。"""
+    """行の範囲に合う定義。地図の行は decorator から始まることもあるので、終わりの行で合わせる。
+
+    探す範囲にかかる節だけをたどる（全部の節はたどらない。Issue #218）。
+    """
     best: Node | None = None
-    for n in _walk(root):
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        if n.end_point[0] + 1 < start or _line(n) > end:
+            continue
         if (
             n.type in _DEFS
             and n.end_point[0] + 1 == end
@@ -82,6 +91,7 @@ def _find(root: Node, start: int, end: int) -> Node | None:
             and (best is None or _line(n) < _line(best))
         ):
             best = n
+        stack.extend(n.children)
     return best
 
 
@@ -460,11 +470,18 @@ def _class(node: Node) -> ClassScope:
     return out
 
 
+_SEEN_MAX = 4096  # 覚えておく答えの数（古いものから捨てる）
+_TREES_MAX = 32  # スレッドごとに覚えておく構文木の数
+
+
 class TreeSitterScopeReader:
     """構文解析器はスレッドごとに持つ。1 つを同時に使うと落ちる（Issue #180）。"""
 
     def __init__(self) -> None:
         self._local = threading.local()
+        # （中身・範囲）ごとの答え。同じ中身なら同じ答えなので、章を開くたびに読み直さない（Issue #218）
+        self._seen: OrderedDict[tuple[bytes, int, int], Scope | None] = OrderedDict()
+        self._lock = threading.Lock()
 
     def _parser(self) -> Parser:
         p: Parser | None = getattr(self._local, "parser", None)
@@ -473,9 +490,36 @@ class TreeSitterScopeReader:
             self._local.parser = p
         return p
 
+    def _tree(self, digest: bytes, data: bytes) -> Tree:
+        """同じ中身のファイルは 1 回だけ構文解析する。木はスレッドごとに持つ（Issue #180・#218）。"""
+        trees: OrderedDict[bytes, Tree] | None = getattr(self._local, "trees", None)
+        if trees is None:
+            trees = OrderedDict()
+            self._local.trees = trees
+        tree = trees.get(digest)
+        if tree is None:
+            tree = self._parser().parse(data)
+            trees[digest] = tree
+            while len(trees) > _TREES_MAX:
+                trees.popitem(last=False)
+        else:
+            trees.move_to_end(digest)
+        return tree
+
     def inside(self, text: str, line_start: int, line_end: int) -> Scope | None:
-        tree = self._parser().parse(text.encode())
+        data = text.encode()
+        key = (hashlib.blake2b(data, digest_size=16).digest(), line_start, line_end)
+        with self._lock:
+            if key in self._seen:
+                self._seen.move_to_end(key)
+                return self._seen[key]
+        tree = self._tree(key[0], data)
         node = _find(tree.root_node, line_start, line_end)
-        if node is None:
-            return None
-        return _function(node) if node.type == "function_definition" else _class(node)
+        got: Scope | None = None
+        if node is not None:
+            got = _function(node) if node.type == "function_definition" else _class(node)
+        with self._lock:
+            self._seen[key] = got
+            while len(self._seen) > _SEEN_MAX:
+                self._seen.popitem(last=False)
+        return got

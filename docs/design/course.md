@@ -100,6 +100,8 @@ meta:
 - `items[]`：`order`・`node_id`・`label`・`file`・`line`・`metrics`・`members`（機能の章・層のモジュール・クラスを使う章・部品が出てくる章・結べない理由）
 - `metrics`：機能の章 `new`・`reach`、全体の作り `violations`、データ `omitted`、たどれないところ `unresolved`・`unreachable`
 
+章を開くたびに同じものを作り直さない。教科書の組み立て・関数の中・できた章を数える指紋は地図ごとに覚え、解説の置き場はファイルが変わったときだけ読み直す（[ADR 0055](../adr/0055-remember-reads.md)）。
+
 ## 7. プログラムと LLM の分担
 
 | すること | するのは |

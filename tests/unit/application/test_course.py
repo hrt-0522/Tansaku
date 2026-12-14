@@ -267,6 +267,16 @@ def test_同じ地図ならいつも同じ() -> None:
     assert course(sample()) == course(sample())
 
 
+def test_同じ地図なら_作った教科書を使い回す() -> None:
+    """章を開くたびに何度も組み立てないように（Issue #218）。"""
+    m = sample()
+    first = course(m)
+    assert course(m) is first
+    # 地図の中身を入れ替えたら作り直す
+    m.nodes[:] = [Node(n.id, n.kind, n.name, n.path, 1, 9, n.parent) for n in m.nodes]
+    assert course(m) is not first
+
+
 def test_ステップに分かれ道と出口の行と_呼び出しの入る分かれ道を添える() -> None:
     from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
     from tansaku.application.usecases.course import chapter_outline
@@ -292,7 +302,7 @@ def test_ステップに分かれ道と出口の行と_呼び出しの入る分�
     assert "blocks" not in log  # 共通の部品のステップは中を出さない
 
 
-def test_各歩は呼ばれ方_呼び出しか依存か_を持つ() -> None:
+def test_各ステップは呼ばれ方_呼び出しか依存か_を持つ() -> None:
     from tansaku.entrypoints.composition import index
 
     c = course(index(Path(__file__).parents[2] / "fixtures" / "sample_repo"))

@@ -14,6 +14,8 @@ import asyncio
 import builtins
 import hashlib
 import json
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from typing import Any
@@ -29,6 +31,7 @@ from tansaku.application.usecases.course import (
     Course,
     chapter_outline,
     course,
+    snapshot,
 )
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain import insight as D
@@ -476,23 +479,57 @@ def written(
     read: Reader | None,
     scopes: ScopeReader | None = None,
 ) -> dict[str, int]:
-    """今の中身に合う文が残っている数（本の前半 1 と機能の章）。頼むものが無い章はできた数に入れる。"""
+    """今の中身に合う文が残っている数（本の前半 1 と機能の章）。頼むものが無い章はできた数に入れる。
+
+    章を開くたびに呼ばれるので、地図ごとに「何をどの指紋で探すか」を覚えておく（Issue #218）。
+    地図はソースを読み直すたびに作り直すので、同じ地図なら中身も同じ。
+    """
+    wanted = _wanted(code_map, repo, read, scopes)
+    done = sum(
+        1
+        for kind, key, digest in wanted
+        if digest is None or store.get(kind, key, digest) is not None
+    )
+    return {"done": done, "total": len(wanted)}
+
+
+_WANTED_MAX = 8
+_Wanted = list[tuple[str, str, str | None]]
+_wanted_seen: OrderedDict[
+    tuple[int, int, str, bool], tuple[CodeMap, object, tuple[Any, ...], _Wanted]
+]
+_wanted_seen = OrderedDict()
+_wanted_lock = threading.Lock()
+
+
+def _wanted(
+    code_map: CodeMap, repo: str, read: Reader | None, scopes: ScopeReader | None
+) -> _Wanted:
+    """数える物の（種類, 鍵, 指紋）。指紋が None なら頼むものが無く、できた数に入れる。"""
+    # 関数の中を読む役の有る無しで、章に添えるもの（出口など）が変わるので鍵に入れる
+    mark = (id(code_map), id(scopes), repo, read is not None)
+    snap = snapshot(code_map)
+    with _wanted_lock:
+        hit = _wanted_seen.get(mark)
+        if hit is not None and hit[0] is code_map and hit[1] is scopes and hit[2] == snap:
+            _wanted_seen.move_to_end(mark)
+            return hit[3]
     c = course(code_map)
-    chapters = [ch for ch in c.chapters if ch.kind == "feature"]
-    done = 0
-    book = book_pack(code_map, c, read, {})
-    if store.get("book", _key(repo, "book"), _digest(book, read is not None)) is not None:
-        done += 1
-    for ch in chapters:
+    out: _Wanted = [
+        ("book", _key(repo, "book"), _digest(book_pack(code_map, c, read, {}), read is not None))
+    ]
+    for ch in c.chapters:
+        if ch.kind != "feature":
+            continue
         assert ch.entry is not None
         pack = chapter_pack(ch, read, scopes, course_=c)
-        if not pack["asked"]:
-            done += 1
-            continue
-        key = _key(repo, f"chapter:{ch.entry}")
-        if store.get("chapter", key, _digest(pack, read is not None)) is not None:
-            done += 1
-    return {"done": done, "total": len(chapters) + 1}
+        digest = _digest(pack, read is not None) if pack["asked"] else None
+        out.append(("chapter", _key(repo, f"chapter:{ch.entry}"), digest))
+    with _wanted_lock:
+        _wanted_seen[mark] = (code_map, scopes, snap, out)
+        while len(_wanted_seen) > _WANTED_MAX:
+            _wanted_seen.popitem(last=False)
+    return out
 
 
 _BOOK_PARTS = {

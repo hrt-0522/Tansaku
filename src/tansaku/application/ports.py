@@ -276,7 +276,7 @@ class FrameworkAdapter(Protocol):
 class ScopeReader(Protocol):
     """読む役：1 つのファイルの文から、ある定義（行の範囲）の中身を取り出す（ADR 0048）。
 
-    見つからなければ None。
+    見つからなければ None。同じ答えを何度も返すことがあるので、呼ぶ側は書き換えない（Issue #218）。
     """
 
     def inside(self, text: str, line_start: int, line_end: int) -> Scope | None: ...

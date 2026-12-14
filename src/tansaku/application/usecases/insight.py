@@ -568,7 +568,7 @@ async def _build(
     steps.set("save", "running")
     done = total
     tick()
-    out = view(code_map, store, repo=repo, read=read, max_modules=max_modules)
+    out = view(code_map, store, repo=repo, read=read, max_modules=max_modules, scopes=scopes)
     steps.set("save", "done", note="画面に出しました")
     out["steps"] = [dict(s) for s in steps.items]
     return out

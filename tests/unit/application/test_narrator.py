@@ -323,6 +323,25 @@ def test_できた章の数を数える(code_map: CodeMap) -> None:
     assert uc.written(code_map, store, repo=REPO, read=None, scopes=scopes)["done"] == 0
 
 
+def test_同じ地図なら_できた章を数えるのに_2_回目はソースを読まない(code_map: CodeMap) -> None:
+    """章を開くたびに数え直すので、読む所を覚えておく（Issue #218）。"""
+    store = MemoryInsightStore()
+    scopes = TreeSitterScopeReader()
+    reads: list[str] = []
+
+    def counting(path: str) -> str:
+        reads.append(path)
+        return _read(path)
+
+    first = uc.written(code_map, store, repo=REPO, read=counting, scopes=scopes)
+    assert reads
+    reads.clear()
+    assert uc.written(code_map, store, repo=REPO, read=counting, scopes=scopes) == first
+    assert reads == []
+    # ソースを送らない形は別に数える
+    assert uc.written(code_map, store, repo=REPO, read=None, scopes=scopes)["done"] == 0
+
+
 def test_DB_の移行の章は_まとめた入口を両方渡す(code_map: CodeMap) -> None:
     from dataclasses import replace
 

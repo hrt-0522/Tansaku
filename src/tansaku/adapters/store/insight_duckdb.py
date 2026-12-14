@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -104,11 +106,47 @@ FROM insights WHERE kind = 'overview';
 
 
 class DuckDbInsightStore:
+    """解説の置き場。読むときは、ファイルが変わっていなければ覚えた中身から答える（Issue #218）。
+
+    ファイルは使うたびに開いて閉じる（ほかのプロセスも使えるように。ADR 0044）。開くのに
+    1 回 20 ミリ秒ほどかかり、章を 1 つ開くと 100 回ほど読むので、全部を 1 回で読んで覚える。
+    ほかのプロセスが書いたら、ファイルの更新時刻と大きさが変わるので読み直す。
+    """
+
     def __init__(self, path: Path | str, *, wait_seconds: float = WAIT_SECONDS) -> None:
         self.path = str(path)
         self.wait_seconds = wait_seconds
+        self._lock = threading.Lock()
+        self._stamp: tuple[Any, ...] | None = None
+        self._rows: dict[tuple[str, str], tuple[str, str]] = {}  # (種類, 鍵) → (指紋, 中身の JSON)
+        self._consents: dict[str, bool] = {}
         with self._open() as con:
             con.execute(_VIEWS)  # 表の形で読むビューは、開くたびでなく最初に 1 回だけ作り直す
+
+    def _file_stamp(self) -> tuple[Any, ...]:
+        out: list[Any] = []
+        for p in (self.path, self.path + ".wal"):
+            try:
+                st = os.stat(p)
+                out.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    def _fresh(self) -> None:
+        """ファイルが変わっていたら、解説と許可を全部読み直す。呼ぶ側が _lock を持つ。"""
+        stamp = self._file_stamp()
+        if stamp == self._stamp:
+            return
+        with self._open() as con:
+            rows = con.execute("SELECT kind, key, digest, payload FROM insights").fetchall()
+            consents = con.execute("SELECT repo, allow FROM source_consent").fetchall()
+        self._rows = {(k, key): (d, p) for k, key, d, p in rows}
+        self._consents = {r: bool(a) for r, a in consents}
+        self._stamp = self._file_stamp()
+
+    def _wrote(self) -> None:
+        self._stamp = None  # 次に読むときに読み直す
 
     @contextmanager
     def _open(self) -> Iterator[duckdb.DuckDBPyConnection]:
@@ -120,15 +158,14 @@ class DuckDbInsightStore:
             con.close()
 
     def get(self, kind: str, key: str, digest: str) -> dict[str, Any] | None:
-        with self._open() as con:
-            row = con.execute(
-                "SELECT payload FROM insights WHERE kind = ? AND key = ? AND digest = ?",
-                [kind, key, digest],
-            ).fetchone()
-        return json.loads(row[0]) if row else None
+        with self._lock:
+            self._fresh()
+            row = self._rows.get((kind, key))
+        return json.loads(row[1]) if row is not None and row[0] == digest else None
 
     def prune(self, kind: str, repo: str, keep: set[str]) -> int:
-        with self._open() as con:
+        with self._lock, self._open() as con:
+            self._wrote()
             keys = [
                 r[0]
                 for r in con.execute(
@@ -142,30 +179,31 @@ class DuckDbInsightStore:
         return len(gone)
 
     def has(self, kind: str, key: str) -> bool:
-        with self._open() as con:
-            row = con.execute(
-                "SELECT 1 FROM insights WHERE kind = ? AND key = ?", [kind, key]
-            ).fetchone()
-        return row is not None
+        with self._lock:
+            self._fresh()
+            return (kind, key) in self._rows
 
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
         text = json.dumps(payload, ensure_ascii=False)
-        with self._open() as con:
+        with self._lock, self._open() as con:
+            self._wrote()
             con.execute(
                 "INSERT OR REPLACE INTO insights VALUES (?, ?, ?, ?)", [kind, key, digest, text]
             )
 
     def consent(self, repo: str) -> bool | None:
-        with self._open() as con:
-            row = con.execute("SELECT allow FROM source_consent WHERE repo = ?", [repo]).fetchone()
-        return bool(row[0]) if row else None
+        with self._lock:
+            self._fresh()
+            return self._consents.get(repo)
 
     def set_consent(self, repo: str, allow: bool) -> None:
-        with self._open() as con:
+        with self._lock, self._open() as con:
+            self._wrote()
             con.execute("INSERT OR REPLACE INTO source_consent VALUES (?, ?)", [repo, allow])
 
     def forget_repo(self, repo: str) -> None:
         """鍵の頭が「repo\\0」の解説と、そのリポジトリの許可を消す（Issue #190）。"""
-        with self._open() as con:
+        with self._lock, self._open() as con:
+            self._wrote()
             con.execute("DELETE FROM insights WHERE starts_with(key, ?)", [repo + "\0"])
             con.execute("DELETE FROM source_consent WHERE repo = ?", [repo])
