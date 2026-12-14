@@ -84,7 +84,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .main > * { flex: none; }
 .view-head { display: flex; flex-direction: column; gap: 6px; }
 .view-head p { margin: 0; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+/* カード（Issue #119）：文字ははみ出させずに折り返す。右下の取っ手で大きさを変えられ、小さくしたら中でスクロールする */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow: auto; resize: both; overflow-wrap: anywhere; box-sizing: border-box; }
+.card > * { flex: none; }
+.card table { min-width: 100%; }
+.card td, .card th { overflow-wrap: anywhere; }
 .card-title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .card p { margin: 0; }
 .step-no { color: var(--accent); font-weight: 500; }
@@ -109,7 +113,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chip { padding: 4px 12px; border-radius: 999px; font-size: 13px; background: #fff; border: 1px solid #d5d5cf; color: var(--ink2); min-height: 32px; }
 .chip[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
-.table-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+.table-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: auto; resize: both; min-width: 0; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 500; padding: 10px 14px; }
 td { padding: 8px 14px; border-top: 1px solid var(--line2); }
@@ -164,10 +168,8 @@ td { padding: 8px 14px; border-top: 1px solid var(--line2); }
 span.chip { min-height: 0; padding: 2px 8px; }
 .ext { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
 .ext:first-of-type { border-top: 0; }
-.io-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(360px, 1.5fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
+.io-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
 .io-grid th, .nowrap { white-space: nowrap; }
-@media (max-width: 1200px) { .io-grid { grid-template-columns: 1fr; } }
-.io-grid .card { min-width: 0; overflow-x: auto; }
 .msg { font-size: 14px; line-height: 1.6; border-radius: 10px; padding: 8px 12px; }
 .msg.user { align-self: flex-end; background: #eef2fb; max-width: 90%; white-space: pre-wrap; }
 .msg.bot { background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }

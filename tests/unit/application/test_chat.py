@@ -127,3 +127,10 @@ def test_認証が無ければ_LLM_を呼ばない(code_map: CodeMap) -> None:
 def test_長すぎる質問は断る(code_map: CodeMap) -> None:
     with pytest.raises(ValueError):
         _ask(code_map, FakeModel([], "x"), question="あ" * (chat.MAX_QUESTION + 1))
+
+
+def test_答え方は簡潔にする決まりを持つ() -> None:
+    # 利用者の声（Issue #119）：チャットの答えが長い。結論を先に、短く。
+    assert "最初の 1 文で結論" in chat.SYSTEM
+    assert "5 行" in chat.SYSTEM
+    assert "箇条書きは 3 つまで" in chat.SYSTEM
