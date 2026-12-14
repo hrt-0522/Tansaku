@@ -1,0 +1,14 @@
+[package]
+name = "tansaku-desktop"
+version = "0.0.1"
+description = "Tansaku Desktop：Engine を起こし、画面を窓に出す（ADR 0056）"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+engine-link = { path = "../engine-link" }

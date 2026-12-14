@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "engine-window",
+  "description": "Engine が配る画面に、フォルダを選ぶ窓だけを許す（ADR 0056）",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*/*"]
+  },
+  "permissions": ["dialog:allow-open"]
+}

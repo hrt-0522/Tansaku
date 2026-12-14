@@ -3,6 +3,7 @@
 # - 製品のコード（リポジトリの根の pyproject.toml）の lint・型検査・層の向き・テスト
 # - spikes/*/ と tools/*/ ごとに lint と単体テストを回す
 # - 画面（clients/web）を変えた PR と main では、画面の型検査とテストも回す（ADR 0033）
+# - Desktop（clients/desktop）を変えた PR と main では、Engine とのつなぎ方の Rust のテストを回す（ADR 0056）
 # - ジョブは 1 分に切り上げて数えるので、1 つのジョブ（ci）にまとめる（ADR 0028）
 #   （影響のあるテストだけを選ぶ仕組みは基本設計で決める。今は全部で 1 秒もかからない）
 name: ci
@@ -68,6 +69,18 @@ jobs:
         if: ${{ !cancelled() && steps.web.outputs.changed == 'true' }}
         working-directory: clients/web
         run: npm ci --no-audit --no-fund && npm run typecheck && npm test
+      - name: Desktop を変えたか
+        id: desktop
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] \
+            || git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -q '^clients/desktop/'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Desktop の Engine とのつなぎ方（clients/desktop/engine-link。ADR 0056）
+        # Tauri の本体は Linux で作るのに WebKit が要るので、ここでは Tauri に頼らない箱だけを回す
+        if: ${{ !cancelled() && steps.desktop.outputs.changed == 'true' }}
+        working-directory: clients/desktop/engine-link
+        run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
       - name: lint とテスト（spikes/*/ と tools/*/ ごと）
         if: ${{ !cancelled() }}  # 前の段が落ちても、こちらの答えも出す
         run: |
