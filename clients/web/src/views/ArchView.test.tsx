@@ -66,3 +66,9 @@ test("矢印を押すと、その依存の例を出し、場所でコードを�
   await userEvent.click(screen.getByRole("button", { name: /items.py:12/ }));
   expect(open).toHaveBeenCalledWith("app/api/routes/items.py", 12);
 });
+
+test("図と一覧の間の幅を変えられる", async () => {
+  mocks();
+  render(<ArchView mapId="m" />);
+  expect(await screen.findByRole("separator", { name: "依存の図の幅" })).toBeInTheDocument();
+});

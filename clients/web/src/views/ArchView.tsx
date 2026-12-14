@@ -4,6 +4,7 @@ import { useContext, useState } from "react";
 import { api, type LayerGraph } from "../api";
 import { Loc, OpenCode } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
+import { Splitter, usePaneWidth } from "../components/Splitter";
 
 type Edge = LayerGraph["edges"][number];
 
@@ -38,6 +39,7 @@ export function ArchView({ mapId }: { mapId: string }) {
   );
   const [picked, setPicked] = useState<string | null>(null);
   const [showFree, setShowFree] = useState(false);
+  const [graphW, setGraphW] = usePaneWidth("arch-graph", 520, 300, 1000);
   const open = useContext(OpenCode);
   return (
     <Status s={s}>
@@ -76,7 +78,7 @@ export function ArchView({ mapId }: { mapId: string }) {
                 モジュールを、入口と名前の決まりで層に分けました（プログラム）。上の層が下の層を使うのがふつうの向きです。図の赤い矢印は、層を飛び越すつながりか、逆向きのつながりです（{bad.length} 本）。矢印を押すと、そのつながりを作っている呼び出しの例と、コードの場所が出ます。
               </p>
             </div>
-            <div className="arch">
+            <div className="arch" style={{ gridTemplateColumns: `min(${graphW}px, 70%) 6px minmax(0, 1fr)` }}>
               <section className="arch-graph">
                 <h2>層の依存</h2>
                 <svg role="img" aria-label="層の依存の図" viewBox={`0 0 520 ${height}`} className="layer-svg">
@@ -120,6 +122,7 @@ export function ArchView({ mapId }: { mapId: string }) {
                   </label>
                 )}
               </section>
+              <Splitter label="依存の図の幅" value={graphW} min={300} max={1000} onChange={setGraphW} />
               <section className="arch-edges">
                 <h2>つながりの一覧</h2>
                 {!sel && <p className="small muted">赤いものから順に並べています。押すと、例とコードの場所が出ます。</p>}

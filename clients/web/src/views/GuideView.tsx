@@ -1,7 +1,7 @@
 // 読み方ガイド（Issue #97・#103）。コードを読む手順を 6 つの段にし、段ごとに
 // ねらい・やり方・気付くとよいこと・地図で分かることを出す（文は guideText.ts）。
 // 問題モードでは同じ段で問いを出し、答えは予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { Children, createContext, useContext, useState, type ReactNode } from "react";
 import { api, type Feature, type Folder, type Insights, type ModuleCard } from "../api";
 import { Loc } from "../components/Loc";
 import { SourceView } from "../components/SourceView";
@@ -9,6 +9,7 @@ import { EMPTY_STRUCTURE, StructureCheck, type Structure } from "../components/S
 import type { ViewId, Zoom } from "../route";
 import { STEPS } from "../guideText";
 import { useProgress } from "../useProgress";
+import { Splitter, usePaneWidth } from "../components/Splitter";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { Status, useAsync } from "../useAsync";
 import { FlowView } from "./FlowView";
@@ -41,6 +42,19 @@ const LAYER: Record<string, string> = {
 const layerName = (id: string | null) => (id ? LAYER[id] ?? id : "");
 
 const QuizMode = createContext(false);
+
+// 段の説明（左）と材料（右）。間の仕切りで幅を変えられる（Issue #121）。どの段でも同じ幅を使う
+function GuideGrid({ children }: { children: ReactNode }) {
+  const [w, setW] = usePaneWidth("guide-side", 380, 260, 720);
+  const [first, ...rest] = Children.toArray(children);
+  return (
+    <div className="guide-grid" style={{ gridTemplateColumns: `min(${w}px, 65%) 6px minmax(0, 1fr)` }}>
+      {first}
+      <Splitter label="段の説明の幅" value={w} min={260} max={720} onChange={setW} />
+      {rest}
+    </div>
+  );
+}
 // 裏で作った AI の解説（Issue #117）。問題モードでは渡さない（答えを先に言わせない）。
 const InsightsCtx = createContext<Insights | undefined>(undefined);
 
@@ -281,7 +295,7 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
     </>
   );
   return (
-    <div className="guide-grid">
+    <GuideGrid>
       <Side
         n={1}
         ask={ask}
@@ -316,7 +330,7 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
         </Status>
         {src && <SourceView mapId={mapId} file={src.file} focus={src.focus} title="食い違い・合うつながりの場所" />}
       </section>
-    </div>
+    </GuideGrid>
   );
 }
 
@@ -380,7 +394,7 @@ function Step2(p: { mapId: string; module?: string; onModule: (m: string) => voi
   const insightMods = useContext(InsightsCtx)?.modules;
   const mi = module ? insightMods?.[module] : undefined;
   return (
-    <div className="guide-grid">
+    <GuideGrid>
       <Side
         n={2}
         ask={ask}
@@ -441,7 +455,7 @@ function Step2(p: { mapId: string; module?: string; onModule: (m: string) => voi
         )}
         {card.data && <SourceView mapId={p.mapId} file={card.data.file} focus={focus} />}
       </section>
-    </div>
+    </GuideGrid>
   );
 }
 
@@ -469,7 +483,7 @@ function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void;
   const chosen = main.find((f) => p.entry && f.entries.includes(p.entry));
   const ask = chosen ? p.ask(`feat:${chosen.id}`) : undefined;
   return (
-    <div className="guide-grid">
+    <GuideGrid>
       <Side
         n={3}
         ask={ask}
@@ -531,7 +545,7 @@ function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void;
           )}
         </Status>
       </section>
-    </div>
+    </GuideGrid>
   );
 }
 
@@ -600,7 +614,7 @@ function Step4(p: Step4Props) {
     </div>
   );
   return (
-    <div className="guide-grid">
+    <GuideGrid>
       <Side
         n={4}
         ask={ask}
@@ -640,7 +654,7 @@ function Step4(p: Step4Props) {
           </section>
         )}
       </section>
-    </div>
+    </GuideGrid>
   );
 }
 
@@ -664,7 +678,7 @@ function Step5(p: {
     </div>
   );
   return (
-    <div className="guide-grid">
+    <GuideGrid>
       <Side
         n={5}
         ask={ask}
@@ -684,7 +698,7 @@ function Step5(p: {
         )}
         {entryNode && <SourceView mapId={p.mapId} file={entryNode.file} focus={[entryNode.line, entryNode.line_end]} title="入口" />}
       </section>
-    </div>
+    </GuideGrid>
   );
 }
 
@@ -696,7 +710,7 @@ function Step6(p: { mapId: string; ask: (id: string) => Ask; again: () => void }
   const it = items.find((x) => x.node_id === pick) ?? items[0];
   const ask = it ? p.ask(`test:${it.node_id}`) : undefined;
   return (
-    <div className="guide-grid">
+    <GuideGrid>
       <Side
         n={6}
         ask={ask}
@@ -733,6 +747,6 @@ function Step6(p: { mapId: string; ask: (id: string) => Ask; again: () => void }
         </div>
         {it && <SourceView mapId={p.mapId} file={it.file} focus={[it.line, it.line + 15]} title="テストか見本" />}
       </section>
-    </div>
+    </GuideGrid>
   );
 }

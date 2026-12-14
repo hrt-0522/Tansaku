@@ -61,7 +61,7 @@ h2 { font-size: 16px; margin: 0; }
 .body { display: flex; flex: 1; min-height: 0; align-items: stretch; }
 .pane { flex: none; min-height: 0; display: flex; }
 .pane > * { flex: 1; min-width: 0; }
-.splitter { flex: none; width: 6px; margin: 0 -3px; z-index: 1; cursor: col-resize; background: transparent; position: relative; }
+.splitter { flex: none; width: 6px; margin: 0 -3px; z-index: 1; align-self: stretch; touch-action: none; cursor: col-resize; background: transparent; position: relative; }
 .splitter::after { content: ""; position: absolute; inset: 0 2px; background: var(--line); }
 .splitter:hover::after, .splitter:focus-visible::after { background: var(--accent); }
 .splitter:focus-visible { outline: none; }
@@ -153,7 +153,7 @@ td { padding: 8px 14px; border-top: 1px solid var(--line2); }
   .app { height: auto; overflow: visible; }
   .body { flex-direction: column; }
   .pane { width: auto !important; }
-  .splitter { display: none; }
+  .body > .splitter { display: none; }
   .chat { height: 70vh; }
 }
 .settings { max-width: 640px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -206,7 +206,6 @@ tr.sub td { background: var(--soft); }
 .steps button[aria-current="step"] { background: var(--accent); color: #fff; }
 .step-n { font-family: var(--mono); font-weight: 600; margin-right: 4px; }
 .guide-grid { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .guide-grid { grid-template-columns: 1fr; } }
 .guide-side h2 { font-size: 18px; }
 .guide-side h3, .guide-material h3, .question h3 { font-size: 13px; margin: 0 0 4px; color: var(--accent-ink); }
 .guide-side p { margin: 0 0 6px; }
@@ -303,11 +302,10 @@ tr.chosen td { background: var(--accent-bg); }
 .code-side h3 { margin: 0; font-size: 16px; }
 .code-side h4 { margin: 8px 0 4px; font-size: 13px; color: var(--accent-ink); }
 .callees { margin: 0; padding-left: 1.6em; display: flex; flex-direction: column; gap: 4px; }
-.code-empty { padding: 32px; max-width: 640px; display: flex; flex-direction: column; gap: 8px; }
+.code-empty { grid-column: 3 / -1; padding: 32px; max-width: 640px; display: flex; flex-direction: column; gap: 8px; }
 .code-bar .wrap { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; flex: 0 1 auto; }
 .code-bar .muted { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-@container (max-width: 1000px) { .code-view { grid-template-columns: 190px minmax(0, 1fr) 240px; } .code-bar .muted { display: none; } }
-@container (max-width: 720px) { .code-view { grid-template-columns: 170px minmax(0, 1fr); } .code-side { display: none; } }
+@container (max-width: 1000px) { .code-bar .muted { display: none; } }
 .tabs { margin-left: 0; align-self: flex-start; }
 
 /* アーキテクチャと責務：層の依存の図と縦の一覧（ADR 0043） */
@@ -342,7 +340,6 @@ tr.chosen td { background: var(--accent-bg); }
 .mod-rows li { display: flex; gap: 16px; flex-wrap: wrap; padding: 3px 0; border-bottom: 1px dashed var(--line, #eceef1); }
 .mod-file { background: none; border: none; padding: 0; color: #2563eb; cursor: pointer; word-break: break-all; }
 span.mod-file { color: #6b7280; cursor: default; }
-@media (max-width: 900px) { .arch { grid-template-columns: 1fr; } }
 .basis { margin: 4px 0; }
 .basis summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .basis ul { margin: 6px 0 0; padding-left: 18px; }
