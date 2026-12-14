@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Entry, type MapHead } from "../api";
 import { Loc } from "../components/Loc";
 import { More } from "../components/More";
+import { TermList } from "../components/Term";
 
 const LIMIT = 50;
 
@@ -24,6 +25,7 @@ export function EntriesView({ head, onFlow }: { head: MapHead; onFlow: (entry: s
       <div className="view-head">
         <h1>エントリーポイント</h1>
         <p className="muted">フレームワークのアダプターが機械的に見つけた入口です。LLM は使っていません。</p>
+        <TermList keys={["entry", "reach"]} />
       </div>
       <div className="chips" role="group" aria-label="フレームワーク">
         {frameworks.map((f) => (

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type ExternalUse, type IoView as Io } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
 import { Loc, Title } from "../components/Loc";
+import { Term, TermList } from "../components/Term";
 import { Status, useAsync } from "../useAsync";
 
 // 層の名前（サーバーの architecture.LAYERS と同じ）
@@ -55,6 +56,7 @@ function IoBody({ mapId, entry, onFlow, onClear }: Props & { entry: string }) {
         )}
       </div>
       <p className="read-lead">この機能に何が入ってきて、どこを通り、何に頼るか（機能の境目）を、上から順に見ます。</p>
+      <TermList keys={["entry", "body", "inject", "module", "layer", "reach", "external", "unresolved"]} />
       <p className="small muted">地図から数えました（プログラム）。返すもの・投げる例外は、まだ地図にありません。</p>
       <Status s={s}>{(io) => <IoBodyView io={io} />}</Status>
     </div>
@@ -77,7 +79,7 @@ function IoBodyView({ io }: { io: Io }) {
         <ul className="read-rows">
           {io.receives.map((r, i) => (
             <li key={i} style={{ paddingLeft: `${4 + (r.depth - 1) * 20}px` }}>
-              <span className="pill">{r.kind === "body" ? "本文の形" : "依存の注入"}</span>
+              <span className="pill">{r.kind === "body" ? <Term k="body" /> : <Term k="inject" />}</span>
               <span className="mono grow">{r.raw}</span>
               {r.status === "unresolved" && <span className="pill warn">結べない</span>}
               {r.node && <Loc file={r.node.file} line={r.node.line} />}
@@ -99,7 +101,9 @@ function IoBodyView({ io }: { io: Io }) {
               {g.mods.map((m) => (
                 <li key={m.module}>
                   <span className="mono grow">{m.module}</span>
-                  <span className="small muted nowrap">届く点 {m.functions}</span>
+                  <span className="small muted nowrap">
+                    <Term k="reach">届く</Term>点 {m.functions}
+                  </span>
                   {m.file && <Loc file={m.file} line={1} />}
                 </li>
               ))}

@@ -440,3 +440,14 @@ span.mod-file { color: #6b7280; cursor: default; }
 .fdir.has-current { font-weight: 600; }
 .fitem { padding-left: 22px; }
 .fitem.current { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* 言葉の説明（Issue #142） */
+.term-wrap { position: relative; display: inline; }
+.term { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted #9aa0aa; text-underline-offset: 3px; }
+.term:hover { text-decoration-color: var(--accent); }
+.term-note { display: block; position: absolute; z-index: 5; left: 0; top: 1.6em; width: min(360px, 70vw); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.08); font-size: 13px; line-height: 1.6; color: var(--ink2); font-weight: 400; white-space: normal; }
+.term-list { background: var(--soft); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 12px; }
+.term-list summary { cursor: pointer; color: var(--ink2); }
+.term-list dl { margin: 8px 0 4px; display: grid; gap: 8px; }
+.term-list dt { font-weight: 600; font-size: 13px; }
+.term-list dd { margin: 2px 0 0; font-size: 13px; color: var(--ink2); line-height: 1.6; }

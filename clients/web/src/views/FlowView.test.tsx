@@ -62,7 +62,7 @@ function deep(): Flow {
 test("何が分かるページかを 1 文で言う", async () => {
   vi.spyOn(api, "flow").mockResolvedValue(deep());
   render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
-  expect(await screen.findByText(/この入口から、何がどの順で呼ばれるか/)).toBeInTheDocument();
+  expect((await screen.findByText(/木でたどります/)).textContent).toMatch(/この入口から、何がどの順で呼ばれるか/);
 });
 
 test("木は入口から 1 段だけ開いておき、畳んだところは押すと開く", async () => {
@@ -83,4 +83,12 @@ test("入口を変えるで、一覧に戻る", async () => {
   render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} onClear={clear} />);
   await userEvent.click(await screen.findByRole("button", { name: "入口を変える" }));
   expect(clear).toHaveBeenCalled();
+});
+
+test("流れの木の「呼ぶ」などの言葉に、説明が付いている", async () => {
+  vi.spyOn(api, "flow").mockResolvedValue(flow(2));
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
+  const kind = await screen.findByRole("button", { name: "呼ぶ" });
+  expect(kind.getAttribute("title")).toMatch(/関数/);
+  expect(screen.getByText(/このページの言葉/)).toBeInTheDocument();
 });
