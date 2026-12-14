@@ -42,7 +42,7 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
     <main className="start">
       <h1>リポジトリを読む</h1>
       <p className="muted">
-        リポジトリの URL（GitHub など、git で取れるもの）か、手元のフォルダを入れると、コードを読んで地図を作ります。手元のフォルダは「フォルダを選ぶ」で開いて選べます。対象のコードは動かしません。
+        リポジトリの URL（GitHub など、git で取れるもの）か、手元のフォルダを入れると、コードを読み込みます。手元のフォルダは「フォルダを選ぶ」で開いて選べます。対象のコードは動かしません。
       </p>
       <form onSubmit={submit} className="start-form">
         <label htmlFor="path">リポジトリの URL またはローカルのフォルダ</label>
@@ -75,12 +75,12 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
           />
         )}
         <button type="submit" className="primary" disabled={busy || !path.trim()}>
-          地図を作る
+          読み込む
         </button>
       </form>
       {busy && (
         <p className="notice small" role="status">
-          取り込んで地図を作っています。URL だと数十秒かかることがあります。
+          読み込んでいます。URL だと数十秒かかることがあります。
         </p>
       )}
       {error && <p className="error">{error}</p>}
@@ -88,7 +88,7 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
         {(page) =>
           page.items.length > 0 && (
             <section>
-              <h2>作った地図</h2>
+              <h2>読み込んだリポジトリ</h2>
               <ul className="plain">
                 {page.items.map((m) => (
                   <li key={m.id}>

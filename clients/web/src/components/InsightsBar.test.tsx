@@ -26,7 +26,7 @@ test("許可が決まっていなければ、一度だけ聞き、選んだも�
   vi.spyOn(api, "insights").mockResolvedValue(base);
   const put = vi.spyOn(api, "insightsConsent").mockResolvedValue({ ...base, consent: false, status: "running" });
   render(<Harness />);
-  await userEvent.click(await screen.findByRole("button", { name: /地図の情報だけで作る/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /名前とつながりだけで作る/ }));
   expect(put).toHaveBeenCalledWith("m", false);
   expect(await screen.findByText(/解説を作っています/)).toBeInTheDocument();
 });
