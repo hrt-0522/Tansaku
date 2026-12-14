@@ -29,12 +29,12 @@ Tansaku.app
 | 1 | データの置き場の `engine.json` を読む。動いている Engine が合い言葉で `/api/health` に答えれば 5 へ | ― |
 | 2 | `tansaku-engine engine --data-dir <置き場>` を子として起こす。標準入力はつないだままにする | 置き場に動いている Engine があれば、理由を出して止まる |
 | 3 | ― | 127.0.0.1 の空いている番号を取り、合い言葉を作り、`engine.json` を書く |
-| 4 | 標準出力の `{"event": "ready", "port": …, "token": …}` を待つ（30 秒で打ち切り、誤りの窓を出す） | 待ち始めたら、その 1 行を出す |
+| 4 | 標準出力の `{"event": "ready", "port": …, "token": …}` を待つ（60 秒で打ち切り、窓に理由を出す） | 待ち始めたら、その 1 行を出す |
 | 5 | 窓に `http://127.0.0.1:<番号>/session?token=<合い言葉>` を開く | クッキーを渡し、`/` へ送る |
 | 6 | 終えるとき、自分で起こした Engine に止まるよう伝え、5 秒待って止まらなければ切る | 止まるとき `engine.json` を消す。標準入力が閉じても止まる |
 
 - 起動を待つ間は、窓に「準備しています」とだけ出す。実装の話（Engine・番号）は画面に書かない（画面の言葉の決まり）
-- Engine が途中で落ちたら、窓に「止まりました。もう一度開きます」を出し、ボタンで 2 から起こし直す
+- Engine が途中で落ちたときの起こし直しは、まだ無い（アプリを開き直す）
 
 ## 3. engine.json
 
@@ -76,7 +76,20 @@ Tansaku.app
 | `src/tansaku/entrypoints/engine/` | Engine の起動口（番号を取る・合い言葉・`engine.json`・標準入力を見張る・Host の検査） |
 | `tools/desktop_build/` | 画面を作る → Engine を PyInstaller でまとめる → Tauri で `.app` を作る、の順番を 1 つにした道具 |
 
-## 7. 作り方と入れ方（本人の Mac）
+## 7. 開発のときの動かし方
+
+```sh
+cd clients/desktop/engine-link && cargo test          # つなぎ方の単体テスト（CI でも回す）
+cd clients/desktop/src-tauri
+cargo tauri icon icons/source.png                     # アイコンを作る（初めの 1 回）
+TANSAKU_ENGINE=$PWD/../../../.venv/bin/tansaku cargo tauri dev   # まとめずに、手元の Engine で開く
+```
+
+- `TANSAKU_ENGINE` があれば、それを Engine として起こす。無ければアプリの中の `Resources/engine/tansaku-engine`
+- データの置き場は Desktop が決めて `--data-dir` で渡す：Mac は `~/Library/Application Support/Tansaku`、ほかは OS のアプリの置き場
+- 起こした Engine が準備できなければ（60 秒）、窓に理由を出す。同じ置き場をほかの Tansaku が使っていれば、そう出す
+
+## 8. 作り方と入れ方（本人の Mac）
 
 ```sh
 uv run --project tools/desktop_build desktop-build build     # clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app
