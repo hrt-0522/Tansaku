@@ -28,6 +28,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/health` | 動いているか | ― |
 | `POST /api/maps` `{"source": "<Git の URL か手元のフォルダ>", "ref": "<ブランチ・タグ・40 文字のコミット。無くてよい>"}` | 取り込み元をワークスペースにコピーし（[ADR 0041](../adr/0041-workspace-copy.md)）、地図を作る。返すのは `id`・`root`（ワークスペースの場所）・`name`・`summary`・`origin`。`origin` は `kind`（`git` か `local`）・`source`（渡したもの）・`ref`・`commit`・`excluded`（除いた理由ごとの数：`secret`・`too_large`・`binary`・`symlink`・`submodule`・`ignored`）・`samples`（理由ごとの例。20 まで）。`id` は、手元は元のフォルダ、Git は（リポジトリ・ref）から決まる。前の形の `{"path"}` も受ける（`source` が先。画面は両方を送る） | `composition.open_source`・`composition.index_workspace` |
 | `GET /api/maps` | 作った地図の一覧 | ― |
+| `POST /api/fs/choose` | 本文 `{"start": "<始める場所。無くてよい>"}`。Mac では Finder の選択の窓を出し、選んだフォルダを `{"path"}` で返す。やめたら `path` は null。Mac 以外・窓を出せないときは `picker_unavailable`（[ADR 0047](../adr/0047-native-folder-dialog-on-mac.md)） | `folders.mac_choose_folder` |
 | `GET /api/fs/dirs?path=` | 手元のフォルダ（無ければホーム。`~` も可）の中のフォルダだけ。`path`・`parent`・`items[{name, path, repo}]`（`repo` は `.git` か `pyproject.toml` があるか）。ファイルと隠しフォルダは返さない。トップページのフォルダブラウザ（[ADR 0046](../adr/0046-folder-picker-via-server.md)） | ― |
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
@@ -92,6 +93,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `dir_not_found` | 404 | フォルダが無い（`/api/fs/dirs`） |
 | `not_a_directory` | 400 | フォルダではない（`/api/fs/dirs`） |
 | `dir_unreadable` | 403 | フォルダを読めない（`/api/fs/dirs`） |
+| `picker_unavailable` | 501 | この機械ではフォルダの選択の窓を出せない（Mac 以外など）。画面は自分の中のフォルダブラウザを使う |
 
 ## 4. まだ無いもの
 

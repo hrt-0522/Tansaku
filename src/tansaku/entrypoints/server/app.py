@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,7 @@ from tansaku.entrypoints.composition import (
     with_store,
     workspaces_dir,
 )
+from tansaku.entrypoints.server.folders import PickerUnavailable, mac_choose_folder
 
 
 class ApiError(Exception):
@@ -104,6 +106,10 @@ class ReflexionRequest(BaseModel):
 
 class ConsentRequest(BaseModel):
     allow: bool
+
+
+class ChooseRequest(BaseModel):
+    start: str | None = None
 
 
 class LlmRequest(BaseModel):
@@ -198,6 +204,7 @@ def create_app(
     remote: RepositorySource | None = None,
     architect_model: AgentModel | None = None,
     insight_store: InsightStore | None = None,
+    folder_chooser: Callable[[str | None], str | None] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Tansaku", version="0.0.1")
     secrets: CredentialStore = credentials or KeyringCredentialStore()
@@ -267,6 +274,16 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    choose_folder = folder_chooser or mac_choose_folder
+
+    @app.post("/api/fs/choose")
+    def choose(req: ChooseRequest) -> dict[str, Any]:
+        """Mac の Finder の選択の窓を出し、選んだフォルダを返す（Issue #125、ADR 0047）。やめたら path は null。"""
+        try:
+            return {"path": choose_folder(req.start)}
+        except PickerUnavailable as exc:
+            raise ApiError(501, "picker_unavailable", str(exc)) from None
 
     @app.get("/api/fs/dirs")
     def list_dirs(path: str | None = None) -> dict[str, Any]:
