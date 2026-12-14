@@ -63,3 +63,9 @@ class DuckDbInsightStore:
     def set_consent(self, repo: str, allow: bool) -> None:
         with self._open() as con:
             con.execute("INSERT OR REPLACE INTO source_consent VALUES (?, ?)", [repo, allow])
+
+    def forget_repo(self, repo: str) -> None:
+        """鍵の頭が「repo\\0」の解説と、そのリポジトリの許可を消す（Issue #190）。"""
+        with self._open() as con:
+            con.execute("DELETE FROM insights WHERE starts_with(key, ?)", [repo + "\0"])
+            con.execute("DELETE FROM source_consent WHERE repo = ?", [repo])

@@ -46,3 +46,19 @@ def test_リポジトリごとの許可(make: Factory, tmp_path: Path) -> None:
     s.set_consent("/r", False)
     assert s.consent("/r") is False
     assert s.consent("/other") is None
+
+
+def test_リポジトリを忘れると_その解説と許可だけ消える(make: Factory, tmp_path: Path) -> None:
+    """Issue #190：鍵は「リポジトリ\\0名前」。ほかのリポジトリと、名前が前で重なるものは残す。"""
+    s = make(tmp_path)
+    s.put("module", "git:a\0m1", "d", {"v": 1})
+    s.put("book", "git:a\0book", "d", {"v": 2})
+    s.put("module", "git:ab\0m1", "d", {"v": 3})
+    s.set_consent("git:a", True)
+    s.set_consent("git:ab", True)
+    s.forget_repo("git:a")
+    assert s.get("module", "git:a\0m1", "d") is None
+    assert s.get("book", "git:a\0book", "d") is None
+    assert s.get("module", "git:ab\0m1", "d") == {"v": 3}
+    assert s.consent("git:a") is None
+    assert s.consent("git:ab") is True

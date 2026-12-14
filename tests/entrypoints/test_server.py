@@ -688,3 +688,81 @@ def test_関数とクラスの中身を返す(client: TestClient, map_id: str) -
     bad = client.get(f"{base}/inside", params={"node": "nope"})
     assert bad.status_code == 404
     assert bad.json()["error"]["code"] == "node_not_found"
+
+
+# --- 読み込んだリポジトリを消す（Issue #190）---
+
+
+def test_消すと_一覧から消え_読んだ記録と_Tansaku_のコピーも消える(
+    client: TestClient, map_id: str, tmp_path: Path
+) -> None:
+    root = Path(client.get(f"/api/maps/{map_id}").json()["root"])
+    assert root.is_dir() and tmp_path in root.parents  # 置き場の中のコピー
+    client.put(f"/api/maps/{map_id}/progress/guide", json={"value": {"step": 1}})
+    res = client.delete(f"/api/maps/{map_id}")
+    assert res.status_code == 200
+    assert res.json() == {"deleted": map_id}
+    assert client.get("/api/maps").json()["total"] == 0
+    assert client.get(f"/api/maps/{map_id}").status_code == 404
+    assert not root.exists()
+    assert Path(SAMPLE).is_dir()  # 元のフォルダには触らない
+    # 同じフォルダを読み直すと、記録は空から始まる
+    again = client.post("/api/maps", json={"path": SAMPLE}).json()["id"]
+    assert client.get(f"/api/maps/{again}/progress").json()["items"] == {}
+
+
+def test_消したあと_サーバーを作り直しても戻らない(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    first = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    mid = first.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    first.delete(f"/api/maps/{mid}")
+    again = TestClient(create_app(cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat))
+    assert again.get("/api/maps").json()["total"] == 0
+    assert again.get(f"/api/maps/{mid}").status_code == 404
+
+
+def test_ほかのリポジトリは残る(client: TestClient, map_id: str, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    (other / "pkg").mkdir(parents=True)
+    (other / "pkg" / "__init__.py").write_text("def f():\n    return 1\n")
+    oid = client.post("/api/maps", json={"path": str(other)}).json()["id"]
+    client.delete(f"/api/maps/{map_id}")
+    items = client.get("/api/maps").json()["items"]
+    assert [i["id"] for i in items] == [oid]
+    assert client.get(f"/api/maps/{oid}/entries").status_code == 200
+    assert other.is_dir()
+
+
+def test_無いリポジトリを消すと_404(client: TestClient) -> None:
+    res = client.delete("/api/maps/nope")
+    assert res.status_code == 404
+    assert res.json()["error"]["code"] == "map_not_found"
+
+
+def test_解説を作っている途中は_消さずに_409(client: TestClient, map_id: str) -> None:
+    import threading
+
+    stop = threading.Event()
+    t = threading.Thread(target=stop.wait)
+    t.start()
+    jobs = client.app.state.insight_jobs  # type: ignore[attr-defined]
+    jobs.threads[map_id] = t
+    try:
+        res = client.delete(f"/api/maps/{map_id}")
+        assert res.status_code == 409
+        assert res.json()["error"]["code"] == "insights_running"
+        assert client.get(f"/api/maps/{map_id}").status_code == 200
+    finally:
+        stop.set()
+        t.join()
+
+
+def test_置き場を持たないサーバーでも消せる(
+    secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    c = TestClient(create_app(cache_dir=None, credentials=secrets, chat_model=fake_chat))
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    assert c.delete(f"/api/maps/{mid}").status_code == 200
+    assert c.get("/api/maps").json()["total"] == 0
+    assert Path(SAMPLE).is_dir()

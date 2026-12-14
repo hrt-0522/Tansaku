@@ -46,6 +46,20 @@ class MemoryGraphStore:
     def records(self) -> list[SourceRecord]:
         return sorted(self._records.values(), key=lambda r: (r.updated_at, r.id), reverse=True)
 
+    def forget(self, record_id: str) -> SourceRecord | None:
+        rec = self._records.pop(record_id, None)
+        if rec is None:
+            return None
+        for k in [k for k in self._progress if k[0] == record_id]:
+            del self._progress[k]
+        rest = list(self._records.values())
+        if not any(r.key.repo == rec.key.repo for r in rest):
+            for mk in [mk for mk in self._maps if mk.repo == rec.key.repo]:
+                del self._maps[mk]
+        elif not any(r.key == rec.key for r in rest):
+            self._maps.pop(rec.key, None)
+        return rec
+
     def put_progress(self, map_id: str, key: str, value: Any, updated_at: str) -> None:
         self._progress[(map_id, key)] = (copy.deepcopy(value), updated_at)
 
@@ -84,3 +98,9 @@ class MemoryInsightStore:
 
     def set_consent(self, repo: str, allow: bool) -> None:
         self._consent[repo] = allow
+
+    def forget_repo(self, repo: str) -> None:
+        prefix = repo + "\0"
+        for k in [k for k in self._items if k[1].startswith(prefix)]:
+            del self._items[k]
+        self._consent.pop(repo, None)

@@ -52,3 +52,56 @@ test("Finder の窓でやめたら、入力欄はそのまま", async () => {
   await userEvent.click(screen.getByRole("button", { name: "フォルダを選ぶ" }));
   expect(screen.getByLabelText(/リポジトリの URL/)).toHaveValue("~/x");
 });
+
+// --- 読み込んだリポジトリを消す（Issue #190）---
+
+const head = (id: string, name: string) => ({
+  id,
+  root: `/data/workspaces/${id}/ws/${name}`,
+  name,
+  summary: { files: 3, nodes: { function: 5 }, calls: {}, entry_points: 2, frameworks: {}, unreached_functions: 0 },
+});
+
+test("削除は確かめてから消し、一覧から外す", async () => {
+  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 2, offset: 0, limit: null, items: [head("a", "demo"), head("b", "other")] });
+  const del = vi.spyOn(api, "deleteMap").mockResolvedValue({ deleted: "a" });
+  render(<StartView onOpen={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "demo を削除" }));
+  const ask = screen.getByRole("alertdialog", { name: /demo を削除しますか/ });
+  expect(ask.textContent).toMatch(/元のリポジトリやフォルダは消えません/);
+  expect(del).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "削除する" }));
+  expect(del).toHaveBeenCalledWith("a");
+  expect(await screen.findByText(/demo を削除しました/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^demoファイル/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^otherファイル/ })).toBeInTheDocument();
+});
+
+test("やめるを押すと消さない", async () => {
+  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 1, offset: 0, limit: null, items: [head("a", "demo")] });
+  const del = vi.spyOn(api, "deleteMap").mockResolvedValue({ deleted: "a" });
+  render(<StartView onOpen={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "demo を削除" }));
+  await userEvent.click(screen.getByRole("button", { name: "やめる" }));
+  expect(del).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^demoファイル/ })).toBeInTheDocument();
+});
+
+test("消せなかったときは、理由を出して一覧に残す", async () => {
+  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 1, offset: 0, limit: null, items: [head("a", "demo")] });
+  vi.spyOn(api, "deleteMap").mockRejectedValue(new ApiError(409, "insights_running", "解説を作っている途中です。終わってから消してください"));
+  render(<StartView onOpen={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "demo を削除" }));
+  await userEvent.click(screen.getByRole("button", { name: "削除する" }));
+  expect(await screen.findByText(/解説を作っている途中です/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^demoファイル/ })).toBeInTheDocument();
+});
+
+test("カードには、読み込んだ元（URL か手元のフォルダ）を出す（Issue #190）", async () => {
+  const m = { ...head("a", "demo"), origin: { kind: "git", source: "https://github.com/a/demo", ref: null } };
+  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 1, offset: 0, limit: null, items: [m] });
+  render(<StartView onOpen={() => {}} />);
+  expect(await screen.findByText("https://github.com/a/demo")).toBeInTheDocument();
+  expect(screen.queryByText(/\/data\/workspaces/)).not.toBeInTheDocument();
+});

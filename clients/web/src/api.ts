@@ -11,7 +11,8 @@ export type Summary = {
   unreached_functions: number;
 };
 
-export type MapHead = { id: string; root: string; name: string; summary: Summary };
+// origin.source：読み込んだ元（URL か手元のフォルダ）。root は Tansaku が持つコピーの場所
+export type MapHead = { id: string; root: string; name: string; summary: Summary; origin?: { kind: string; source: string; ref?: string | null } };
 
 export type Entry = {
   node_id: string;
@@ -337,6 +338,8 @@ export const api = {
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
   listMaps: () => call<Page<MapHead>>("/api/maps"),
+  // 読み込んだリポジトリについて Tansaku が持つものをまとめて消す（Issue #190）
+  deleteMap: (id: string) => call<{ deleted: string }>(`/api/maps/${id}`, { method: "DELETE" }),
   chooseFolder: (start?: string) =>
     call<{ path: string | null }>("/api/fs/choose", { method: "POST", body: JSON.stringify({ start: start ?? null }) }),
   dirs: (path?: string) => call<DirList>(`/api/fs/dirs${q({ path })}`),
