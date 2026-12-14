@@ -71,6 +71,8 @@ test("教科書の章では、ステップとコードの箱だけ最大幅を�
   // 文章は読みやすい幅のまま
   expect(rule(".course-page > *")).toMatch(/max-width: 1100px/);
   expect(rule(".course-page > .course-walk-box")).toMatch(/max-width: none/);
+});
+
 test("仕切りのつまみは点の模様にせず、細い棒 1 本にする（Issue #243）", () => {
   // 点が集まった模様は、苦手な人に強い不快感を与える。画面のどこにも使わない
   expect(css).not.toMatch(/radial-gradient/);
