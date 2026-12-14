@@ -9,7 +9,7 @@ import pytest
 
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.adapters.store.memory import MemoryInsightStore
-from tansaku.application.ports import ToolSpec
+from tansaku.application.ports import LlmFailed, ToolSpec
 from tansaku.application.usecases import narrator as uc
 from tansaku.application.usecases.course import course
 from tansaku.domain.map import CodeMap
@@ -209,31 +209,31 @@ def test_できた章の数を数える(code_map: CodeMap) -> None:
         "total": total,
     }
 
-    class Stop(Exception):
-        pass
+    class FailsOnce(FakeNarrator):
+        """機能の章の 2 つ目で落ちる（サーバーが途中で止まったのと同じ）。"""
 
-    def stop_after_two(i: int, n: int) -> None:
-        if i == 2:  # 本の前半と 1 章を作ったところで止まる（サーバーが起き直したのと同じ）
-            raise Stop
+        chapters = 0
 
-    with pytest.raises(Stop):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(uc.TASK_MARK, 1)[1])
+            if task["kind"] == "chapter":
+                self.chapters += 1
+                if self.chapters == 2:
+                    raise LlmFailed("止まった")
+            return await super().run(**kw)
+
+    with pytest.raises(LlmFailed):
         asyncio.run(
-            uc.narrate(
-                code_map,
-                FakeNarrator(),
-                store,
-                {},
-                repo=REPO,
-                read=_read,
-                scopes=scopes,
-                on_chapter=stop_after_two,
-            )
+            uc.narrate(code_map, FailsOnce(), store, {}, repo=REPO, read=_read, scopes=scopes)
         )
+    # 落ちた 1 章のほかは作り終えて残る
     assert uc.written(code_map, store, repo=REPO, read=_read, scopes=scopes) == {
-        "done": 2,
+        "done": total - 1,
         "total": total,
     }
-    _narrate(code_map, FakeNarrator(), store)
+    again = FakeNarrator()
+    _narrate(code_map, again, store)
+    assert len(again.runs) == 1  # 続きは、足りない章だけを頼む
     assert uc.written(code_map, store, repo=REPO, read=_read, scopes=scopes) == {
         "done": total,
         "total": total,
@@ -325,3 +325,55 @@ def test_頼み方の文に_歩_版_を使わない() -> None:
     for t in texts:
         for w in ("歩", "版"):
             assert w not in t.replace("歩」", "").replace("版」", ""), (w, t[:40])
+
+
+class SlowNarrator(FakeNarrator):
+    """少し待ってから答える偽物。同時に頼まれている数の最大を覚える。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.now = 0
+        self.most = 0
+
+    async def run(self, **kw: Any) -> dict[str, Any]:
+        self.now += 1
+        self.most = max(self.most, self.now)
+        await asyncio.sleep(0.01)
+        try:
+            return await super().run(**kw)
+        finally:
+            self.now -= 1
+
+
+def test_章の文は同時に4つまで頼み_知らせは終わった順に数える(code_map: CodeMap) -> None:
+    from dataclasses import replace
+
+    from tansaku.domain.map import EntryPoint, Node, NodeKind
+
+    # 機能の章を増やす（入口ごとに 1 章）
+    extra = [f"m.cmd{i}" for i in range(8)]
+    m = replace(
+        code_map,
+        nodes=[
+            *code_map.nodes,
+            *(Node(id=i, kind=NodeKind.FUNCTION, name=i, path="m.py") for i in extra),
+        ],
+        entry_points=[*code_map.entry_points, *(EntryPoint(i, "typer", "command") for i in extra)],
+    )
+    model = SlowNarrator()
+    seen: list[tuple[int, int]] = []
+    asyncio.run(
+        uc.narrate(
+            m,
+            model,
+            MemoryInsightStore(),
+            {},
+            repo=REPO,
+            read=None,
+            scopes=None,
+            on_chapter=lambda i, n: seen.append((i, n)),
+        )
+    )
+    total = len([ch for ch in course(m).chapters if ch.kind == "feature"]) + 1
+    assert 2 <= model.most <= uc.CONCURRENCY == 4
+    assert seen == [(i, total) for i in range(1, total + 1)]
