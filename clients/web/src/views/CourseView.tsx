@@ -1,6 +1,6 @@
 // ロードマップ（Issue #146、ADR 0049、docs/design/course.md）：リポジトリごとの章立ての教科書。
-// 章と歩みはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
-// 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 歩ずつ、コードと説明を並べる。
+// 章とステップはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
+// 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 ステップずつ、コードと説明を並べる。
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { api, type ChapterHead, type Course, type CourseChapter, type CourseStep } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
@@ -268,7 +268,8 @@ function Walk({
       <p className="small muted">
         <Term k="entry" />から、呼ばれる順に 1 ステップずつ並べています。字下げしたステップは、すぐ上のステップの中で呼ばれる・使われる関数です。ステップを押すと、右にその関数のコードが出ます。
       </p>
-      <div className="course-walk">
+      <div className="course-walk-box">
+        <div className="course-walk">
         <ol className="walk" style={{ width: w }}>
           {chapter.steps.map((s, i) => (
             <li
@@ -312,6 +313,7 @@ function Walk({
               title={`${cur.order}. ${name(cur.node_id)}`}
             />
           )}
+        </div>
         </div>
       </div>
     </>
