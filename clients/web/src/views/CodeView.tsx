@@ -15,8 +15,8 @@ const STATUS: Record<string, string> = { unresolved: "結べない", candidate: 
 export function CodeView({ mapId, file, line, onGo }: Props) {
   const files = useAsync(() => api.files(mapId), [mapId]);
   // 仕切りの幅（Issue #121）。つかむか矢印キーで変え、ブラウザに覚えておく。ソースが狭くなりすぎないよう、両側は 35% まで
-  const [treeW, setTreeW] = usePaneWidth("code-tree", 240, 140, 600);
-  const [sideW, setSideW] = usePaneWidth("code-side", 300, 180, 640);
+  const [treeW, setTreeW] = usePaneWidth("code-tree", 210, 140, 600);
+  const [sideW, setSideW] = usePaneWidth("code-side", 280, 180, 640);
   const sideSplit = <Splitter label="「この関数」の幅" value={sideW} min={180} max={640} onChange={setSideW} reverse />;
   return (
     <div className="code-view" style={{ gridTemplateColumns: `min(${treeW}px, 35%) 6px minmax(0, 1fr) 6px min(${sideW}px, 35%)` }}>
@@ -330,8 +330,8 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
             {l.callers.length === 0 && <p className="small muted">このリポジトリの中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
             <ul className="plain">
               {l.callers.map((c) => (
-                <li key={`${c.src}:${c.line}`}>
-                  <button className="linklike small" onClick={() => onGo(c.file, c.line)}>
+                <li key={`${c.src}:${c.line}`} className="caller-row">
+                  <button className="linklike small" onClick={() => onGo(c.file, c.line)} title={`${c.file}:${c.line}`}>
                     <span className="mono">{c.name}</span> <span className="muted">{c.file.split("/").slice(-1)[0]}:{c.line}</span>
                   </button>
                 </li>
@@ -340,7 +340,7 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
           </section>
           <section>
             <h4>呼ぶ先（呼ぶ順）{l.callees.length}</h4>
-            <ol className="callees">
+            <ol className="callees ref-list">
               {l.callees.map((c, i) => (
                 <Callee key={i} c={c} onGo={onGo} file={l.node.file} />
               ))}
@@ -353,20 +353,32 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
 }
 
 function Callee({ c, onGo, file }: { c: CallRef; onGo: Props["onGo"]; file: string }) {
-  const name = c.dst ? c.dst.split(".").slice(-2).join(".") : c.target ?? c.raw ?? "?";
+  const full = c.dst ?? c.target ?? c.raw ?? "?";
+  const name = full.split(".").slice(-2).join(".");
+  const ext = c.status === "external";
   return (
-    <li className="small">
-      {c.dst_file ? (
-        <button className="linklike mono" onClick={() => onGo(c.dst_file!, c.dst_line ?? 1)}>
-          {name}
-        </button>
-      ) : (
-        <span className="mono muted">{name}</span>
-      )}{" "}
-      {c.status !== "resolved" && <span className={`mark ${c.status}`}>{STATUS[c.status] ?? c.status}</span>}{" "}
-      <button className="linklike muted" onClick={() => onGo(file, c.line)} title="呼んでいる行へ">
-        {c.line} 行
+    <li className={`ref-row${ext ? " ext" : ""}`}>
+      <button className="ref-line" onClick={() => onGo(file, c.line)} title={`${c.line} 行目で呼ぶ（押すとその行へ）`}>
+        {c.line}
       </button>
+      <span className="ref-main">
+        {c.dst_file ? (
+          <button className="ref-name linklike mono" onClick={() => onGo(c.dst_file!, c.dst_line ?? 1)} title={full}>
+            {name}
+          </button>
+        ) : (
+          <span className="ref-name mono" title={full}>
+            {name}
+          </span>
+        )}
+        {ext ? (
+          <span className="ref-tag" title={`外のライブラリ（${full}）`}>
+            外
+          </span>
+        ) : (
+          c.status !== "resolved" && <span className={`mark ${c.status}`}>{STATUS[c.status] ?? c.status}</span>
+        )}
+      </span>
     </li>
   );
 }
