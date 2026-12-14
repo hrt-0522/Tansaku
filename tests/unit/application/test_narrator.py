@@ -405,7 +405,10 @@ def test_共通の部品は_初めて出てくる章でだけ説明を頼み_後
     c = course(code_map)
     orders = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
     items = next(x for x in c.chapters if x.kind == "feature" and x.title.startswith("GET /items"))
-    log_in = lambda ch: next(s for s in ch.steps if s.node_id == "sample_app.util.log")
+
+    def log_in(ch: Any) -> Any:
+        return next(s for s in ch.steps if s.node_id == "sample_app.util.log")
+
     first = uc.chapter_pack(orders, _read, TreeSitterScopeReader(), course_=c)
     later = uc.chapter_pack(items, _read, TreeSitterScopeReader(), course_=c)
     assert log_in(orders).order in first["asked"]
