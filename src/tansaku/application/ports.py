@@ -102,6 +102,10 @@ class InsightStore(Protocol):
 
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None: ...
 
+    def has(self, kind: str, key: str) -> bool:
+        """指紋を問わず、その鍵の解説が前にあるか（書き直しか初めてかを見分ける。Issue #204）。"""
+        ...
+
     def consent(self, repo: str) -> bool | None:
         """まだ決めていなければ None。"""
         ...

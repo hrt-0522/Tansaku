@@ -302,6 +302,18 @@ def _overview_task(code_map: CodeMap, roles: dict[str, str], readme: str | None)
     return task
 
 
+def plan_note(plan: dict[str, int]) -> str:
+    """章の説明を頼む前の内訳（Issue #204）。数が戻って見えても、なぜ書き直すのかが分かるように。"""
+    parts = []
+    if plan.get("reused"):
+        parts.append(f"前の説明をそのまま使う章 {plan['reused']}")
+    if plan.get("rewrite"):
+        parts.append(f"書き直す章 {plan['rewrite']}（コードか、その見せ方が変わったため）")
+    if plan.get("new"):
+        parts.append(f"初めて書く章 {plan['new']}")
+    return "・".join(parts)
+
+
 async def _ask_modules(
     code_map: CodeMap,
     model: AgentModel,
@@ -517,6 +529,9 @@ async def _build(
     def chapter_tick(i: int, n: int) -> None:
         steps.set("chapters", "running", done=i, total=n)
 
+    def chapter_plan(plan: dict[str, int]) -> None:
+        steps.set("chapters", "running", note=plan_note(plan))
+
     ov = store.get(
         "overview", _key(repo, "repo"), _overview_digest(list(digests.values()), _readme(src))
     )
@@ -531,6 +546,7 @@ async def _build(
         scopes=scopes,
         feature_names=names,
         on_chapter=chapter_tick,
+        on_plan=chapter_plan,
     )
     steps.set(
         "chapters",

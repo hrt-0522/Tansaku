@@ -208,6 +208,35 @@ def test_同じ中身なら使い回し_LLM_を呼ばない(code_map: CodeMap) -
     assert again.runs == [] and got["reused"] == got["chapters"] + 1
 
 
+def test_頼む前に_使い回す・書き直す・初めて書くの内訳を知らせる(code_map: CodeMap) -> None:
+    """数が戻って見えても、なぜ作り直すのかが分かるように（Issue #204）。"""
+    store = MemoryInsightStore()
+
+    def run() -> list[dict[str, int]]:
+        plans: list[dict[str, int]] = []
+        asyncio.run(
+            uc.narrate(
+                code_map,
+                FakeNarrator(),
+                store,
+                {},
+                repo=REPO,
+                read=_read,
+                scopes=TreeSitterScopeReader(),
+                on_plan=plans.append,
+            )
+        )
+        return plans
+
+    first = run()
+    n = first[0]["new"]
+    assert first == [{"reused": 0, "rewrite": 0, "new": n}] and n >= 2
+    assert run() == [{"reused": n, "rewrite": 0, "new": 0}]
+    key = next(k for (kind, k) in store._items if kind == "chapter")
+    store.put("chapter", key, "old-digest", {"v": 0})  # 材料が変わった章
+    assert run() == [{"reused": n - 1, "rewrite": 1, "new": 0}]
+
+
 def test_できた章の数を数える(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     scopes = TreeSitterScopeReader()

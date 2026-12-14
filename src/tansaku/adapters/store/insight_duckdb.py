@@ -48,6 +48,13 @@ class DuckDbInsightStore:
             ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def has(self, kind: str, key: str) -> bool:
+        with self._open() as con:
+            row = con.execute(
+                "SELECT 1 FROM insights WHERE kind = ? AND key = ?", [kind, key]
+            ).fetchone()
+        return row is not None
+
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
         text = json.dumps(payload, ensure_ascii=False)
         with self._open() as con:
