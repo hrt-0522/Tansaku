@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api, type Course, type CourseChapter } from "../api";
-import { CourseView } from "./CourseView";
+import { CourseView, stepAt } from "./CourseView";
 
 const course: Course = {
   functions: 20,
@@ -211,4 +211,17 @@ test("使える人と、ほかの章で説明した歩の要点を出す（Issue
   expect(screen.getByText("使える人")).toBeInTheDocument();
   expect(screen.getByText("注文を保存します。")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /第 3 章で説明済み/ })).toBeInTheDocument();
+});
+
+
+test("読む線の上にあるステップを選ぶ（ページを読み進めるとコードがついてくる。Issue #212）", () => {
+  const cards = [
+    { order: 1, top: -400, bottom: -20 },
+    { order: 2, top: -10, bottom: 120 },
+    { order: 3, top: 130, bottom: 400 },
+  ];
+  expect(stepAt(cards, 100)).toBe(2);
+  expect(stepAt(cards, 135)).toBe(3);
+  expect(stepAt(cards, -500)).toBe(1); // まだ最初のカードより上
+  expect(stepAt([], 100)).toBeNull();
 });
