@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api, type Course, type CourseChapter } from "../api";
-import { CourseView, readingLine, stepAt } from "./CourseView";
+import { CourseView, jumpBy, readingLine, stepAt } from "./CourseView";
 
 const course: Course = {
   functions: 20,
@@ -290,4 +290,14 @@ test("章の終わりに確認の問題を出し、選んで答え合わせを�
   // やり直せる
   await userEvent.click(within(first).getByRole("button", { name: "やり直す" }));
   expect(within(first).queryByText("正解は次のとおりです。")).not.toBeInTheDocument();
+});
+
+test("「ステップ N を見る」は、ステップの頭を読む線の少し上（コードの欄より下）に止める（Issue #235）", () => {
+  // コードが上に止まる形：欄の高さ 400。見出しが欄に隠れないよう、欄の下の読む線の少し上へ
+  const view = { top: 60, bottom: 960 };
+  const line = readingLine(view, 460);
+  expect(jumpBy(view, 400, 1500)).toBe(1500 - (line - 16));
+  expect(1500 - jumpBy(view, 400, 1500)).toBeGreaterThan(460);
+  // 横に並ぶ形：見えている範囲の上から 3 分の 1 の少し上へ
+  expect(jumpBy(view, null, 1500)).toBe(1500 - (readingLine(view, null) - 16));
 });

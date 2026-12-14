@@ -360,6 +360,15 @@ export function readingLine(view: { top: number; bottom: number }, codeBottom: n
   return top + (view.bottom - top) / 3;
 }
 
+/**
+ * 「ステップ N を見る」でどれだけ動かすか（Issue #235）。ステップの頭を、読む線の少し上に止める。
+ * コードが上に止まる形では、線はコードの欄の下にあるので、見出しが欄に隠れない。
+ */
+export function jumpBy(view: { top: number; bottom: number }, codeHeight: number | null, cardTop: number): number {
+  const line = readingLine(view, codeHeight === null ? null : view.top + codeHeight);
+  return cardTop - (line - 16);
+}
+
 /** 読む線（画面の上からの位置）の上にある、いちばん下のステップ。どれも線より下なら最初のステップ（Issue #212）。 */
 export function stepAt(cards: { order: number; top: number; bottom: number }[], line: number): number | null {
   if (cards.length === 0) return null;
@@ -809,10 +818,16 @@ function Check({ no, q, onResult }: { no: number; q: CourseCheck; onResult: (ok:
     setPicked((p) => (q.multi ? (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]) : [i]));
   };
   const show = () => {
+    // ステップの頭を読む線の少し上に止めると、読み進めるときと同じ仕組みでそのステップが選ばれる
     const el = document.querySelector<HTMLElement>(`li[data-order="${q.step}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    // 動き終わってから選ぶ（読み進めると選び直す仕組みに上書きされないように）
-    window.setTimeout(() => el?.querySelector<HTMLButtonElement>(".walk-head")?.click(), 700);
+    if (!el) return;
+    let scroller: HTMLElement | null = el.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const view = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const code = document.querySelector<HTMLElement>(".walk-code");
+    const stacked = code ? getComputedStyle(code).order === "-1" : false;
+    const by = jumpBy(view, stacked && code ? code.getBoundingClientRect().height : null, el.getBoundingClientRect().top);
+    (scroller ?? window).scrollBy({ top: by, behavior: "smooth" });
   };
   const label = q.prompt.replace(/`/g, "");
   return (

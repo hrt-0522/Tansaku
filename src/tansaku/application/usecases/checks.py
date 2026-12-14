@@ -76,7 +76,7 @@ def chapter_checks(
 ) -> list[dict[str, Any]]:
     """機能の章の確認の問題。rows は chapter_outline の形（分かれ道と出口があれば、その問題も出す）。
 
-    種類：impact（変えると響く章）・uses（入口が直接使うもの）・branch（どの分かれ道で呼ばれるか）・exit（関数から出る行）・
+    種類：impact（変えると響く章）・uses（入口が直接使うもの）・branch（どの文の中で呼ばれるか）・exit（関数から出る行）・
     order（次に呼ばれる関数）。1 章に MAX_QUESTIONS 問まで。作れない種類は出さない。
     """
     if chapter.kind != "feature" or not chapter.steps:
@@ -164,12 +164,13 @@ def chapter_checks(
             chapter,
             f"branch-{s.order}",
             "branch",
-            f"`{names[parent.node_id]}` の中で、`{names[s.node_id]}` が呼ばれるのはどの分かれ道ですか。",
+            f"`{names[parent.node_id]}` の中で、`{names[s.node_id]}` が呼ばれるのは、"
+            "どの文（if・for・try など）の中ですか。",
             [b["label"]],
             labels,
             s.order,
             f"{b['line']} 行目の `{b['label']}` の中で呼ばれます。"
-            "条件によっては呼ばれないことに気を付けます。",
+            "if なら条件によっては呼ばれず、for なら何度も呼ばれます。",
         )
         if q:
             out.append(q)

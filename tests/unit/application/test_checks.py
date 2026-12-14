@@ -84,7 +84,9 @@ def test_分かれ道と出口は_関数の中の行から問う() -> None:
     ch = _chapter(c, "app.api.create")
     qs = _by_kind(chapter_checks(ch, c, _rows(ch)))
     branch = qs["branch"]
-    assert branch["prompt"] == "`place` の中で、`validate` が呼ばれるのはどの分かれ道ですか。"
+    assert branch["prompt"] == (
+        "`place` の中で、`validate` が呼ばれるのは、どの文（if・for・try など）の中ですか。"
+    )
     assert _right(branch) == ["if ok"]
     assert set(branch["choices"]) == {"if ok", "else", "for x in xs"}
     exit_ = qs["exit"]
