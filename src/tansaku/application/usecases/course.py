@@ -63,6 +63,7 @@ class Step:
     status: str
     ref: str | None = None  # 説明している章
     outside: list[Outside] = field(default_factory=list)
+    edge: str | None = None  # 呼ばれ方（calls・depends・references）。入口は None
 
 
 @dataclass(frozen=True)
@@ -167,9 +168,9 @@ class _Walker:
         steps: list[Step] = []
         seen: set[str] = set()
         # 深さ優先で、呼ばれる順（行の順）に。積む順は逆にする
-        stack: list[tuple[str, int, str | None, int]] = [(entry, 0, None, 0)]
+        stack: list[tuple[str, int, str | None, int, str | None]] = [(entry, 0, None, 0, None)]
         while stack:
-            nid, depth, via, call_line = stack.pop()
+            nid, depth, via, call_line, edge = stack.pop()
             node = self.nodes[nid]
             if nid in seen:
                 status, ref = REPEAT, chapter_id
@@ -193,20 +194,21 @@ class _Walker:
                     status,
                     ref,
                     list(self.outside[nid]) if status == EXPLAIN else [],
+                    edge,
                 )
             )
             if status != EXPLAIN:
                 continue
             seen.add(nid)
             explained_in[nid] = chapter_id
-            children: list[tuple[str, int, str | None, int]] = []
+            children: list[tuple[str, int, str | None, int, str | None]] = []
             once: set[str] = set()
             for e in self.out[nid]:
                 assert e.dst is not None
                 if e.dst == nid or e.dst in once:
                     continue
                 once.add(e.dst)
-                children.append((e.dst, depth + 1, nid, e.line))
+                children.append((e.dst, depth + 1, nid, e.line, e.kind.value))
             stack.extend(reversed(children))
         return steps
 
@@ -465,13 +467,15 @@ def chapter_outline(
     out: list[dict[str, Any]] = []
     for s in chapter.steps:
         row = asdict(s)
-        if s.status == EXPLAIN and s.kind == NodeKind.FUNCTION.value:
+        if s.status in (EXPLAIN, EXPLAINED, SHARED) and s.kind == NodeKind.FUNCTION.value:
             src = text(s.file)
             scope = reader.inside(src, s.line, s.line_end) if src is not None else None
             if isinstance(scope, FunctionScope):
-                scopes[s.node_id] = scope
-                row["blocks"] = [asdict(b) for b in scope.blocks]
+                # ほかの章で説明した関数にも出口を添える（中身を一言で振り返れるように。Issue #182）
                 row["exits"] = [asdict(x) for x in scope.exits]
+                if s.status == EXPLAIN:
+                    scopes[s.node_id] = scope
+                    row["blocks"] = [asdict(b) for b in scope.blocks]
         if s.via is not None:
             parent = scopes.get(s.via)
             b = _innermost(parent.blocks, s.call_line) if parent else None

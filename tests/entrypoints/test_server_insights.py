@@ -41,6 +41,7 @@ class FakeArchitect:
         if task["kind"] == "chapter":
             return {
                 "intro": "注文を受け付ける機能です。",
+                "access": "誰でも使えます。",
                 "prerequisites": [],
                 "steps": [
                     {"step": n, "what": "この関数の働きです。", "why": "", "tip": ""}

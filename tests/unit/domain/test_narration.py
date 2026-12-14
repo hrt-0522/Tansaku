@@ -8,6 +8,7 @@ from tansaku.domain import narration as N
 def chapter(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "intro": "利用者がメールとパスワードでログインすると、トークンが返ります。",
+        "access": "ログインしていなくても使えます。",
         "prerequisites": [
             {"term": "JWT", "explain": "署名つきの文字列で、ログインした人を表します。"}
         ],
@@ -119,7 +120,23 @@ def test_使い方の入口とデータのクラスは_本当にあるものだ�
 
 def test_答えの形は_確かめる決まりと同じものから作る() -> None:
     s = N.schema(N.CHAPTER_SPEC)
-    assert s["required"] == ["intro", "prerequisites", "steps", "flow", "pitfalls", "questions"]
+    assert s["required"] == [
+        "intro",
+        "access",
+        "prerequisites",
+        "steps",
+        "flow",
+        "pitfalls",
+        "questions",
+    ]
     step = s["properties"]["steps"]["items"]
     assert step["properties"]["step"] == {"type": "integer"}
     assert N.schema(N.BOOK_SPEC)["properties"]["use_cases"]["maxItems"] == 6
+
+
+def test_誰が使えるかが無い章は頼み直す() -> None:
+    raw = chapter()
+    del raw["access"]
+    got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
+    assert got.value is None
+    assert any("access" in p for p in got.problems)
