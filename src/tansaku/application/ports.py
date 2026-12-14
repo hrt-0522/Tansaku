@@ -14,6 +14,7 @@ from tansaku.domain.intake import Spec
 from tansaku.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
 from tansaku.languages.python.facts import ModuleFacts
 from tansaku.languages.python.resolver import Resolver
+from tansaku.languages.python.scope import Scope
 
 
 class StoreBusy(RuntimeError):
@@ -250,3 +251,12 @@ class FrameworkAdapter(Protocol):
     ) -> tuple[list[EntryPoint], list[Edge]]:
         """入口と、フレームワークが隠すつながりを返す。"""
         ...
+
+
+class ScopeReader(Protocol):
+    """読む役：1 つのファイルの文から、ある定義（行の範囲）の中身を取り出す（ADR 0048）。
+
+    見つからなければ None。
+    """
+
+    def inside(self, text: str, line_start: int, line_end: int) -> Scope | None: ...

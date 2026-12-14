@@ -64,3 +64,72 @@ test("ファイルの木とソース、ソースとこの関数の間の幅を�
   await userEvent.keyboard("{ArrowLeft}");
   expect(Number(side.getAttribute("aria-valuenow"))).toBeGreaterThan(s0);
 });
+
+const FN_INSIDE = {
+  kind: "function" as const,
+  node: { id: "app.main.run", kind: "function", name: "run", file: "app/main.py", line: 1, line_end: 2 },
+  owner: null,
+  params: [{ name: "n", kind: "param", line: 1, annotation: "int", default: "3", assigned: [], used: [2] }],
+  locals: [{ name: "total", kind: "assign", line: 2, annotation: null, default: null, assigned: [2], used: [], node: null }],
+  attrs: [],
+  returns: [2],
+};
+
+test("関数の中身（引数・中の変数）は畳んであり、開くと行へ飛べる", async () => {
+  vi.spyOn(api, "inside").mockResolvedValue(FN_INSIDE);
+  const go = vi.fn();
+  render(<CodeView mapId="m" file="app/main.py" line={2} onGo={go} />);
+  const side = await screen.findByRole("complementary", { name: "この関数" });
+  const summary = await within(side).findByText(/中身：引数 1・変数 1/);
+  const details = summary.closest("details")!;
+  expect(details.open).toBe(false);
+  await userEvent.click(summary);
+  expect(within(details).getByText("int")).toBeInTheDocument();
+  expect(within(details).getByText("= 3")).toBeInTheDocument();
+  await userEvent.click(within(details).getAllByRole("button", { name: "2" })[0]);
+  expect(go).toHaveBeenCalledWith("app/main.py", 2);
+});
+
+test("ファイルの定義の一覧は、クラスの下にメソッドを入れ子で畳んで出す", async () => {
+  vi.spyOn(api, "outline").mockResolvedValue({
+    file: "app/main.py",
+    module: "app.main",
+    defs: [
+      { id: "app.main.S", kind: "class", name: "S", line: 1, line_end: 6, parent: "app.main" },
+      { id: "app.main.S.run", kind: "function", name: "run", line: 2, line_end: 3, parent: "app.main.S" },
+      { id: "app.main.S.__init__", kind: "function", name: "__init__", line: 5, line_end: 6, parent: "app.main.S" },
+    ],
+    calls: [],
+  });
+  render(<CodeView mapId="m" file="app/main.py" onGo={() => {}} />);
+  const side = await screen.findByRole("complementary", { name: "この関数" });
+  const cls = await within(side).findByText(/メソッド 2/);
+  const details = cls.closest("details")!;
+  expect(details.open).toBe(false);
+  await userEvent.click(cls);
+  const names = within(details).getAllByRole("button").map((b) => b.textContent);
+  expect(names.indexOf("def __init__")).toBeLessThan(names.indexOf("def run"));
+});
+
+test("クラスの中にいるときは、メソッドと属性を出す", async () => {
+  vi.spyOn(api, "outline").mockResolvedValue({
+    file: "app/main.py",
+    module: "app.main",
+    defs: [{ id: "app.main.S", kind: "class", name: "S", line: 1, line_end: 3, parent: "app.main" }],
+    calls: [],
+  });
+  vi.spyOn(api, "inside").mockResolvedValue({
+    kind: "class",
+    node: { id: "app.main.S", kind: "class", name: "S", file: "app/main.py", line: 1, line_end: 3 },
+    bases: ["Base"],
+    methods: [{ id: "app.main.S.__init__", name: "__init__", line: 2, line_end: 3, params: ["db"] }],
+    class_vars: [],
+    attrs: [{ name: "db", annotation: null, set_in: [{ line: 3, method: "__init__" }], used: [] }],
+  });
+  const go = vi.fn();
+  render(<CodeView mapId="m" file="app/main.py" line={1} onGo={go} />);
+  const side = await screen.findByRole("complementary", { name: "この関数" });
+  await userEvent.click(await within(side).findByRole("button", { name: "__init__(db)" }));
+  expect(go).toHaveBeenCalledWith("app/main.py", 2);
+  expect(within(side).getByText(/属性：クラスの属性 0・self の属性 1/)).toBeInTheDocument();
+});
