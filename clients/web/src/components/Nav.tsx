@@ -1,19 +1,30 @@
 import type { ViewId } from "../route";
 
-export const GUIDE = { id: "guide" as ViewId, label: "読み方ガイド", sub: "6 つの段で、読む練習をする" };
+export const OVERVIEW = { id: "overview" as ViewId, label: "概要", sub: "何のためのものか・全体の形" };
+export const GUIDE = { id: "guide" as ViewId, label: "ロードマップ", sub: "段を順にたどって、このコードを読み解く" };
 
+// 資料：自分で調べるための補足。ロードマップより一段下に置く（Issue #140）
 export const NAV: { id: ViewId; label: string; sub: string }[] = [
-  { id: "roadmap", label: "読み方ロードマップ", sub: "迷ったらここから" },
   { id: "arch", label: "アーキテクチャと責務", sub: "層と、モジュールの役目" },
   { id: "features", label: "機能一覧", sub: "見たい機能を選ぶ" },
   { id: "entries", label: "エントリーポイント", sub: "機械的に洗い出した入口" },
   { id: "flow", label: "処理フローの追跡", sub: "入口からの流れを段で" },
   { id: "io", label: "入出力と依存関係", sub: "何を受け、何を返し、何に頼るか" },
+  { id: "roadmap", label: "入口のえらび方", sub: "少ない入口で多くを覆う順" },
 ];
 
 export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: ViewId) => void }) {
   return (
     <nav className="nav" aria-label="見方">
+      <button
+        data-view={OVERVIEW.id}
+        className="nav-item guide-item"
+        aria-current={current === OVERVIEW.id ? "page" : undefined}
+        onClick={() => onSelect(OVERVIEW.id)}
+      >
+        <span className="nav-label">{OVERVIEW.label}</span>
+        <span className="nav-sub">{OVERVIEW.sub}</span>
+      </button>
       <button
         data-view={GUIDE.id}
         className="nav-item guide-item"
@@ -32,19 +43,21 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         <span className="nav-label">コードを読む</span>
         <span className="nav-sub">ファイルを開き、名前から定義へ飛ぶ</span>
       </button>
-      <div className="nav-head">資料（ガイドの段からも開く）</div>
-      {NAV.map((n) => (
-        <button
-          key={n.id}
-          data-view={n.id}
-          className="nav-item"
-          aria-current={current === n.id ? "page" : undefined}
-          onClick={() => onSelect(n.id)}
-        >
-          <span className="nav-label">{n.label}</span>
-          <span className="nav-sub">{n.sub}</span>
-        </button>
-      ))}
+      <div className="nav-group" role="group" aria-label="資料（自分で調べる）">
+        <div className="nav-head">資料（自分で調べる）</div>
+        {NAV.map((n) => (
+          <button
+            key={n.id}
+            data-view={n.id}
+            className="nav-item nav-child"
+            aria-current={current === n.id ? "page" : undefined}
+            onClick={() => onSelect(n.id)}
+          >
+            <span className="nav-label">{n.label}</span>
+            <span className="nav-sub">{n.sub}</span>
+          </button>
+        ))}
+      </div>
       <hr />
       <button
         className="nav-item"
@@ -53,7 +66,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         onClick={() => onSelect("quiz")}
       >
         <span className="nav-label">問題モード</span>
-        <span className="nav-sub">ガイドの段で、予想してから確かめる</span>
+        <span className="nav-sub">ロードマップの段で、予想してから確かめる</span>
       </button>
       <button
         className="nav-item"
@@ -64,7 +77,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         <span className="nav-label">設定（LLM の認証）</span>
       </button>
       <p className="nav-foot">
-        迷ったら「読み方ガイド」の段 1 から。
+        迷ったら「ロードマップ」の段 1 から。
         <br />
         資料は、調べたいときに開く。
       </p>

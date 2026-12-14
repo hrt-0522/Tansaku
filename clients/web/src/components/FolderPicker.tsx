@@ -23,7 +23,7 @@ export function FolderPicker({ start, onPick, onClose }: { start?: string; onPic
     };
   }, [at]);
   return (
-    <div className="picker card" role="dialog" aria-label="フォルダを選ぶ">
+    <div className="folder-picker card" role="dialog" aria-label="フォルダを選ぶ">
       <div className="picker-head">
         <button type="button" className="secondary small" disabled={!list?.parent} onClick={() => list?.parent && setAt(list.parent)} aria-label="上のフォルダへ">
           ↑ 上へ
