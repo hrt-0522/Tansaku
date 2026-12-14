@@ -1,0 +1,69 @@
+"""Desktop の .app を作る手順の順番と中身（ADR 0056）。"""
+
+from pathlib import Path
+
+from desktop_build.plan import ENGINE_NAME, build_plan, check_plan, install_plan
+
+ROOT = Path("/repo")
+
+
+def _names(steps: list) -> list[str]:  # type: ignore[type-arg]
+    return [s.name for s in steps]
+
+
+def test_画面_Engine_置き換え_アイコン_Tauri_の順() -> None:
+    steps = build_plan(ROOT, have_icons=False)
+    assert _names(steps) == ["web", "engine", "place-engine", "icons", "tauri"]
+
+
+def test_アイコンがあれば作り直さない() -> None:
+    assert "icons" not in _names(build_plan(ROOT, have_icons=True))
+
+
+def test_画面は_clients_web_で作る() -> None:
+    web = build_plan(ROOT, have_icons=True)[0]
+    assert web.cwd == ROOT / "clients/web"
+    assert web.argv == ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
+
+
+def test_Engine_は_PyInstaller_のフォルダの形で_要るものを入れてまとめる() -> None:
+    engine = build_plan(ROOT, have_icons=True)[1]
+    a = engine.argv
+    assert a[:4] == ["uv", "run", "--with", "pyinstaller"]
+    assert "--onedir" in a and "--onefile" not in a
+    assert a[a.index("--name") + 1] == ENGINE_NAME
+    for pkg in ("claude_agent_sdk", "tree_sitter_python", "duckdb"):
+        assert pkg in [a[i + 1] for i, x in enumerate(a) if x == "--collect-all"]
+    assert "keyring" in [a[i + 1] for i, x in enumerate(a) if x == "--collect-submodules"]
+    web = str(ROOT / "src/tansaku/entrypoints/server/web")
+    assert f"{web}:tansaku/entrypoints/server/web" in a
+    assert a[-1] == str(ROOT / "tools/desktop_build/engine_entry.py")
+    assert engine.cwd == ROOT
+
+
+def test_まとめた_Engine_を_Tauri_のフォルダに置き換える() -> None:
+    place = build_plan(ROOT, have_icons=True)[2]
+    dist = ROOT / "build/desktop/dist" / ENGINE_NAME
+    dest = ROOT / "clients/desktop/src-tauri/engine"
+    assert place.argv == ["sh", "-c", f"rm -rf '{dest}' && cp -R '{dist}' '{dest}'"]
+
+
+def test_Tauri_で_app_を作る() -> None:
+    tauri = build_plan(ROOT, have_icons=True)[-1]
+    assert tauri.cwd == ROOT / "clients/desktop/src-tauri"
+    assert tauri.argv == ["cargo", "tauri", "build", "--bundles", "app"]
+
+
+def test_確かめる手順はまとめた_Engine_を起こす() -> None:
+    (step,) = check_plan(ROOT)
+    assert step.argv[0] == str(ROOT / "clients/desktop/src-tauri/engine" / ENGINE_NAME)
+    assert step.argv[1] == "engine"
+
+
+def test_入れるときは前のものを消してから_Applications_に写す() -> None:
+    app = ROOT / "clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app"
+    steps = install_plan(ROOT, Path("/Applications"))
+    assert [s.argv for s in steps] == [
+        ["rm", "-rf", "/Applications/Tansaku.app"],
+        ["ditto", str(app), "/Applications/Tansaku.app"],
+    ]

@@ -1,0 +1,59 @@
+"""desktop-build：Tansaku Desktop の .app を作る・確かめる・入れる（ADR 0056）。
+
+uv run --project tools/desktop_build desktop-build build     # 作る（最後に確かめる）
+uv run --project tools/desktop_build desktop-build install   # /Applications に入れる
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+from desktop_build.check import run_check
+from desktop_build.plan import Step, app_path, build_plan, check_plan, desktop_dir, install_plan
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[4]
+
+
+def _run(step: Step) -> None:
+    print(f"== {step.name}: {' '.join(step.argv)}", flush=True)
+    subprocess.run(step.argv, cwd=step.cwd, check=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="desktop-build")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("build", help="画面・Engine・.app を作り、Engine を確かめる")
+    sub.add_parser("check", help="まとめた Engine が起きて答えるかだけを確かめる")
+    inst = sub.add_parser("install", help="作った .app を入れる")
+    inst.add_argument("--apps", default="/Applications")
+    args = parser.parse_args(argv)
+    root = repo_root()
+    if args.command == "build":
+        icons = (desktop_dir(root) / "icons" / "icon.icns").exists()
+        steps = build_plan(root, have_icons=icons)
+        for step in steps[:-1]:
+            _run(step)
+        problems = run_check(check_plan(root)[0])
+        if problems:
+            print("まとめた Engine に問題：\n- " + "\n- ".join(problems), file=sys.stderr)
+            return 1
+        _run(steps[-1])
+        print(f"できた：{app_path(root)}")
+        return 0
+    if args.command == "check":
+        problems = run_check(check_plan(root)[0])
+        for p in problems:
+            print(f"- {p}", file=sys.stderr)
+        return 1 if problems else 0
+    for step in install_plan(root, Path(args.apps)):
+        _run(step)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
