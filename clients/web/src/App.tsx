@@ -64,7 +64,7 @@ export function App() {
       <div className="app">
         <TopBar onHome={home} onSettings={() => go({ view: "settings", zoom: 2 })} />
         {lost && <p className="error pad">このリポジトリの読み込みが見つかりません。はじめの画面から、もう一度読み込んでください。</p>}
-        <StartView onOpen={(h) => (setHead(h), go({ mapId: h.id, view: "overview", zoom: 2 }))} />
+        <StartView onOpen={(h, to) => (setHead(h), go({ mapId: h.id, view: to?.view ?? "overview", zoom: 2, chapter: to?.chapter }))} />
       </div>
     );
 
