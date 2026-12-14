@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { SettingsView } from "./SettingsView";
 
 const VALUE = "sk-ant-" + "api03-" + "k".repeat(40) + "ABCD";
@@ -48,4 +48,10 @@ test("消す", async () => {
   await userEvent.click(screen.getByRole("button", { name: "消す" }));
   expect(del).toHaveBeenCalled();
   expect(await screen.findByText(/まだ入っていません/)).toBeInTheDocument();
+});
+
+test("認証を確かめられないときは、今の認証の箱にそう書く（Issue #163）", async () => {
+  vi.spyOn(api, "llm").mockRejectedValue(new ApiError(500, "keyring_unavailable", "OS のキーチェーンが使えません"));
+  render(<SettingsView />);
+  expect(await screen.findByText(/今の認証を確かめられませんでした/)).toBeInTheDocument();
 });

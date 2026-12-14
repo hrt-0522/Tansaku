@@ -14,6 +14,20 @@ const HINT: Record<string, string> = {
   only_from_unreached: "呼ぶところはありますが、その呼ぶ元も入口から届きません。呼ぶ元をたどって確かめます",
 };
 
+// 手がかりの短い見出し
+const HINT_TITLE: Record<string, string> = {
+  external_decorator: "外のライブラリから呼ばれる見込み",
+  no_inbound: "呼ぶところが無い",
+  only_from_unreached: "呼ぶ元も届かない",
+};
+
+// 手がかりごとにまとめる（出てきた順）。
+function groups<T extends { hint: string }>(items: T[]): [string, T[]][] {
+  const m = new Map<string, T[]>();
+  for (const it of items) m.set(it.hint, [...(m.get(it.hint) ?? []), it]);
+  return [...m.entries()];
+}
+
 type Props = { mapId: string; tab?: string; onTab: (tab: string) => void; onGo: (file: string, line: number) => void };
 
 export function GapsView({ mapId, tab = "unreached", onTab, onGo }: Props) {
@@ -103,28 +117,37 @@ function Unreached({ mapId, onGo }: { mapId: string; onGo: Props["onGo"] }) {
       <Status s={s}>
         {(p) => (
           <>
-            <div className="table-box">
-              <table aria-label="届かない関数">
-                <thead>
-                  <tr>
-                    <th>関数</th>
-                    <th>手がかり</th>
-                    <th>場所</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.items.map((u) => (
-                    <tr key={u.node_id}>
-                      <td className="mono small wrap">{u.node_id}</td>
-                      <td className="small">{HINT[u.hint] ?? u.hint}</td>
-                      <td>
-                        <Where file={u.file} line={u.line} onGo={onGo} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {groups(p.items).map(([hint, rows]) => (
+              <section key={hint} className="gap-group">
+                <h3>
+                  {HINT_TITLE[hint] ?? hint} <span className="muted small">{rows.length}</span>
+                </h3>
+                <p className="small muted">{HINT[hint] ?? hint}</p>
+                <div className="table-box">
+                  <table aria-label={`届かない関数：${HINT_TITLE[hint] ?? hint}`}>
+                    <thead>
+                      <tr>
+                        <th>関数</th>
+                        <th>場所</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((u) => (
+                        <tr key={u.node_id}>
+                          <td>
+                            <span className="mono">{u.node_id.split(".").slice(-2).join(".")}</span>
+                            <span className="mono small muted wrap block">{u.node_id}</span>
+                          </td>
+                          <td>
+                            <Where file={u.file} line={u.line} onGo={onGo} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
             <More total={p.total} shown={p.items.length} onMore={() => setLimit(limit + LIMIT)} />
           </>
         )}

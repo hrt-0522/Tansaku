@@ -66,6 +66,7 @@ export function SettingsView() {
           <h2>今の認証</h2>
         </div>
         {status === undefined && !error && <p className="small muted">読んでいます…</p>}
+        {status === undefined && error && <p className="small muted">今の認証を確かめられませんでした。下で入れ直すと、使えるようになることがあります。</p>}
         {status && !status.configured && <p>まだ入っていません。入れるまで、チャットや AI の解説は使えません。</p>}
         {status?.configured && status.kind && (
           <div className="row">
