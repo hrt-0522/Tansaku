@@ -111,7 +111,7 @@ function ChapterButton({ c, read, onChapter }: { c: ChapterHead; read: boolean; 
         <span className={c.kind === "feature" ? "mono" : undefined}>{c.title}</span>
         {c.kind === "feature" && (
           <span className="small muted">
-            {c.steps} 歩・新しく読む関数 {c.metrics.new ?? 0}
+            {c.steps} ステップ・新しく読む関数 {c.metrics.new ?? 0}
           </span>
         )}
         {read && <span className="pill prog">読んだ</span>}
@@ -265,7 +265,7 @@ function Walk({
   return (
     <>
       <p className="small muted">
-        <Term k="entry" />から、呼ばれる順に 1 歩ずつ並べています。字下げは呼ぶ深さです。歩みを押すと、右にその関数のコードが出ます。
+        <Term k="entry" />から、呼ばれる順に 1 ステップずつ並べています。字下げは呼ぶ深さです。ステップを押すと、右にその関数のコードが出ます。
       </p>
       <div className="course-walk">
         <ol className="walk" style={{ width: w }}>
@@ -290,7 +290,7 @@ function Walk({
             </li>
           ))}
         </ol>
-        <Splitter label="歩みとコードの幅" value={w} min={320} max={900} onChange={setW} />
+        <Splitter label="ステップとコードの幅" value={w} min={320} max={900} onChange={setW} />
         <div className="walk-code">
           {cur && cur.file && (
             <SourceView
@@ -326,7 +326,7 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
         共通の部品：{no("shared")}で説明
       </button>
     );
-  if (s.status === "repeat") return <p className="small muted">前の歩みに戻る呼び出しです。</p>;
+  if (s.status === "repeat") return <p className="small muted">前のステップに戻る呼び出しです。</p>;
   return (
     <div className="walk-body">
       {s.ai && (

@@ -55,7 +55,7 @@ _STEPS = (
     ("modules", f"Claude がモジュールを {BATCH} 個ずつ解説する"),
     ("verify", "解説がこのリポジトリと合うか確かめる（外れたら 1 回だけ頼み直す）"),
     ("overview", "全体像と機能の名前を書く"),
-    ("chapters", "Claude が教科書の章ごとに、各歩を説明する"),
+    ("chapters", "Claude が教科書の章ごとに、各ステップを説明する"),
     ("save", "保存してガイドに出す"),
 )
 
@@ -542,7 +542,7 @@ async def _build(
     done = total
     tick()
     out = view(code_map, store, repo=repo, read=read, max_modules=max_modules)
-    steps.set("save", "done", note="ガイドの段に出しました")
+    steps.set("save", "done", note="画面に出しました")
     out["steps"] = [dict(s) for s in steps.items]
     return out
 

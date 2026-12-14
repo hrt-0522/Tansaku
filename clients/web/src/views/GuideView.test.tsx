@@ -73,7 +73,7 @@ test("段 4 は、届く関数のうち見た数を出す", async () => {
 test("段ごとに、どの研究に基づくかを出す", async () => {
   render(<GuideView mapId="m" onOpen={() => {}} />);
   await screen.findByTitle("app/services/");
-  await userEvent.click(screen.getByText("この段の根拠（研究）"));
+  await userEvent.click(screen.getByText("このステップの根拠（研究）"));
   expect(screen.getByText(/Brooks/)).toBeInTheDocument();
   expect(screen.getByText(/Murphy/)).toBeInTheDocument();
 });
@@ -115,7 +115,7 @@ test("問題モードでは AI の解説を出さない", async () => {
 test("段の説明と右の材料の間の幅を変えられる", async () => {
   render(<GuideView mapId="m" onOpen={() => {}} />);
   await screen.findByTitle("app/services/");
-  expect(screen.getByRole("separator", { name: "段の説明の幅" })).toBeInTheDocument();
+  expect(screen.getByRole("separator", { name: "ステップの説明の幅" })).toBeInTheDocument();
 });
 
 test("問題モードの説明に、もう無い画面の名前（ガイド）を使わない（Issue #170）", async () => {

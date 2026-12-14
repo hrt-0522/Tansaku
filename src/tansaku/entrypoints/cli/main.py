@@ -167,7 +167,7 @@ def _course(m: CodeMap, root: Path, chapter: str | None, as_json: bool) -> int:
         f"関数 {data['functions']}・入口から届く {data['reachable']}・教科書で説明する {data['explained']}",
     ]
     lines += [
-        f"{c['order']}. [{c['id']}] {c['title']}（{c['steps']} 歩）" for c in data["chapters"]
+        f"{c['order']}. [{c['id']}] {c['title']}（{c['steps']} ステップ）" for c in data["chapters"]
     ]
     if data["unexplained"]:
         lines.append(f"説明していない関数 {len(data['unexplained'])}")
@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         ("flow", "入口からの流れ"),
         ("unreachable", "どの入口からも届かない関数"),
         ("roadmap", "読み方のロードマップ"),
-        ("course", "ロードマップの教科書（章と歩み）"),
+        ("course", "ロードマップの教科書（章とステップ）"),
         ("explain", "本物の LLM で解説を作り、ブレを測る（評価用）"),
     ]:
         p = sub.add_parser(name, help=text)

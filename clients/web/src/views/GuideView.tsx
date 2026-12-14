@@ -1,6 +1,6 @@
-// 読み方ガイド（Issue #97・#103）。コードを読む手順を 6 つの段にし、段ごとに
+// 読み方ガイド（Issue #97・#103）。コードを読む手順を 6 つのステップにし、段ごとに
 // ねらい・やり方・気付くとよいこと・地図で分かることを出す（文は guideText.ts）。
-// 問題モードでは同じ段で問いを出し、答えは予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
+// 問題モードでは同じステップで問いを出し、答えは予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
 import { Children, createContext, useContext, useState, type ReactNode } from "react";
 import { api, type Feature, type Folder, type Insights, type ModuleCard } from "../api";
 import { Loc } from "../components/Loc";
@@ -50,7 +50,7 @@ function GuideGrid({ children }: { children: ReactNode }) {
   return (
     <div className="guide-grid" style={{ gridTemplateColumns: `min(${w}px, 65%) 6px minmax(0, 1fr)` }}>
       {first}
-      <Splitter label="段の説明の幅" value={w} min={260} max={720} onChange={setW} />
+      <Splitter label="ステップの説明の幅" value={w} min={260} max={720} onChange={setW} />
       {rest}
     </div>
   );
@@ -88,19 +88,19 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
         {saveError && <p className="error small">{saveError}</p>}
         {quiz ? (
           <p className="muted">
-            コードを読む 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと答えを開いて比べます。
+            コードを読む 6 つのステップで、問いに答えます。先に自分の予想を書き、そのあと答えを開いて比べます。
             自分で考えてから確かめると、ただ読むよりも覚えやすくなります。急ぐときは「予想を飛ばして見る」で答えを開けます。
           </p>
         ) : (
           <p className="muted">
-            コードを読む手順を 6 つの段にしました。上の段から順に進めると、初めてのリポジトリでも、全体の形から 1 つの機能の中身まで読めるようになっています。
-            段ごとに「この段のねらい」「やり方」「気付くとよいこと」と、このリポジトリで分かることを並べています。問題を解きたいときは、左の「問題モード」から同じ段で解けます。
+            コードを読む手順を 6 つのステップにしました。上のステップから順に進めると、初めてのリポジトリでも、全体の形から 1 つの機能の中身まで読めるようになっています。
+            ステップごとに「このステップのねらい」「やり方」「気付くとよいこと」と、このリポジトリで分かることを並べています。問題を解きたいときは、左の「問題モード」から同じステップで解けます。
           </p>
         )}
       </div>
       {!quiz && <InsightsBar mapId={mapId} state={insights} onSettings={() => onOpen("settings")} />}
       <div className="steps-bar">
-        <ol className="steps" aria-label="段">
+        <ol className="steps" aria-label="ステップ">
           {STEPS.map((s) => (
             <li key={s.n}>
               <button aria-current={s.n === step.n ? "step" : undefined} onClick={() => go(s.n)}>
@@ -160,7 +160,7 @@ function Side(p: { n: number; ask?: Ask; facts?: ReactNode; next?: ReactNode }) 
   const t = STEPS[p.n - 1];
   return (
     <aside className="guide-side card">
-      <span className="small muted">段 {p.n}</span>
+      <span className="small muted">ステップ {p.n}</span>
       <h2>{t.title}</h2>
       {quiz ? (
         p.ask ? (
@@ -192,7 +192,7 @@ function Side(p: { n: number; ask?: Ask; facts?: ReactNode; next?: ReactNode }) 
             </ul>
           </div>
           <details className="basis">
-            <summary>この段の根拠（研究）</summary>
+            <summary>このステップの根拠（研究）</summary>
             <ul className="small">
               {t.basis.map((x) => (
                 <li key={x}>{x}</li>
@@ -247,7 +247,7 @@ function Question({ ask, question, answer }: { ask: Ask; question: string; answe
   );
 }
 
-// 段 1：フォルダの木
+// ステップ 1：フォルダの木
 type Step1Props = { mapId: string; ask: Ask; structure: Structure; onStructure: (s: Structure) => void; next: () => void };
 
 function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
@@ -302,7 +302,7 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
         facts={answer}
         next={
           <button className="secondary" onClick={next}>
-            段 2：モジュールの責務へ
+            ステップ 2：モジュールの責務へ
           </button>
         }
       />
@@ -385,7 +385,7 @@ function FolderTree({ items, layers }: { items: Folder[]; layers?: Record<string
   );
 }
 
-// 段 2：中核のモジュールの責務
+// ステップ 2：中核のモジュールの責務
 function Step2(p: { mapId: string; module?: string; onModule: (m: string) => void; ask: (id: string) => Ask; next: () => void }) {
   const road = useAsync(() => api.roadmap(p.mapId), [p.mapId]);
   const core = road.data?.steps.find((s) => s.id === "core")?.items ?? [];
@@ -419,7 +419,7 @@ function Step2(p: { mapId: string; module?: string; onModule: (m: string) => voi
           <>
             <p className="small">ほかのモジュールでも同じことをします。2〜3 個できたら次へ。</p>
             <button className="secondary" onClick={p.next}>
-              段 3：機能を選ぶへ
+              ステップ 3：機能を選ぶへ
             </button>
           </>
         }
@@ -477,7 +477,7 @@ function CardFacts({ card }: { card: ModuleCard }) {
   );
 }
 
-// 段 3：機能を選ぶ
+// ステップ 3：機能を選ぶ
 function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void; ask: (id: string) => Ask; next: () => void }) {
   const feats = useAsync(() => api.features(p.mapId), [p.mapId]);
   const fi = useContext(InsightsCtx)?.features ?? {};
@@ -493,7 +493,7 @@ function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void;
         next={
           chosen ? (
             <button className="secondary" onClick={p.next}>
-              段 4：入口から追うへ
+              ステップ 4：入口から追うへ
             </button>
           ) : (
             <p className="small muted">右で入口を 1 つ選ぶと進めます。</p>
@@ -571,17 +571,17 @@ function NeedEntry({ n, back }: { n: number; back: () => void }) {
   return (
     <div className="card">
       <h2>
-        段 {n}：{STEPS[n - 1].title}
+        ステップ {n}：{STEPS[n - 1].title}
       </h2>
-      <p>先に段 3 で機能（入口）を 1 つ選んでください。</p>
+      <p>先にステップ 3 で機能（入口）を 1 つ選んでください。</p>
       <button className="secondary" onClick={back}>
-        段 3 へ
+        ステップ 3 へ
       </button>
     </div>
   );
 }
 
-// 段 4：入口から追う
+// ステップ 4：入口から追う
 type Step4Props = {
   mapId: string;
   quiz: boolean;
@@ -611,7 +611,7 @@ function Step4(p: Step4Props) {
   const ask = p.ask(`trace:${p.entry}`);
   const tree = (
     <div className="embedded">
-      <p className="small">呼ばれる順の木です。場所を押すと、そのソースを出します。段 1 は層をまたぐところだけ、段 2 は全部です。</p>
+      <p className="small">呼ばれる順の木です。場所を押すと、そのソースを出します。レベル 1 は層をまたぐところだけ、レベル 2 は全部です。</p>
       <FlowView mapId={p.mapId} entry={p.entry} zoom={zoom} onZoom={setZoom} onPick={() => {}} onSource={open} bare />
     </div>
   );
@@ -623,7 +623,7 @@ function Step4(p: Step4Props) {
         facts={p.quiz ? tree : undefined}
         next={
           <button className="secondary" onClick={p.next}>
-            段 5：入出力と依存へ
+            ステップ 5：入出力と依存へ
           </button>
         }
       />
@@ -660,7 +660,7 @@ function Step4(p: Step4Props) {
   );
 }
 
-// 段 5：入出力と依存
+// ステップ 5：入出力と依存
 function Step5(p: {
   mapId: string;
   quiz: boolean;
@@ -687,7 +687,7 @@ function Step5(p: {
         facts={p.quiz ? io : undefined}
         next={
           <button className="secondary" onClick={p.next}>
-            段 6：テストと見本で確かめるへ
+            ステップ 6：テストと見本で確かめるへ
           </button>
         }
       />
@@ -704,7 +704,7 @@ function Step5(p: {
   );
 }
 
-// 段 6：テストと見本で確かめる
+// ステップ 6：テストと見本で確かめる
 function Step6(p: { mapId: string; ask: (id: string) => Ask; again: () => void }) {
   const road = useAsync(() => api.roadmap(p.mapId), [p.mapId]);
   const items = road.data?.steps.find((s) => s.id === "check")?.items ?? [];
@@ -730,9 +730,9 @@ function Step6(p: { mapId: string; ask: (id: string) => Ask; again: () => void }
         }
         next={
           <>
-            <p className="small">ここまでで 1 つの機能を読み切りました。段 3 に戻って次の機能を選びます。</p>
+            <p className="small">ここまでで 1 つの機能を読み切りました。ステップ 3 に戻って次の機能を選びます。</p>
             <button className="secondary" onClick={p.again}>
-              段 3 で次の機能を選ぶ
+              ステップ 3 で次の機能を選ぶ
             </button>
           </>
         }

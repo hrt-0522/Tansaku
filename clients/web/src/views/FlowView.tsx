@@ -13,9 +13,9 @@ const KIND: Record<string, string> = { calls: "呼ぶ", depends: "依存", refer
 const STATUS: Record<string, string> = { unresolved: "結べない", candidate: "候補", external: "外" };
 
 const ZOOMS: { z: Zoom; label: string; ready: boolean; note: string }[] = [
-  { z: 1, label: "段 1 サービス", ready: true, note: "層をまたぐ呼び出しだけ。同じ層の中は飛ばして、経由した点を出します" },
-  { z: 2, label: "段 2 関数", ready: true, note: "流れの中の関数の呼び出しを全部" },
-  { z: 3, label: "段 3 変数", ready: false, note: "準備中" },
+  { z: 1, label: "レベル 1 サービス", ready: true, note: "層をまたぐ呼び出しだけ。同じ層の中は飛ばして、経由した点を出します" },
+  { z: 2, label: "レベル 2 関数", ready: true, note: "流れの中の関数の呼び出しを全部" },
+  { z: 3, label: "レベル 3 変数", ready: false, note: "準備中" },
 ];
 
 const short = (id: string) => id.split(".").slice(-2).join(".");
@@ -42,7 +42,7 @@ export function FlowView(props: Props) {
       <EntryPicker mapId={props.mapId} title="処理フローの追跡" what="流れ" onPick={props.onPick}>
         <p className="muted">
           入口（URL やコマンドなど、外から呼ばれる関数）を 1 つ選ぶと、そこから呼ばれる関数を、呼ばれる順に木で出します。
-          はじめは「段 1」で層をまたぐところだけを見て、全体の筋をつかみます。分かってきたら「段 2」で関数を全部見ます。
+          はじめは「レベル 1」で層をまたぐところだけを見て、全体の筋をつかみます。分かってきたら「レベル 2」で関数を全部見ます。
         </p>
       </EntryPicker>
     );
@@ -72,7 +72,7 @@ function FlowBody({ mapId, entry, zoom, onZoom, onSource, onClear, bare }: Props
         </>
       )}
       <div className="flow-head">
-        <div className="segmented" role="group" aria-label="段">
+        <div className="segmented" role="group" aria-label="レベル">
           {ZOOMS.map((z) => (
             <button key={z.z} aria-pressed={zoom === z.z} disabled={!z.ready} title={z.note} onClick={() => onZoom(z.z)}>
               {z.label}
@@ -142,7 +142,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
             すべて畳む
           </button>
         </span>
-        {flow.zoom === 1 && flow.hidden > 0 && <span className="pill">段 1 で隠した {flow.hidden}</span>}
+        {flow.zoom === 1 && flow.hidden > 0 && <span className="pill">レベル 1 で隠した {flow.hidden}</span>}
         {(folded > 0 || external) && flow.zoom === 2 && (
           <button className="chip" aria-pressed={external} onClick={() => setExternal(!external)}>
             {external ? "外の呼び出しを畳む" : `外の呼び出し ${folded} を開く`}
@@ -229,7 +229,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
             </div>
           );
         })}
-        {lines.length === 0 && <p className="muted small pad">この段で出すつながりはありません。</p>}
+        {lines.length === 0 && <p className="muted small pad">このレベルで出すつながりはありません。</p>}
       </div>
     </>
   );

@@ -47,7 +47,7 @@ export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: 
               <div style={{ width: `${(read.length / Math.max(r.steps.length, 1)) * 100}%` }} />
             </div>
             <span>
-              {read.length} / {r.steps.length} 段
+              {read.length} / {r.steps.length} ステップ
             </span>
           </div>
           {r.steps.map((step) => {
@@ -83,7 +83,7 @@ function Step({ step, read, onRead, onFlow, onMore }: StepProps) {
       </div>
       <p className="why">{step.why}</p>
       <p className="how small muted">{step.how}</p>
-      {step.items.length === 0 && <p className="small muted">この段に出すものはありません。</p>}
+      {step.items.length === 0 && <p className="small muted">このステップに出すものはありません。</p>}
       <ul className="items">
         {step.items.map((it) => (
           <Item key={`${it.order}-${it.node_id}`} step={step.id} it={it} onFlow={onFlow} />
