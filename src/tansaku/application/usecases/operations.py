@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import asdict
 from typing import Any
 
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
+from tansaku.application.usecases.course import course
 from tansaku.application.usecases.inout import entry_io
 from tansaku.application.usecases.roadmap import NO_LIMITS, is_aside_module, roadmap
 from tansaku.application.usecases.zoom import zoom_flow
@@ -218,4 +220,43 @@ def layers_view(code_map: CodeMap) -> dict[str, Any]:
     return {
         "layers": [dict(ly.__dict__) for ly in v.layers],
         "violations": [dict(x.__dict__) for x in v.violations],
+    }
+
+
+def _chapter_head(ch: Any) -> dict[str, Any]:
+    return {
+        "id": ch.id,
+        "order": ch.order,
+        "kind": ch.kind,
+        "title": ch.title,
+        "part": ch.part,
+        "entry": ch.entry,
+        "steps": len(ch.steps),
+        "metrics": ch.metrics,
+    }
+
+
+def course_view(code_map: CodeMap) -> dict[str, Any]:
+    """ロードマップの教科書の章の一覧（docs/design/course.md の 4 節の形）。歩みは章ごとに引く。"""
+    c = course(code_map)
+    return {
+        "functions": c.functions,
+        "reachable": c.reachable,
+        "explained": c.explained,
+        "unexplained": c.unexplained,
+        "parts": [asdict(p) for p in c.parts],
+        "chapters": [_chapter_head(ch) for ch in c.chapters],
+    }
+
+
+def course_chapter_view(code_map: CodeMap, chapter_id: str) -> dict[str, Any]:
+    """教科書の 1 章（歩みと項目）。無い章は KeyError。"""
+    c = course(code_map)
+    ch = next((x for x in c.chapters if x.id == chapter_id), None)
+    if ch is None:
+        raise KeyError(chapter_id)
+    return {
+        **_chapter_head(ch),
+        "steps": [asdict(s) for s in ch.steps],
+        "items": [asdict(i) for i in ch.items],
     }

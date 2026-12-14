@@ -1,0 +1,433 @@
+"""案内役のユースケース：ロードマップの教科書（章立て。Issue #139・ADR 0049）。
+
+「このロードマップをたどれば、コードの一挙手一投足が分かる」ための骨組みを、地図から決まった手順で作る。
+LLM は使わない（各歩の説明の文と機能の名前は、後で裏のエージェントが書き、印を付ける）。
+
+章の並び（docs/design/course.md）：
+- intro：これは何か（機能の一覧）
+- architecture：全体の作り（層とモジュール）
+- data：大事なデータ（多くの章で使われるクラス）
+- f1, f2, …：機能ごとの章。入口から呼ばれる順に 1 歩ずつ（ウォークスルー）。小さい流れから
+- shared：付録 共通の部品
+- gaps：付録 地図で追えないところ
+
+抜けを出さない：候補の入口から届く関数は、どれかの機能の章か共通の部品の付録で、必ず 1 回は説明される。
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from tansaku.application.usecases import architecture
+from tansaku.application.usecases.audit import unreachable_functions
+from tansaku.application.usecases.flow import FLOW_KINDS
+from tansaku.application.usecases.roadmap import candidates, is_aside_module, shared_functions
+from tansaku.domain.map import CodeMap, Edge, EdgeStatus, EntryPoint, Node, NodeKind, Origin
+
+DATA_LIMIT = 7
+
+# 歩みの状態
+EXPLAIN = "explain"  # この章で説明する
+EXPLAINED = "explained"  # 前の章で説明済み（ref の章）。中は開かない
+SHARED = "shared"  # 共通の部品（付録で説明）。中は開かない
+REPEAT = "repeat"  # この章の中で、前に通った点へ戻る（ぐるりと回る呼び出し）
+
+
+@dataclass(frozen=True)
+class Outside:
+    """地図の中で結び先の無い呼び出し（外のライブラリか、結べないもの）。"""
+
+    raw: str
+    status: str
+    line: int
+    target: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class Step:
+    order: int
+    node_id: str
+    kind: str  # function・class・module
+    depth: int  # 入口が 0
+    via: str | None  # 呼ぶ側の点
+    call_line: int  # 呼ぶ側の、呼び出しの行
+    file: str
+    line: int
+    line_end: int
+    status: str
+    ref: str | None = None  # 説明している章
+    outside: list[Outside] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Item:
+    """歩みでない章の項目（機能・層・クラス・共通の部品・結べない呼び出し）。"""
+
+    order: int
+    node_id: str
+    label: str
+    file: str = ""
+    line: int = 0
+    metrics: dict[str, int] = field(default_factory=dict)
+    members: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Chapter:
+    id: str
+    order: int
+    kind: str  # intro・architecture・data・feature・shared・gaps
+    title: str
+    part: str | None = None  # 機能の章：機能の id
+    entry: str | None = None  # 機能の章：入口の点
+    steps: list[Step] = field(default_factory=list)
+    items: list[Item] = field(default_factory=list)
+    metrics: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Part:
+    """機能（部）。章を持たない機能もある（どの入口も、前の章で説明済みのものだけを通る）。"""
+
+    id: str
+    name: str
+    named_by: str
+    chapters: list[str]
+    same_shape: list[str]  # 新しく説明する関数の無い入口（同じ形で読める）
+
+
+@dataclass(frozen=True)
+class Course:
+    functions: int
+    reachable: int
+    explained: int
+    unexplained: list[str]
+    parts: list[Part]
+    chapters: list[Chapter]
+
+    def chapter(self, chapter_id: str) -> Chapter:
+        return next(c for c in self.chapters if c.id == chapter_id)
+
+
+# 製品の機能より後ろに回す入口（DB の移行は 1 本ずつ小さく、先に並ぶと本筋が見えない）
+LATER_FRAMEWORKS = frozenset({"alembic"})
+
+
+def _entry_title(ep: EntryPoint, node_id: str) -> str:
+    if ep.method or ep.path:
+        return " ".join(x for x in (ep.method, ep.path) if x)
+    return f"{ep.kind} {'.'.join(node_id.split('.')[-2:])}"
+
+
+class _Walker:
+    def __init__(self, code_map: CodeMap) -> None:
+        self.nodes = {n.id: n for n in code_map.nodes}
+        self.out: dict[str, list[Edge]] = defaultdict(list)
+        self.outside: dict[str, list[Outside]] = defaultdict(list)
+        for e in code_map.edges:
+            if e.kind not in FLOW_KINDS or e.origin is Origin.LLM or e.src not in self.nodes:
+                continue
+            if e.dst is None:
+                if e.status in (EdgeStatus.EXTERNAL, EdgeStatus.UNRESOLVED):
+                    self.outside[e.src].append(
+                        Outside(e.raw or e.target or "", e.status.value, e.line, e.target, e.reason)
+                    )
+                continue
+            if e.dst in self.nodes:
+                self.out[e.src].append(e)
+        for edges in self.out.values():
+            edges.sort(key=lambda e: (e.line, e.dst or "", e.kind.value))
+        for outs in self.outside.values():
+            outs.sort(key=lambda o: (o.line, o.raw))
+
+    def leads_to_function(self, start: str) -> bool:
+        """start から、ほかの関数へ届くか。"""
+        seen = {start}
+        todo = [start]
+        while todo:
+            for e in self.out[todo.pop()]:
+                dst = e.dst
+                if dst is None or dst in seen:
+                    continue
+                if self.nodes[dst].kind is NodeKind.FUNCTION:
+                    return True
+                seen.add(dst)
+                todo.append(dst)
+        return False
+
+    def walk(
+        self, entry: str, chapter_id: str, explained_in: dict[str, str], shared: set[str]
+    ) -> list[Step]:
+        steps: list[Step] = []
+        seen: set[str] = set()
+        # 深さ優先で、呼ばれる順（行の順）に。積む順は逆にする
+        stack: list[tuple[str, int, str | None, int]] = [(entry, 0, None, 0)]
+        while stack:
+            nid, depth, via, call_line = stack.pop()
+            node = self.nodes[nid]
+            if nid in seen:
+                status, ref = REPEAT, chapter_id
+            elif nid in shared:
+                status, ref = SHARED, "shared"
+            elif nid in explained_in:
+                status, ref = EXPLAINED, explained_in[nid]
+            else:
+                status, ref = EXPLAIN, None
+            steps.append(
+                Step(
+                    len(steps) + 1,
+                    nid,
+                    node.kind.value,
+                    depth,
+                    via,
+                    call_line,
+                    node.path,
+                    node.line_start,
+                    node.line_end,
+                    status,
+                    ref,
+                    list(self.outside[nid]) if status == EXPLAIN else [],
+                )
+            )
+            if status != EXPLAIN:
+                continue
+            seen.add(nid)
+            explained_in[nid] = chapter_id
+            children: list[tuple[str, int, str | None, int]] = []
+            once: set[str] = set()
+            for e in self.out[nid]:
+                assert e.dst is not None
+                if e.dst == nid or e.dst in once:
+                    continue
+                once.add(e.dst)
+                children.append((e.dst, depth + 1, nid, e.line))
+            stack.extend(reversed(children))
+        return steps
+
+
+def course(code_map: CodeMap) -> Course:
+    by_id = {n.id: n for n in code_map.nodes}
+    cand = candidates(code_map)
+    reachable = cand.reachable
+    walker = _Walker(code_map)
+    # 共通の部品は中を開かないので、中から別の関数へ届くもの（関数を値で渡すなど）は入れない
+    shared_order = [f for f in shared_functions(code_map) if not walker.leads_to_function(f)]
+    shared = set(shared_order)
+    feats = architecture.features(code_map)
+    feature_of = {e: f for f in feats for e in f.entries}
+
+    # 機能ごとに入口を集め、届く関数の少ない順に。機能は一番小さい入口の順
+    by_feature: dict[str, list[str]] = defaultdict(list)
+    for nid in cand.by_node:
+        f = feature_of.get(nid)
+        by_feature[f.id if f else f"entry:{nid}"].append(nid)
+    for entries in by_feature.values():
+        entries.sort(key=lambda n: (len(cand.reaches[n]), n))
+    framework = {f.id: f.framework for f in feats}
+    part_order = sorted(
+        by_feature,
+        key=lambda p: (
+            framework.get(p) in LATER_FRAMEWORKS,
+            len(cand.reaches[by_feature[p][0]]),
+            p,
+        ),
+    )
+
+    explained_in: dict[str, str] = {}
+    feature_chapters: list[Chapter] = []
+    parts: list[Part] = []
+    base = 3  # intro・architecture・data のあと
+    feats_by_id = {f.id: f for f in feats}
+    for pid in part_order:
+        chapter_ids: list[str] = []
+        same: list[str] = []
+        for nid in by_feature[pid]:
+            cid = f"f{len(feature_chapters) + 1}"
+            before = set(explained_in)
+            steps = walker.walk(nid, cid, explained_in, shared)
+            new = [
+                s
+                for s in steps
+                if s.status == EXPLAIN and by_id[s.node_id].kind is NodeKind.FUNCTION
+            ]
+            if not new:
+                for k in set(explained_in) - before:
+                    del explained_in[k]
+                same.append(nid)
+                continue
+            ep = cand.by_node[nid]
+            feature_chapters.append(
+                Chapter(
+                    cid,
+                    base + len(feature_chapters),
+                    "feature",
+                    _entry_title(ep, nid),
+                    pid,
+                    nid,
+                    steps,
+                    metrics={"new": len(new), "reach": len(cand.reaches[nid])},
+                )
+            )
+            chapter_ids.append(cid)
+        f = feats_by_id.get(pid)
+        parts.append(
+            Part(
+                pid,
+                f.name if f else by_id[by_feature[pid][0]].name,
+                f.named_by if f else "program",
+                chapter_ids,
+                same,
+            )
+        )
+
+    shared_reached = [s for s in shared_order if s in reachable]
+    explained = {
+        n for n in explained_in if n in by_id and by_id[n].kind is NodeKind.FUNCTION
+    } | set(shared_reached)
+    unexplained = sorted(reachable - explained)
+
+    n_after = base + len(feature_chapters)
+    chapters = [
+        _intro(parts, cand.by_node),
+        _architecture(code_map),
+        _data(feature_chapters, by_id),
+        *feature_chapters,
+        _shared(shared_reached, by_id, explained_in, feature_chapters, n_after),
+        _gaps(code_map, feature_chapters, n_after + 1),
+    ]
+    return Course(
+        functions=sum(1 for n in code_map.nodes if n.kind is NodeKind.FUNCTION),
+        reachable=len(reachable),
+        explained=len(explained & reachable),
+        unexplained=unexplained,
+        parts=parts,
+        chapters=chapters,
+    )
+
+
+def _intro(parts: list[Part], by_node: dict[str, EntryPoint]) -> Chapter:
+    items = [
+        Item(
+            i,
+            p.id,
+            p.name,
+            metrics={
+                "entries": len(p.chapters) + len(p.same_shape),
+                "chapters": len(p.chapters),
+            },
+            members=p.chapters,
+        )
+        for i, p in enumerate(parts, start=1)
+    ]
+    return Chapter(
+        "intro", 0, "intro", "これは何か", items=items, metrics={"entries": len(by_node)}
+    )
+
+
+def _architecture(code_map: CodeMap) -> Chapter:
+    paths = {n.id: n.path for n in code_map.nodes}
+    view = architecture.layers(code_map)
+    items: list[Item] = []
+    for layer in view.layers:
+        mods = [m for m in layer.modules if not is_aside_module(m, paths.get(m, ""))]
+        if not mods:
+            continue
+        items.append(
+            Item(
+                len(items) + 1, layer.id, layer.title, metrics={"modules": len(mods)}, members=mods
+            )
+        )
+    return Chapter(
+        "architecture",
+        1,
+        "architecture",
+        "全体の作り",
+        items=items,
+        metrics={"violations": len(view.violations)},
+    )
+
+
+def _data(feature_chapters: list[Chapter], by_id: dict[str, Node]) -> Chapter:
+    used: dict[str, set[str]] = defaultdict(set)
+    for ch in feature_chapters:
+        for s in ch.steps:
+            if s.kind == NodeKind.CLASS.value:
+                used[s.node_id].add(ch.id)
+    ranked = sorted(used, key=lambda c: (-len(used[c]), c))
+    items = [
+        Item(
+            i,
+            cid,
+            by_id[cid].name,
+            by_id[cid].path,
+            by_id[cid].line_start,
+            {"chapters": len(used[cid])},
+            sorted(used[cid], key=lambda x: int(x[1:])),
+        )
+        for i, cid in enumerate(ranked[:DATA_LIMIT], start=1)
+    ]
+    return Chapter(
+        "data",
+        2,
+        "data",
+        "大事なデータ",
+        items=items,
+        metrics={"omitted": max(0, len(ranked) - DATA_LIMIT)},
+    )
+
+
+def _shared(
+    shared: list[str],
+    by_id: dict[str, Node],
+    explained_in: dict[str, str],
+    feature_chapters: list[Chapter],
+    order: int,
+) -> Chapter:
+    seen_in: dict[str, list[str]] = defaultdict(list)
+    for ch in feature_chapters:
+        for s in ch.steps:
+            if s.status == SHARED and ch.id not in seen_in[s.node_id]:
+                seen_in[s.node_id].append(ch.id)
+    items = [
+        Item(
+            i,
+            f,
+            by_id[f].name,
+            by_id[f].path,
+            by_id[f].line_start,
+            {"chapters": len(seen_in[f])},
+            seen_in[f],
+        )
+        for i, f in enumerate(shared, start=1)
+    ]
+    return Chapter("shared", order, "shared", "付録：共通の部品", items=items)
+
+
+def _gaps(code_map: CodeMap, feature_chapters: list[Chapter], order: int) -> Chapter:
+    items: list[Item] = []
+    for ch in feature_chapters:
+        for s in ch.steps:
+            for o in s.outside:
+                if o.status != EdgeStatus.UNRESOLVED.value:
+                    continue
+                items.append(
+                    Item(
+                        len(items) + 1,
+                        s.node_id,
+                        o.raw,
+                        s.file,
+                        o.line,
+                        {"chapter": ch.order},
+                        [o.reason or ""],
+                    )
+                )
+    return Chapter(
+        "gaps",
+        order,
+        "gaps",
+        "付録：地図で追えないところ",
+        items=items,
+        metrics={"unresolved": len(items), "unreachable": len(unreachable_functions(code_map))},
+    )

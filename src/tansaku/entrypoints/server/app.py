@@ -437,6 +437,17 @@ def create_app(
     def get_roadmap(map_id: str, all: bool = False) -> dict[str, Any]:
         return ops.roadmap_view(get(map_id).code_map, all_items=all)
 
+    @app.get("/api/maps/{map_id}/course")
+    def get_course(map_id: str) -> dict[str, Any]:
+        return ops.course_view(get(map_id).code_map)
+
+    @app.get("/api/maps/{map_id}/course/{chapter_id}")
+    def get_course_chapter(map_id: str, chapter_id: str) -> dict[str, Any]:
+        try:
+            return ops.course_chapter_view(get(map_id).code_map, chapter_id)
+        except KeyError:
+            raise ApiError(404, "chapter_not_found", f"教科書に無い章：{chapter_id}") from None
+
     @app.get("/api/maps/{map_id}/features")
     def get_features(map_id: str) -> dict[str, Any]:
         return ops.features_view(get(map_id).code_map)

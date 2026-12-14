@@ -1,0 +1,235 @@
+"""ロードマップの教科書（章立て）：地図からプログラムが章と歩みを決める（Issue #139・ADR 0049）。"""
+
+from tansaku.application.usecases.course import course
+from tansaku.domain.map import (
+    CodeMap,
+    Edge,
+    EdgeKind,
+    EdgeStatus,
+    EntryPoint,
+    Node,
+    NodeKind,
+)
+
+
+def mod(i: str) -> Node:
+    return Node(id=i, kind=NodeKind.MODULE, name=i.split(".")[-1], path=i.replace(".", "/") + ".py")
+
+
+def fn(i: str, line: int = 1) -> Node:
+    parent = i.rsplit(".", 1)[0]
+    path = parent.replace(".", "/") + ".py"
+    return Node(
+        id=i,
+        kind=NodeKind.FUNCTION,
+        name=i.split(".")[-1],
+        path=path,
+        line_start=line,
+        line_end=line + 5,
+        parent=parent,
+    )
+
+
+def call(a: str, b: str, line: int = 0) -> Edge:
+    return Edge(a, b, EdgeKind.CALLS, EdgeStatus.RESOLVED, line=line)
+
+
+def sample(
+    extra_edges: list[Edge] | None = None, extra_entries: list[EntryPoint] | None = None
+) -> CodeMap:
+    """api に入口が 3 つ。services は中核、util.log は共通の部品（3 つから呼ばれる末端）。"""
+    mods = ["app", "app.api", "app.services", "app.util", "app.db", "app.models", "tests.test_api"]
+    fns = [
+        "app.api.create",
+        "app.api.read",
+        "app.api.health",
+        "app.services.place",
+        "app.services.validate",
+        "app.services.find",
+        "app.util.log",
+        "app.db.save",
+        "app.db.load",
+        "app.util.unused",
+        "tests.test_api.test_create",
+    ]
+    item = Node("app.models.Item", NodeKind.CLASS, "Item", "app/models.py", 3, 9, "app.models")
+    return CodeMap(
+        nodes=[mod(m) for m in mods] + [fn(f) for f in fns] + [item],
+        edges=[
+            call("app.api.create", "app.services.place", 2),
+            call("app.services.place", "app.services.validate", 3),
+            call("app.services.place", "app.db.save", 5),
+            call("app.services.place", "app.util.log", 4),
+            call("app.api.read", "app.services.find", 2),
+            call("app.services.find", "app.db.load", 2),
+            call("app.services.find", "app.util.log", 3),
+            call("app.api.health", "app.util.log", 2),
+            call("app.services.place", "app.models.Item", 2),
+            call("app.services.find", "app.models.Item", 4),
+            call("tests.test_api.test_create", "app.api.create", 1),
+            Edge("app.api.health", None, EdgeKind.CALLS, EdgeStatus.EXTERNAL, raw="print", line=3),
+            Edge(
+                "app.db.load",
+                None,
+                EdgeKind.CALLS,
+                EdgeStatus.UNRESOLVED,
+                reason="attribute",
+                raw="self.conn.get",
+                line=4,
+            ),
+            *(extra_edges or []),
+        ],
+        entry_points=[
+            EntryPoint("app.api.create", "fastapi", "route", "POST", "/items"),
+            EntryPoint("app.api.read", "fastapi", "route", "GET", "/items/{id}"),
+            EntryPoint("app.api.health", "fastapi", "route", "GET", "/health"),
+            EntryPoint("tests.test_api.test_create", "pytest", "test"),
+            *(extra_entries or []),
+        ],
+    )
+
+
+def walk(c, chapter_id: str) -> list[tuple[str, int, str]]:  # type: ignore[no-untyped-def]
+    return [(s.node_id, s.depth, s.status) for s in c.chapter(chapter_id).steps]
+
+
+def test_章は_これは何か_全体の作り_データ_機能ごと_付録の順() -> None:
+    c = course(sample())
+    assert [ch.id for ch in c.chapters] == [
+        "intro",
+        "architecture",
+        "data",
+        "f1",
+        "f2",
+        "f3",
+        "shared",
+        "gaps",
+    ]
+    assert [ch.order for ch in c.chapters] == list(range(len(c.chapters)))
+
+
+def test_機能の章は小さい流れから() -> None:
+    c = course(sample())
+    assert [c.chapter(i).entry for i in ("f1", "f2", "f3")] == [
+        "app.api.health",
+        "app.api.read",
+        "app.api.create",
+    ]
+    assert c.chapter("f1").title == "GET /health"
+    assert c.chapter("f1").part == "fastapi:app.api"
+
+
+def test_歩みは呼ばれる順に深さつきで並び_共通の部品は付録を指す() -> None:
+    c = course(sample())
+    assert walk(c, "f3") == [
+        ("app.api.create", 0, "explain"),
+        ("app.services.place", 1, "explain"),
+        ("app.models.Item", 2, "explained"),
+        ("app.services.validate", 2, "explain"),
+        ("app.util.log", 2, "shared"),
+        ("app.db.save", 2, "explain"),
+    ]
+    log = next(s for s in c.chapter("f3").steps if s.node_id == "app.util.log")
+    assert log.ref == "shared"
+    place = c.chapter("f3").steps[1]
+    assert (place.via, place.call_line, place.file, place.line) == (
+        "app.api.create",
+        2,
+        "app/services.py",
+        1,
+    )
+
+
+def test_前の章で説明した関数は_説明済みにして中を開かない() -> None:
+    c = course(sample([call("app.api.read", "app.services.place", 9)]))
+    # read が place も呼ぶので、create（届く 5）が read（届く 7）より先。read では place を開かない
+    assert c.chapter("f2").entry == "app.api.create"
+    steps = walk(c, "f3")
+    assert ("app.services.place", 1, "explained") in steps
+    assert not any(n == "app.services.validate" for n, _, _ in steps)
+    place = next(s for s in c.chapter("f3").steps if s.node_id == "app.services.place")
+    assert place.ref == "f2"
+
+
+def test_届く関数は_どれかの章で必ず説明される() -> None:
+    c = course(sample([call("app.api.read", "app.services.place", 9)]))
+    assert c.reachable == 9
+    assert c.explained == c.reachable
+    assert c.unexplained == []
+
+
+def test_中から別の関数へ届く部品は_共通の部品にせず開く() -> None:
+    # log が関数を値として渡す（references）と、log の先にも届く関数がある
+    m = sample(
+        [Edge("app.util.log", "app.util.unused", EdgeKind.REFERENCES, EdgeStatus.RESOLVED, line=7)]
+    )
+    c = course(m)
+    assert c.unexplained == []
+    assert ("app.util.log", 1, "explain") in walk(c, "f1")
+    assert [i.node_id for i in c.chapter("shared").items] == []
+
+
+def test_新しく説明する関数の無い入口は_同じ形の入口として並べる() -> None:
+    c = course(sample(extra_entries=[EntryPoint("app.services.place", "typer", "command")]))
+    part = next(p for p in c.parts if p.id == "typer:app.services")
+    assert part.chapters == []
+    assert part.same_shape == ["app.services.place"]
+    every = {ch.entry for ch in c.chapters if ch.entry} | {e for p in c.parts for e in p.same_shape}
+    assert every == {"app.api.create", "app.api.read", "app.api.health", "app.services.place"}
+
+
+def test_DB_の移行は製品の機能より後ろ() -> None:
+    m = sample()
+    m.nodes += [mod("app.migrations"), mod("app.migrations.v1"), fn("app.migrations.v1.upgrade")]
+    m.entry_points.append(EntryPoint("app.migrations.v1.upgrade", "alembic", "migration"))
+    c = course(m)
+    last = [ch for ch in c.chapters if ch.kind == "feature"][-1]
+    assert last.entry == "app.migrations.v1.upgrade"
+    assert last.title == "migration v1.upgrade"
+
+
+def test_ぐるりと戻る呼び出しは_戻るとして止める() -> None:
+    m = CodeMap(
+        nodes=[mod("a"), fn("a.f"), fn("a.g")],
+        edges=[call("a.f", "a.g", 2), call("a.g", "a.f", 3)],
+        entry_points=[EntryPoint("a.f", "typer", "command")],
+    )
+    c = course(m)
+    assert walk(c, "f1") == [("a.f", 0, "explain"), ("a.g", 1, "explain"), ("a.f", 2, "repeat")]
+
+
+def test_歩みには外と結べない呼び出しを添える() -> None:
+    c = course(sample())
+    health = c.chapter("f1").steps[0]
+    assert [(o.raw, o.status, o.line) for o in health.outside] == [("print", "external", 3)]
+    load = next(s for s in c.chapter("f2").steps if s.node_id == "app.db.load")
+    assert [(o.raw, o.status, o.reason) for o in load.outside] == [
+        ("self.conn.get", "unresolved", "attribute")
+    ]
+
+
+def test_付録_共通の部品と_地図で追えないところ() -> None:
+    c = course(sample())
+    assert [i.node_id for i in c.chapter("shared").items] == ["app.util.log"]
+    gaps = c.chapter("gaps")
+    assert [(i.node_id, i.metrics["chapter"]) for i in gaps.items] == [("app.db.load", 4)]
+    assert gaps.metrics["unreachable"] == 1  # app.util.unused
+
+
+def test_大事なデータは_多くの章で使われるクラスの順() -> None:
+    c = course(sample())
+    assert [(i.node_id, i.metrics["chapters"]) for i in c.chapter("data").items] == [
+        ("app.models.Item", 2)
+    ]
+
+
+def test_第0章は機能の一覧_第1章は層() -> None:
+    c = course(sample())
+    assert [i.node_id for i in c.chapter("intro").items] == ["fastapi:app.api"]
+    assert c.chapter("intro").items[0].metrics == {"entries": 3, "chapters": 3}
+    layer_ids = [i.node_id for i in c.chapter("architecture").items]
+    assert "api" in layer_ids
+
+
+def test_同じ地図ならいつも同じ() -> None:
+    assert course(sample()) == course(sample())
