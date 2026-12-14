@@ -1,7 +1,7 @@
 // ロードマップ（Issue #146、ADR 0049、docs/design/course.md）：リポジトリごとの章立ての教科書。
 // 章とステップはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
 // 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 ステップずつ、コードと説明を並べる。
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChapterHead, type Course, type CourseChapter, type CourseStep } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { Loc } from "../components/Loc";
@@ -260,6 +260,36 @@ function Walk({
 }) {
   const [pick, setPick] = useState<number>(1);
   useEffect(() => setPick(1), [chapter.id]);
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    // ページを読み進めると、読む線の上にあるステップのコードを出す（Issue #212）
+    const ol = list.current;
+    if (!ol) return undefined;
+    let scroller: HTMLElement | null = ol.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const target: HTMLElement | Window = scroller ?? window;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const code = ol.parentElement?.querySelector<HTMLElement>(".walk-code");
+        const stacked = code ? getComputedStyle(code).order === "-1" : false;
+        const top = scroller ? scroller.getBoundingClientRect().top : 0;
+        const line = stacked && code ? code.getBoundingClientRect().bottom + 48 : top + 140;
+        const cards = Array.from(ol.querySelectorAll<HTMLElement>(":scope > li[data-order]")).map((li) => {
+          const r = li.getBoundingClientRect();
+          return { order: Number(li.dataset.order), top: r.top, bottom: r.bottom };
+        });
+        const got = stepAt(cards, line);
+        if (got !== null) setPick(got);
+      });
+    };
+    target.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      target.removeEventListener("scroll", onScroll);
+    };
+  }, [chapter.id]);
   const [w, setW] = usePaneWidth("course-walk", 520, 320, 900);
   const cur = chapter.steps.find((s) => s.order === pick) ?? chapter.steps[0];
   const name = (id: string) => id.split(".").slice(-1)[0];
@@ -270,10 +300,11 @@ function Walk({
       </p>
       <div className="course-walk-box">
         <div className="course-walk">
-        <ol className="walk" style={{ width: w }}>
+        <ol className="walk" style={{ width: w }} ref={list}>
           {chapter.steps.map((s, i) => (
             <li
               key={s.order}
+              data-order={s.order}
               className={`walk-step ${s.status}${s.order === cur?.order ? " current" : ""}`}
               style={{ "--depth": String(Math.min(s.depth, 8)) } as CSSProperties}
             >
@@ -318,6 +349,14 @@ function Walk({
       </div>
     </>
   );
+}
+
+/** 読む線（画面の上からの位置）の上にある、いちばん下のステップ。どれも線より下なら最初のステップ（Issue #212）。 */
+export function stepAt(cards: { order: number; top: number; bottom: number }[], line: number): number | null {
+  if (cards.length === 0) return null;
+  let got = cards[0].order;
+  for (const c of cards) if (c.top <= line) got = c.order;
+  return got;
 }
 
 /**
