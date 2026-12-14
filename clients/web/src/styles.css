@@ -52,12 +52,12 @@ h2 { font-size: 18px; margin: 0; }
 
 .app { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
 .app > .start, .app > .main { overflow-y: auto; }
-.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.topbar { display: flex; flex-wrap: nowrap; min-width: 0; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: var(--accent); font-size: 18px; }
 .brand strong { color: var(--ink); }
 .repo { display: flex; align-items: baseline; gap: 10px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); min-width: 0; }
 .repo-name { font-weight: 600; overflow-wrap: anywhere; }
-.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.badges { display: flex; flex-wrap: nowrap; gap: 8px; margin-left: auto; min-width: 0; overflow: hidden; }
 .badge { padding: 2px 10px; border-radius: 999px; background: #eef0f4; color: var(--ink2); font-size: 13px; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--ai-bg); color: var(--ai); }
@@ -540,3 +540,17 @@ code.warn { color: #b3261e; }
 /* パンくず：ソースの欄が狭いときは、フォルダを省いてファイルと定義だけにする（Issue #165） */
 .code-main { container-type: inline-size; }
 @container (max-width: 560px) { .crumb.dir { display: none; } }
+/* 外枠の細部（Issue #161） */
+.topbar .repo { flex: 0 1 auto; min-width: 0; }
+.topbar .repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .brand, .topbar .settings-btn { flex: none; }
+@media (max-width: 1280px) {
+  .badge .long { display: none; }
+  .topbar .repo .loc { display: none; }
+}
+.nav-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insights-bar.ask { padding: 12px 16px; }
+.insights-bar.ask .ask-q { margin: 0 0 8px; display: flex; flex-direction: column; gap: 2px; }
+.ask-more { margin-top: 8px; color: var(--ink2); }
+.ask-more summary { cursor: pointer; color: var(--accent); }
+.ask-more ul { margin: 6px 0 0; padding-left: 1.2em; }

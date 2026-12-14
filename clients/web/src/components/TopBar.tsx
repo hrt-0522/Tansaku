@@ -29,22 +29,22 @@ export function TopBar({ head, onHome, onSettings, onGaps }: Props) {
       )}
       {s && (
         <div className="badges">
-          <span className="badge ok">ファイル {s.files} を読めた</span>
-          <span className="badge">関数 {s.nodes.function ?? 0} · クラス {s.nodes.class ?? 0}</span>
+          <span className="badge ok" title={`ファイル ${s.files} を読めた`}>ファイル {s.files}<span className="long"> を読めた</span></span>
+          <span className="badge">関数 {s.nodes.function ?? 0}<span className="long"> · クラス {s.nodes.class ?? 0}</span></span>
           <span className="badge">入口 {s.entry_points}</span>
           <button
             className={`badge badge-btn ${s.unreached_functions ? "warn" : "ok"}`}
             title="どの入口からも届かない関数の一覧と、その手がかりを開く"
             onClick={() => onGaps?.("unreached")}
           >
-            届かない関数 {s.unreached_functions}
+            届かない<span className="long">関数</span> {s.unreached_functions}
           </button>
           <button
             className={`badge badge-btn ${unresolved ? "warn" : "ok"}`}
             title="行き先を決められなかった呼び出しの一覧と、その理由を開く"
             onClick={() => onGaps?.("unresolved")}
           >
-            結べない呼び出し {unresolved}
+            結べない<span className="long">呼び出し</span> {unresolved}
           </button>
         </div>
       )}

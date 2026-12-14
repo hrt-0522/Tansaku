@@ -32,3 +32,8 @@ test("ロードマップを主役にし、資料は見出しの下に一段下�
   expect(inside).toEqual(["arch", "features", "entries", "flow", "io", "roadmap"]);
   expect(document.body.textContent).not.toMatch(/読み方/);
 });
+
+test("左の欄の小さな説明は、1 行に収まる短さにする（Issue #161）", async () => {
+  const { NAV, OVERVIEW, GUIDE } = await import("./Nav");
+  for (const n of [OVERVIEW, GUIDE, ...NAV]) expect(n.sub.length).toBeLessThanOrEqual(14);
+});

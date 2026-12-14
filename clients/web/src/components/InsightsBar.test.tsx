@@ -96,3 +96,12 @@ test("失敗したときも、どの手順で止まったかを開いて見ら�
   await userEvent.click(await screen.findByText(/止まった手順：Claude がモジュール/));
   expect(screen.getAllByRole("listitem")[2]).toHaveTextContent("失敗");
 });
+
+test("解説を作るかの問いは短く、送るものの違いは畳んでおく（Issue #161）", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent: null } as never);
+  const { container } = render(<Harness />);
+  await screen.findByRole("button", { name: /名前とつながりだけで作る/ });
+  const d = container.querySelector(".insights-bar.ask details");
+  expect(d).not.toBeNull();
+  expect(d?.hasAttribute("open")).toBe(false);
+});

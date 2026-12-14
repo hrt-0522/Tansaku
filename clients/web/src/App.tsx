@@ -13,6 +13,7 @@ import { CodeView } from "./views/CodeView";
 import { CourseView } from "./views/CourseView";
 import { FlowView } from "./views/FlowView";
 import { OverviewView } from "./views/OverviewView";
+import { useChatOpen } from "./useChatOpen";
 import { GapsView } from "./views/GapsView";
 import { GuideView } from "./views/GuideView";
 import { IoView } from "./views/IoView";
@@ -37,11 +38,7 @@ export function App() {
   const [route, go] = useRoute();
   const [navW, setNavW] = usePaneWidth("nav", NAV_W.initial, NAV_W.min, NAV_W.max);
   const [chatW, setChatW] = usePaneWidth("chat", CHAT_W.initial, CHAT_W.min, CHAT_W.max);
-  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("tansaku:chat") !== "closed");
-  const showChat = (open: boolean) => {
-    setChatOpen(open);
-    localStorage.setItem("tansaku:chat", open ? "open" : "closed");
-  };
+  const [chatOpen, showChat] = useChatOpen();
   const [head, setHead] = useState<MapHead>();
   const [lost, setLost] = useState(false);
   useEffect(() => {
@@ -150,7 +147,7 @@ export function App() {
                 mapId={route.mapId}
                 label={context}
                 context={{ view: route.view, entry: route.entry, zoom: route.zoom }}
-                onSettings={() => go({ ...route, view: "settings" })}
+                onSettings={route.view === "settings" ? undefined : () => go({ ...route, view: "settings" })}
                 onClose={() => showChat(false)}
               />
             </div>

@@ -1,15 +1,15 @@
 import type { ViewId } from "../route";
 
-export const OVERVIEW = { id: "overview" as ViewId, label: "概要", sub: "何のためのものか・全体の形" };
-export const GUIDE = { id: "guide" as ViewId, label: "ロードマップ", sub: "章を順にたどると、コードの一挙手一投足が分かる" };
+export const OVERVIEW = { id: "overview" as ViewId, label: "概要", sub: "目的と全体の形" };
+export const GUIDE = { id: "guide" as ViewId, label: "ロードマップ", sub: "章を順に、コードを読み解く" };
 
 // 資料：自分で調べるための補足。ロードマップより一段下に置く（Issue #140）
 export const NAV: { id: ViewId; label: string; sub: string }[] = [
-  { id: "arch", label: "アーキテクチャと責務", sub: "層と、モジュールの役目" },
+  { id: "arch", label: "アーキテクチャと責務", sub: "層とモジュールの役目" },
   { id: "features", label: "機能一覧", sub: "見たい機能を選ぶ" },
   { id: "entries", label: "エントリーポイント", sub: "このコードの入口をすべて" },
   { id: "flow", label: "処理フローの追跡", sub: "入口からの流れを段で" },
-  { id: "io", label: "入出力と依存関係", sub: "何を受け、何を返し、何に頼るか" },
+  { id: "io", label: "入出力と依存関係", sub: "受け取るもの・頼るもの" },
   { id: "roadmap", label: "入口のえらび方", sub: "少ない入口で多くを覆う順" },
 ];
 
@@ -41,7 +41,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         onClick={() => onSelect("code")}
       >
         <span className="nav-label">コードを読む</span>
-        <span className="nav-sub">ファイルを開き、名前から定義へ飛ぶ</span>
+        <span className="nav-sub">ファイルと定義を行き来する</span>
       </button>
       <div className="nav-group" role="group" aria-label="資料（自分で調べる）">
         <div className="nav-head">資料（自分で調べる）</div>
@@ -66,7 +66,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         onClick={() => onSelect("quiz")}
       >
         <span className="nav-label">問題モード</span>
-        <span className="nav-sub">読む段ごとに、予想してから確かめる</span>
+        <span className="nav-sub">予想してから確かめる</span>
       </button>
       <button
         className="nav-item"
