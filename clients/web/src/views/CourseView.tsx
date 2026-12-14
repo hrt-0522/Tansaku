@@ -290,7 +290,8 @@ function Walk({
       target.removeEventListener("scroll", onScroll);
     };
   }, [chapter.id]);
-  const [w, setW] = usePaneWidth("course-walk", 520, 320, 900);
+  const [w, setW] = usePaneWidth("course-walk", 520, 260, 900);
+  const [codeH, setCodeH] = usePaneWidth("course-code-h", 360, 160, 900);
   const cur = chapter.steps.find((s) => s.order === pick) ?? chapter.steps[0];
   const name = (id: string) => id.split(".").slice(-1)[0];
   return (
@@ -334,8 +335,8 @@ function Walk({
             </li>
           ))}
         </ol>
-        <Splitter label="ステップとコードの幅" value={w} min={320} max={900} onChange={setW} />
-        <div className="walk-code">
+        <Splitter label="ステップとコードの幅" value={w} min={260} max={900} onChange={setW} />
+        <div className="walk-code" style={{ "--code-h": `${codeH}px` } as CSSProperties}>
           {cur && cur.file && (
             <SourceView
               mapId={mapId}
@@ -344,6 +345,7 @@ function Walk({
               title={`${cur.order}. ${name(cur.node_id)}`}
             />
           )}
+          <Splitter label="コードの高さ" value={codeH} min={160} max={900} onChange={setCodeH} orientation="horizontal" />
         </div>
         </div>
       </div>
