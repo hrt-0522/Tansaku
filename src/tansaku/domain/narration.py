@@ -7,7 +7,7 @@
 - 形（決めた項目と並び）・長さ・日本語か
 - 文の中の `名前` が本当にあるか（地図の点・ファイル・外の名前）
 - 読む人に関係ない作りの話（地図・照合 など）と、口語を書いていないか
-- 使い方の入口・データのクラス・説明する歩みの番号が、頼んだものの中にあるか
+- 使い方の入口・データのクラス・説明するステップの番号が、頼んだものの中にあるか
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-3"  # 頼み方を変えたら上げる。上げると作り直す
+NARRATOR_VERSION = "narrator-4"  # 頼み方を変えたら上げる。上げると作り直す
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
@@ -28,10 +28,11 @@ IMPLEMENTATION_WORDS = (
     "照らし",
     "材料",
     "ウォークスルー",
-    "歩み",
     "プログラムが決め",
     "解析で",
 )
+# ふつうに使う言葉を、無理な和語に置き換えない（ステップ・バージョン。Issue #187）
+FORCED_WORDS = re.compile("歩み|各歩|歩目|版|[0-9０-９]+\\s*歩")
 COLLOQUIAL = re.compile(r"じゃん|だよね|だよな|っぽい|みたいな|かなと思|なんだ。|だね。|よね。")
 
 
@@ -44,7 +45,7 @@ class Text:
 
 @dataclass(frozen=True)
 class OneOf:
-    """頼んだものの中のどれか（歩みの番号・入口・クラスの id）。choices の名前で渡す。"""
+    """頼んだものの中のどれか（ステップの番号・入口・クラスの id）。choices の名前で渡す。"""
 
     choices: str
 
@@ -151,6 +152,10 @@ class _Checker:
         for w in IMPLEMENTATION_WORDS:
             if w in v:
                 self.soft.append(f"{where}：読む人に関係ない作りの話（{w}）を書いている")
+        if FORCED_WORDS.search(v):
+            self.soft.append(
+                f"{where}：「歩」「版」を使っている。「ステップ」「バージョン」とふつうの言葉で書く"
+            )
         if COLLOQUIAL.search(v):
             self.soft.append(f"{where}：口語を使っている。です・ます調の書き言葉にする")
         return v
@@ -201,13 +206,15 @@ def _check(
 
 
 def check_chapter(raw: Any, asked: Sequence[int], known: set[str], *, final: bool) -> Checked:
-    """機能の章の文。asked は説明を頼んだ歩みの番号。どれにも 1 つずつ答える。"""
+    """機能の章の文。asked は説明を頼んだステップの番号。どれにも 1 つずつ答える。"""
     got = _check(raw, CHAPTER_SPEC, known, {"steps": set(asked)}, final=final)
     items = raw.get("steps") if isinstance(raw, dict) else None
     seen = [s.get("step") for s in items if isinstance(s, dict)] if isinstance(items, list) else []
     missing = [n for n in asked if n not in seen]
     dup = sorted({n for n in seen if isinstance(n, int) and seen.count(n) > 1})
-    extra = [f"答えの無い歩み：{n}" for n in missing] + [f"同じ歩みが 2 回ある：{n}" for n in dup]
+    extra = [f"答えの無いステップ：{n}" for n in missing] + [
+        f"同じステップが 2 回ある：{n}" for n in dup
+    ]
     if extra and not final:
         return Checked(None, got.problems + extra, got.unverified)
     got.problems += extra

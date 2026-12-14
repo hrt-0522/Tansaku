@@ -240,7 +240,7 @@ def _chapter_head(ch: Any) -> dict[str, Any]:
 
 
 def course_view(code_map: CodeMap) -> dict[str, Any]:
-    """ロードマップの教科書の章の一覧（docs/design/course.md の 4 節の形）。歩みは章ごとに引く。"""
+    """ロードマップの教科書の章の一覧（docs/design/course.md の 4 節の形）。ステップは章ごとに引く。"""
     c = course(code_map)
     return {
         "functions": c.functions,
@@ -258,9 +258,9 @@ def course_chapter_view(
     read: Callable[[str], str] | None = None,
     reader: ScopeReader | None = None,
 ) -> dict[str, Any]:
-    """教科書の 1 章（歩みと項目）。無い章は KeyError。
+    """教科書の 1 章（ステップと項目）。無い章は KeyError。
 
-    read と reader があれば、歩みに分かれ道と出口の行を添える（Issue #144）。
+    read と reader があれば、ステップに分かれ道と出口の行を添える（Issue #144）。
     """
     c = course(code_map)
     ch = next((x for x in c.chapters if x.id == chapter_id), None)

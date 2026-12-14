@@ -25,7 +25,7 @@ EXAMPLE = """例（形と言葉の調子の見本。中身はこのリポジト�
  "detail": "買い物かごの仕事をまとめたモジュールです。`add_item` が品物を足し、`total` が合計を出します。どちらも受け口の `shop.api.cart` から呼ばれます。値段は `shop.models.Item` の形で受け取ります。まず `add_item` を開き、在庫を確かめる流れから読むと分かりやすいです。",
  "layer": null, "key_defs": ["shop.services.cart.add_item", "shop.services.cart.total"]}"""
 
-SYSTEM = f"""あなたは Tansaku の設計読み役（Architect）です。版：{insight.PROMPT_VERSION}
+SYSTEM = f"""あなたは Tansaku の設計読み役（Architect）です。バージョン：{insight.PROMPT_VERSION}
 
 Tansaku は、初めてリポジトリを読む人を案内する道具です。読む人は Python の基本は分かりますが、
 設計の言葉や、このリポジトリのことは知りません。あなたの仕事は、プログラムが作ったコードの地図と、

@@ -1,4 +1,4 @@
-"""ロードマップの教科書（章立て）：地図からプログラムが章と歩みを決める（Issue #139・ADR 0049）。"""
+"""ロードマップの教科書（章立て）：地図からプログラムが章とステップを決める（Issue #139・ADR 0049）。"""
 
 from pathlib import Path
 
@@ -121,7 +121,7 @@ def test_機能の章は小さい流れから() -> None:
     assert c.chapter("f1").part == "fastapi:app.api"
 
 
-def test_歩みは呼ばれる順に深さつきで並び_共通の部品は付録を指す() -> None:
+def test_ステップは呼ばれる順に深さつきで並び_共通の部品は付録を指す() -> None:
     c = course(sample())
     assert walk(c, "f3") == [
         ("app.api.create", 0, "explain"),
@@ -230,7 +230,7 @@ def test_ぐるりと戻る呼び出しは_戻るとして止める() -> None:
     assert walk(c, "f1") == [("a.f", 0, "explain"), ("a.g", 1, "explain"), ("a.f", 2, "repeat")]
 
 
-def test_歩みには外と結べない呼び出しを添える() -> None:
+def test_ステップには外と結べない呼び出しを添える() -> None:
     c = course(sample())
     health = c.chapter("f1").steps[0]
     assert [(o.raw, o.status, o.line) for o in health.outside] == [("print", "external", 3)]
@@ -267,7 +267,7 @@ def test_同じ地図ならいつも同じ() -> None:
     assert course(sample()) == course(sample())
 
 
-def test_歩みに分かれ道と出口の行と_呼び出しの入る分かれ道を添える() -> None:
+def test_ステップに分かれ道と出口の行と_呼び出しの入る分かれ道を添える() -> None:
     from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
     from tansaku.application.usecases.course import chapter_outline
 
@@ -289,7 +289,7 @@ def test_歩みに分かれ道と出口の行と_呼び出しの入る分かれ�
     assert head["exits"] == [{"kind": "return", "line": 4, "text": "return 'ok'"}]
     # log は health の 2 行目（if の条件）で呼ばれる。呼び出しの行を含む一番内側の分かれ道を付ける
     assert log["branch"] == {"kind": "if", "line": 2, "label": "if log()"}
-    assert "blocks" not in log  # 共通の部品の歩みは中を出さない
+    assert "blocks" not in log  # 共通の部品のステップは中を出さない
 
 
 def test_各歩は呼ばれ方_呼び出しか依存か_を持つ() -> None:
