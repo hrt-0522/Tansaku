@@ -426,3 +426,9 @@ def test_共通の部品は_初めて出てくる章でだけ説明を頼み_後
     )
     step = next(s for s in out["steps"] if s["order"] == log_in(items).order)
     assert step["ai"] == {"recap": f"{log_in(orders).order} 番目の関数の要点です。"}
+
+
+def test_Python_の組み込みの名前は_本当にある名前とみなす() -> None:
+    known = uc.known_for({"steps": []}, set())
+    assert "AssertionError" in known and "len" in known
+    assert "ghost" not in known

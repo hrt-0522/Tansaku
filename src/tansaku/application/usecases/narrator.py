@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import hashlib
 import json
 from collections.abc import Callable, Coroutine
@@ -115,9 +116,12 @@ def _sources(value: Any) -> list[str]:
     return []
 
 
+_BUILTINS = frozenset(dir(builtins))  # Python に最初から入っている名前（Issue #198）
+
+
 def known_for(pack: dict[str, Any], known: set[str]) -> set[str]:
-    """文に書いてよい名前：地図の名前と、この頼みで渡したソース・README に出てくるもの。"""
-    return _Known(known, "\n".join(_sources(pack)))
+    """文に書いてよい名前：地図の名前・Python の組み込みの名前と、この頼みで渡したソース・README に出てくるもの。"""
+    return _Known(known | _BUILTINS, "\n".join(_sources(pack)))
 
 
 def shared_first(c: Course) -> dict[str, str]:
