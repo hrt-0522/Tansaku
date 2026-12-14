@@ -34,7 +34,7 @@ test("問題モードは、書くまで地図の答えを伏せ、書いたも�
   expect(await screen.findByTitle("app/services/")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "問題モード" })).toBeInTheDocument();
   expect(screen.queryByText("業務の手順")).not.toBeInTheDocument();
-  const reveal = screen.getByRole("button", { name: "地図の答えと比べる" });
+  const reveal = screen.getByRole("button", { name: "答えと比べる" });
   expect(reveal).toBeDisabled();
   await userEvent.type(screen.getByLabelText(/あなたの予想/), "services が業務の中身");
   await userEvent.click(reveal);

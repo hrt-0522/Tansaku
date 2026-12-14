@@ -53,7 +53,7 @@ _STEPS = (
     ("consent", "許可と鍵を確かめる"),
     ("plan", "読むモジュールと順番を決め、材料を作る"),
     ("modules", f"Claude がモジュールを {BATCH} 個ずつ解説する"),
-    ("verify", "答えを地図と照らす（外れたら 1 回だけ頼み直す）"),
+    ("verify", "解説がこのリポジトリと合うか確かめる（外れたら 1 回だけ頼み直す）"),
     ("overview", "全体像と機能の名前を書く"),
     ("chapters", "Claude が教科書の章ごとに、各歩を説明する"),
     ("save", "保存してガイドに出す"),
@@ -399,7 +399,7 @@ async def _build(
         "done",
         note="ソースの本文も送ります"
         if allow
-        else "地図の情報だけを送ります（ソースの本文は送りません）",
+        else "名前とつながりだけを送ります（ソースの本文は送りません）",
     )
     steps.set("plan", "running")
     src = read if allow else None
@@ -510,7 +510,7 @@ async def _build(
             "done",
             note=f"機能 {len(result.features)} 個に名前を付けました"
             if result.overview is not None
-            else "全体像は地図と合わず、出しません",
+            else "全体像がこのリポジトリと合わなかったので、出しません",
         )
     steps.set("chapters", "running")
 

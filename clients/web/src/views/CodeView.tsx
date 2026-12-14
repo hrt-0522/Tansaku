@@ -31,7 +31,7 @@ export function CodeView({ mapId, file, line, onGo }: Props) {
           <h1>コードを読む</h1>
           <p className="muted">左の木からファイルを選ぶと、ここにソースを出します。</p>
           <p className="muted">
-            ソースの中の青い名前は、地図が行き先を知っている呼び出しです。押すと定義へ移ります。橙の点線は、行き先が決まらなかった呼び出しです。
+            ソースの中の青い名前は、行き先が分かっている呼び出しです。押すと定義へ移ります。橙の点線は、行き先が決まらなかった呼び出しです。
             右には、今いる関数を呼んでいるところと、その関数が呼ぶものを出します。ブラウザの戻る・進むで、来た道を行き来できます。
           </p>
         </div>
@@ -327,7 +327,7 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
           <FunctionInsideOf mapId={mapId} node={node} file={l.node.file} onGo={onGo} />
           <section>
             <h4>呼ぶ元 {l.callers.length}</h4>
-            {l.callers.length === 0 && <p className="small muted">地図の中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
+            {l.callers.length === 0 && <p className="small muted">このリポジトリの中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
             <ul className="plain">
               {l.callers.map((c) => (
                 <li key={`${c.src}:${c.line}`}>

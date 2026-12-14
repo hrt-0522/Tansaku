@@ -66,7 +66,7 @@ export function FunctionInside({ d, onGo }: { d: Extract<Inside, { kind: "functi
         中身：引数 {params.length}・変数 {d.locals.length}
         {self && `・${self} の属性 ${attrs.length}`}
       </summary>
-      <p className="small muted">プログラムがソースから取り出したものです。行の番号を押すと、その行へ移ります。</p>
+      <p className="small muted">行の番号を押すと、その行へ移ります。</p>
       <h4>引数 {params.length}</h4>
       {params.length === 0 ? (
         <p className="small muted">引数はありません。</p>

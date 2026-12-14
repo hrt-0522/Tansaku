@@ -66,14 +66,14 @@ export function App() {
     return (
       <div className="app">
         <TopBar onHome={home} onSettings={() => go({ view: "settings", zoom: 2 })} />
-        {lost && <p className="error pad">地図が見つかりません（サーバーを立て直したときは、もう一度作ってください）。</p>}
+        {lost && <p className="error pad">このリポジトリの読み込みが見つかりません。はじめの画面から、もう一度読み込んでください。</p>}
         <StartView onOpen={(h) => (setHead(h), go({ mapId: h.id, view: "overview", zoom: 2 }))} />
       </div>
     );
 
   const flow = (entry: string) => go({ ...route, view: "flow", entry });
   const openCode = (file: string, line?: number) => go({ mapId: route.mapId, view: "code", zoom: 2, file, line });
-  const label = [OVERVIEW, GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "地図の穴" }].find((n) => n.id === route.view)?.label ?? "設定";
+  const label = [OVERVIEW, GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "たどれないところ" }].find((n) => n.id === route.view)?.label ?? "設定";
   const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › 段 ${route.zoom}` : label;
 
   return (

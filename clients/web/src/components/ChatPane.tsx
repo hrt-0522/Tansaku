@@ -62,19 +62,19 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
       <div className="chat-body">
         {noAuth && (
           <div className="notice">
-            <p className="small">LLM の認証がまだ入っていません。設定で、Claude の setup token か API キーを入れると話せます。</p>
+            <p className="small">まだ Claude とつながっていません。設定で、Claude の setup token か API キーを入れると話せます。</p>
             <button className="secondary" onClick={onSettings}>
               設定を開く
             </button>
           </div>
         )}
         {msgs.length === 0 && !noAuth && (
-          <p className="muted small">地図への問い合わせだけから答えます。コードの本文は送りません。今見ているものを添えて聞きます。</p>
+          <p className="muted small">今見ているものについて聞けます。コードの本文は送りません。</p>
         )}
         {msgs.map((m, i) => (
           <Bubble key={i} m={m} onSettings={onSettings} />
         ))}
-        {busy && <p className="small muted">地図を引いて考えています…</p>}
+        {busy && <p className="small muted">考えています…</p>}
         <div ref={end} />
       </div>
       <form className="chat-form" onSubmit={(e) => void send(e)}>
@@ -121,8 +121,8 @@ function Bubble({ m, onSettings }: { m: Msg; onSettings: () => void }) {
             c.known ? (
               <Loc key={`${c.file}:${c.line}`} file={c.file} line={c.line} />
             ) : (
-              <span key={`${c.file}:${c.line}`} className="pill warn mono" title="地図に無いファイル。AI の誤りかもしれません">
-                {c.file}:{c.line}（地図に無い）
+              <span key={`${c.file}:${c.line}`} className="pill warn mono" title="このリポジトリに無いファイル。AI の誤りかもしれません">
+                {c.file}:{c.line}（見当たらない）
               </span>
             ),
           )}

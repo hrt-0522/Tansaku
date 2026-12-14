@@ -74,7 +74,7 @@ export function StructureCheck({ mapId, folders, value, onChange, onSource }: Pr
   return (
     <section className="card structure">
       <h3>推測を組んで、実際の依存と比べる</h3>
-      <p className="small muted">① まとまりに名前を付ける ② フォルダをまとまりに入れる ③ 使う向きを選ぶ。比べるのはプログラムです。</p>
+      <p className="small muted">① まとまりに名前を付ける ② フォルダをまとまりに入れる ③ 使う向きを選ぶ。</p>
       <div className="group-names">
         {value.groups.map((g, i) => (
           <input
@@ -132,7 +132,7 @@ export function StructureCheck({ mapId, folders, value, onChange, onSource }: Pr
 function Result({ r, onSource }: { r: Reflexion; onSource: (file: string, line: number) => void }) {
   return (
     <div className="reflexion">
-      <span className="pill prog">地図の答え（プログラム）</span>
+      <span className="pill prog">答え</span>
       <Pairs title="合う" note="推測の矢印があり、実際の依存もある" items={r.matches} kind="ok" onSource={onSource} />
       <Pairs title="食い違う" note="推測に無い向きの依存が、実際にある" items={r.divergences} kind="warn" onSource={onSource} />
       <div>
