@@ -191,9 +191,12 @@ span.chip { min-height: 0; padding: 2px 8px; }
 .read-rows li:last-child { border-bottom: 0; }
 .read-rows .grow { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
 .tree-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.twist { border: 1px solid var(--line); background: #fff; border-radius: 6px; font-size: 13px; padding: 0 6px; min-width: 44px; color: var(--ink2); cursor: pointer; }
-.twist[aria-expanded="true"] { background: var(--soft); }
-.twist-pad { display: inline-block; min-width: 44px; }
+.twist { border: 0; background: transparent; border-radius: 6px; font-size: 13px; padding: 0; width: 24px; height: 24px; flex: none; color: var(--ink2); cursor: pointer; display: inline-grid; place-items: center; }
+.twist:hover { background: var(--soft); color: var(--accent); }
+.twist-pad { display: inline-block; width: 24px; flex: none; }
+.ctree-inner { color: var(--muted); white-space: nowrap; }
+.ctree-inner:hover { color: var(--accent); }
+.mark .why { cursor: help; }
 .msg { font-size: 15px; line-height: 1.6; border-radius: 10px; padding: 8px 12px; }
 .msg.user { align-self: flex-end; background: #eef2fb; max-width: 90%; white-space: pre-wrap; }
 .msg.bot { background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
