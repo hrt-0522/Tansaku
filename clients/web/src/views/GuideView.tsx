@@ -88,7 +88,7 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
         {saveError && <p className="error small">{saveError}</p>}
         {quiz ? (
           <p className="muted">
-            ガイドと同じ 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと答えを開いて比べます。
+            コードを読む 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと答えを開いて比べます。
             自分で考えてから確かめると、ただ読むよりも覚えやすくなります。急ぐときは「予想を飛ばして見る」で答えを開けます。
           </p>
         ) : (
@@ -354,7 +354,8 @@ function FolderTree({ items, layers }: { items: Folder[]; layers?: Record<string
         const canOpen = f.depth >= SHOW_DEPTH && hasChildren(f);
         const isOpen = open.includes(f.path);
         return (
-          <li key={f.path} style={{ paddingLeft: f.depth * 20 }}>
+          <li key={f.path}>
+            <span className="tree-label" style={{ paddingLeft: f.depth * 18 }}>
             {canOpen ? (
               <button
                 className="linklike tree-toggle"
@@ -369,13 +370,14 @@ function FolderTree({ items, layers }: { items: Folder[]; layers?: Record<string
             <span className="mono tree-name" title={f.path}>
               {name}/
             </span>
+            {layers && f.layer && f.layer !== "unclassified" && <span className="pill prog">{layers[f.layer] ?? f.layer}</span>}
+            </span>
             <span className="tree-bar" aria-hidden="true">
               <span style={{ width: `${(f.all_functions / max) * 100}%` }} />
             </span>
-            <span className="small muted nowrap">
+            <span className="small muted nowrap tree-count">
               ファイル {f.all_files} · 関数 {f.all_functions}
             </span>
-            {layers && f.layer && f.layer !== "unclassified" && <span className="pill prog">{layers[f.layer] ?? f.layer}</span>}
           </li>
         );
       })}
