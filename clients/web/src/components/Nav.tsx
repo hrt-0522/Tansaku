@@ -1,5 +1,6 @@
 import type { ViewId } from "../route";
 
+export const OVERVIEW = { id: "overview" as ViewId, label: "概要", sub: "何のためのものか・全体の形・読み方" };
 export const GUIDE = { id: "guide" as ViewId, label: "読み方ガイド", sub: "6 つの段で、読む練習をする" };
 
 export const NAV: { id: ViewId; label: string; sub: string }[] = [
@@ -14,6 +15,15 @@ export const NAV: { id: ViewId; label: string; sub: string }[] = [
 export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: ViewId) => void }) {
   return (
     <nav className="nav" aria-label="見方">
+      <button
+        data-view={OVERVIEW.id}
+        className="nav-item guide-item"
+        aria-current={current === OVERVIEW.id ? "page" : undefined}
+        onClick={() => onSelect(OVERVIEW.id)}
+      >
+        <span className="nav-label">{OVERVIEW.label}</span>
+        <span className="nav-sub">{OVERVIEW.sub}</span>
+      </button>
       <button
         data-view={GUIDE.id}
         className="nav-item guide-item"

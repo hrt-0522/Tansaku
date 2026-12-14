@@ -403,6 +403,9 @@ span.mod-file { color: #6b7280; cursor: default; }
 .def-list .def-list { margin-left: 14px; padding-left: 8px; border-left: 1px solid #e3e5ea; }
 .def-list summary { cursor: pointer; }
 
+/* 概要（Issue #137） */
+.overview-graph { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.start-at { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 /* コードを読む：パンくずと、ファイルの木の階層の線（Issue #135） */
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 13px; min-width: 0; color: var(--muted); }
 .crumb { display: inline-flex; align-items: center; gap: 4px; }
