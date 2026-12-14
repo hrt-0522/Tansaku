@@ -138,6 +138,13 @@ _STATUS = {
 }
 
 
+def outline_lines(step: dict[str, Any], pad: str) -> list[str]:
+    """分かれ道と出口を、元のコードの行の順に、字下げどおりに（Issue #200）。出口には ↩ を付ける。"""
+    rows = [(b["line"], b["depth"], b["label"]) for b in step.get("blocks", [])]
+    rows += [(x["line"], x.get("depth", 0), f"↩ {x['text']}") for x in step.get("exits", [])]
+    return [f"{pad}   {line:>3}  {'  ' * depth}{text}" for line, depth, text in sorted(rows)]
+
+
 def _course(m: CodeMap, root: Path, chapter: str | None, as_json: bool) -> int:
     if chapter is not None:
         try:
@@ -157,8 +164,7 @@ def _course(m: CodeMap, root: Path, chapter: str | None, as_json: bool) -> int:
             pad = "  " * s["depth"]
             where = f"  〔{s['branch']['label']}〕" if s.get("branch") else ""
             lines.append(f"{pad}{s['order']}) {s['node_id']}  {s['file']}:{s['line']}{mark}{where}")
-            for x in s.get("exits", []):
-                lines.append(f"{pad}   ↩ {x['line']} 行 {x['text']}")
+            lines += outline_lines(s, pad)
         lines += [f"  {i['order']}) {i['label']}  {i['node_id']}" for i in ch["items"]]
         _print(ch, as_json, lines)
         return 0

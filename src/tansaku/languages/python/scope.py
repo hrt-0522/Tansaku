@@ -37,7 +37,7 @@ class Block:
     kind: str
     line: int
     line_end: int
-    depth: int  # 外の分かれ道の数（if の中の elif は 1）
+    depth: int  # 元のコードの字下げの段（関数の本文が 0。elif・except は元の文と同じ段）
     label: str  # 頭の行（: は除く。80 字まで）
 
 
@@ -48,6 +48,7 @@ class Exit:
     kind: str
     line: int
     text: str  # その行（80 字まで）
+    depth: int = 0  # 元のコードの字下げの段（Block.depth と同じ数え方）
 
 
 @dataclass

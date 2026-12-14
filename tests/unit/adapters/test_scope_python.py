@@ -134,7 +134,7 @@ def test_関数の中の分かれ道と出口の行() -> None:
         ("for", 19, 20, 0, "for i, x in enumerate(rest)"),
         ("with", 21, 22, 0, "with open(self.path) as fh"),
         ("try", 23, 26, 0, "try"),
-        ("except", 25, 26, 1, "except ValueError as err"),
+        ("except", 25, 26, 0, "except ValueError as err"),
     ]
     # 中の関数（inner）の return は数えない
     assert [(x.kind, x.line, x.text) for x in s.exits] == [
@@ -143,16 +143,54 @@ def test_関数の中の分かれ道と出口の行() -> None:
     ]
 
 
-def test_elif_と_else_は_if_の中の分かれ道() -> None:
+def test_elif_と_else_は_if_と同じ字下げ() -> None:
     src = "def f(x):\n    if x > 1:\n        return 1\n    elif x:\n        y = 2\n    else:\n        raise KeyError\n    return y\n"
     s = TreeSitterScopeReader().inside(src, 1, 8)
     assert isinstance(s, FunctionScope)
     assert [(b.kind, b.line, b.depth) for b in s.blocks] == [
         ("if", 2, 0),
-        ("elif", 4, 1),
-        ("else", 6, 1),
+        ("elif", 4, 0),
+        ("else", 6, 0),
     ]
-    assert [x.kind for x in s.exits] == ["return", "raise", "return"]
+    assert [(x.kind, x.depth) for x in s.exits] == [("return", 1), ("raise", 1), ("return", 0)]
+
+
+def test_深さは元のコードの字下げどおり() -> None:
+    """try の中の return は 1 段、except は try と同じ段、case は match より 1 段（Issue #200）。"""
+    src = (
+        "def f(req, xs):\n"  # 1
+        "    try:\n"  # 2
+        "        return go(req)\n"  # 3
+        "    except E as exc:\n"  # 4
+        "        raise Api(exc) from None\n"  # 5
+        "    finally:\n"  # 6
+        "        pass\n"  # 7
+        "    for x in xs:\n"  # 8
+        "        if x:\n"  # 9
+        "            yield x\n"  # 10
+        "    else:\n"  # 11
+        "        match req:\n"  # 12
+        "            case 1:\n"  # 13
+        "                return 1\n"  # 14
+    )
+    s = TreeSitterScopeReader().inside(src, 1, 14)
+    assert isinstance(s, FunctionScope)
+    assert [(b.kind, b.line, b.depth) for b in s.blocks] == [
+        ("try", 2, 0),
+        ("except", 4, 0),
+        ("finally", 6, 0),
+        ("for", 8, 0),
+        ("if", 9, 1),
+        ("else", 11, 0),
+        ("match", 12, 1),
+        ("case", 13, 2),
+    ]
+    assert [(x.kind, x.line, x.depth) for x in s.exits] == [
+        ("return", 3, 1),
+        ("raise", 5, 1),
+        ("yield", 10, 2),
+        ("return", 14, 3),
+    ]
 
 
 def test_多くのスレッドから同時に読んでも落ちない() -> None:

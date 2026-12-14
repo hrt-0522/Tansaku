@@ -262,6 +262,7 @@ export type CourseStep = {
   kind: string;
   depth: number;
   via: string | null;
+  edge?: string | null;
   call_line: number;
   file: string;
   line: number;
@@ -270,7 +271,7 @@ export type CourseStep = {
   ref: string | null;
   outside: { raw: string; status: string; line: number; target: string | null; reason: string | null }[];
   blocks?: { kind: string; line: number; line_end: number; depth: number; label: string }[];
-  exits?: { kind: string; line: number; text: string }[];
+  exits?: { kind: string; line: number; text: string; depth?: number }[];
   branch?: { kind: string; line: number; label: string } | null;
   ai?: StepAi;
 };
