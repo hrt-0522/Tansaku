@@ -233,3 +233,10 @@ test("読む線は、見えている範囲の上から 3 分の 1 あたり（Is
   // コードが上に並ぶとき：コードの欄の下 400 から 1000 までの 3 分の 1
   expect(readingLine({ top: 100, bottom: 1000 }, 400)).toBe(600);
 });
+
+
+test("コードの欄には、幅と高さを変える仕切りがある（Issue #216）", async () => {
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  expect(await screen.findByRole("separator", { name: "ステップとコードの幅" })).toHaveAttribute("aria-valuemin", "260");
+  expect(screen.getByRole("separator", { name: "コードの高さ" })).toBeInTheDocument();
+});
