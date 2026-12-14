@@ -21,7 +21,7 @@ meta:
 | データ（地図・開いた地図の一覧・ワークスペース） | 開発用のクローンの `data/`（`maps.duckdb` と `workspaces/`。plist の `TANSAKU_DATA_DIR`。[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）。ワークスペースは全体 10 GiB まで、超えたら古いものから消す。消しても次の取り込みで作り直す |
 
 - サーバー：ログインで起動し、落ちたら 10 秒おいて起き直す（`KeepAlive`）
-- 更新：5 分おきに `origin/main` を確かめ、進んでいれば取り込み（`git reset --hard`）、Python の依存と画面を作り直し、サーバーを起き直させる。作るのが落ちたら、動いているサーバーはそのままにし、次の回にやり直す
+- 更新：5 分おきに `origin/main` を確かめ、進んでいれば取り込み（`git reset --hard`）、Python の依存と画面を作り直し、サーバーを起き直させる。作るのが落ちたら、動いているサーバーはそのままにし、次の回にやり直す。サーバーが AI の解説を作っているあいだ（`/api/health` の `busy`）は、取り込みも次の回に回す。待ち始めてから 60 分を過ぎたら、走っていても更新する（[ADR 0052](../adr/0052-defer-update-while-busy.md)）
 - plist には PATH しか入れない。LLM の認証はキーチェーンに残す（[ADR 0034](../adr/0034-llm-credentials.md)）
 
 ## 2. 入れる
@@ -48,7 +48,7 @@ tail -f ~/Library/Logs/Tansaku/update.log
 |---|---|
 | 画面が開かない | `status` を見る。`server.log` の最後を読む |
 | 何度も起き直している | `server.log` の例外を直して main に入れる。急ぐときは `launchctl kickstart -k gui/$(id -u)/dev.tansaku.server` |
-| main を入れたのに変わらない | `update.log` の「落ちた」を読む。すぐ取り込むなら `launchctl kickstart gui/$(id -u)/dev.tansaku.update` |
+| main を入れたのに変わらない | `update.log` の「落ちた」を読む。「次の回に回した」なら、AI の解説を作り終えるのを待っている。すぐ取り込むなら `launchctl kickstart gui/$(id -u)/dev.tansaku.update` |
 | URL から取り込めない | 画面の誤りの文を見る。`git_auth_failed` なら設定で Git の鍵を入れる。ssh の URL はエージェントの鍵を使うので、LaunchAgent から使えないときは https の URL と鍵にする |
 | 8780 が使われている | `lsof -iTCP:8780 -sTCP:LISTEN` で何が使っているかを見る |
 | plist やクローンが壊れた | `install` をもう一度動かす |

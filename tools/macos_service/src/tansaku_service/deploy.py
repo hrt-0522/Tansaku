@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -59,11 +60,39 @@ def remember(layout: Layout, sha: str) -> None:
     layout.state_file.write_text(sha + "\n")
 
 
-def update(layout: Layout, runner: Runner = run) -> bool:
+MAX_WAIT = 60 * 60  # 解説づくりを待つのは、最初に待ってからこの秒数まで
+
+
+def _waited_since(layout: Layout) -> float | None:
+    f = layout.busy_file
+    try:
+        return float(f.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def update(
+    layout: Layout,
+    runner: Runner = run,
+    *,
+    busy: Callable[[], bool] = lambda: False,
+    now: Callable[[], float] = time.time,
+) -> bool:
     """main が進んでいれば取り込み、作り、サーバーを起き直させる。したら True。
 
+    サーバーが解説を作っているあいだ（busy）は、取り込みもせず次の回に回す。
+    ただし最初に待ってから MAX_WAIT を過ぎたら、走っていても更新する。
     ビルドが落ちたら、動いているサーバーはそのままにし、覚えた sha も変えない（次の回にやり直す）。
     """
+    if busy():
+        since = _waited_since(layout)
+        if since is None:
+            layout.busy_file.parent.mkdir(parents=True, exist_ok=True)
+            layout.busy_file.write_text(f"{now()}\n")
+            return False
+        if now() - since < MAX_WAIT:
+            return False
+    layout.busy_file.unlink(missing_ok=True)
     sha = prepare(layout, runner)
     if sha is None:
         return False
