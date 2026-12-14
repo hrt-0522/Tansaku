@@ -290,6 +290,7 @@ export type ChapterHead = {
   title: string;
   part: string | null;
   entry: string | null;
+  entries?: string[]; // この章で読む入口（DB の移行は版ごとに upgrade と downgrade）
   steps: number;
   metrics: Record<string, number>;
 };
