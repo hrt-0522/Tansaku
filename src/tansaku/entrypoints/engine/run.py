@@ -14,8 +14,9 @@ import os
 import secrets
 import socket
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol, TextIO
+from typing import Any, Protocol, TextIO
 
 import uvicorn
 
@@ -47,8 +48,15 @@ def run_engine(
     stdin: Lines,
     watch_stdin: bool,
     port: int = 0,
+    app_factory: Callable[[Path, Path | None], Any] | None = None,
+    grace: float = 5.0,
+    hard_exit: Callable[[int], None] = os._exit,
 ) -> int:
+    """grace：止める合図（標準入力が閉じた・SIGTERM）から、終わらない処理を待つ上限の秒数。
+    過ぎたら札を消してプロセスを終える（Issue #238）。"""
     from tansaku.entrypoints.server.app import create_app
+
+    factory = app_factory or create_app
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -63,15 +71,24 @@ def run_engine(
         _say(stdout, event="already_running", port=exc.info.port, pid=exc.info.pid)
         return ALREADY_RUNNING
     try:
-        app = EngineGuard(create_app(data_dir, static_dir), token=token, port=bound)
-        config = uvicorn.Config(app, log_level="warning", lifespan="on")
+        app = EngineGuard(factory(data_dir, static_dir), token=token, port=bound)
+        config = uvicorn.Config(
+            app,
+            log_level="warning",
+            lifespan="on",
+            timeout_graceful_shutdown=max(1, int(grace)),
+        )
         server = uvicorn.Server(config)
+        stopped = threading.Event()
 
         if watch_stdin:
 
             def _watch() -> None:
-                while stdin.readline():
-                    pass
+                try:
+                    while stdin.readline():
+                        pass
+                except (OSError, ValueError):
+                    pass  # 読めなくなったのも、閉じたのと同じ
                 server.should_exit = True
 
             threading.Thread(target=_watch, name="engine-stdin", daemon=True).start()
@@ -82,8 +99,21 @@ def run_engine(
             if server.started:
                 _say(stdout, event="ready", port=bound, token=token, version=VERSION)
 
+        def _watchdog() -> None:
+            # 止める合図のあと grace 秒で終わらなければ、札を消してプロセスを終える
+            while not server.should_exit:
+                if stopped.wait(0.1):
+                    return
+            if not stopped.wait(grace + 1):
+                release(data_dir, pid)
+                hard_exit(0)
+
         threading.Thread(target=_ready, name="engine-ready", daemon=True).start()
-        server.run(sockets=[sock])
+        threading.Thread(target=_watchdog, name="engine-watchdog", daemon=True).start()
+        try:
+            server.run(sockets=[sock])
+        finally:
+            stopped.set()
         return 0
     finally:
         sock.close()
