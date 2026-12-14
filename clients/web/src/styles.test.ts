@@ -65,3 +65,11 @@ test("分かれ道と出口の行は、語の途中で折り返さない（Issue
   expect(rule(".outline-body")).toMatch(/overflow-wrap: break-word/);
   expect(rule(".outline-body")).not.toMatch(/anywhere/);
 });
+
+test("仕切りのつまみは点の模様にせず、細い棒 1 本にする（Issue #243）", () => {
+  // 点が集まった模様は、苦手な人に強い不快感を与える。画面のどこにも使わない
+  expect(css).not.toMatch(/radial-gradient/);
+  const grip = rule(".splitter-grip");
+  expect(grip).toMatch(/width: 4px/);
+  expect(grip).toMatch(/border-radius: 2px/);
+});
