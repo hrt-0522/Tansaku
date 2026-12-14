@@ -37,3 +37,7 @@ test("文字は 12px より小さくせず、本文は 15px・行間 1.75 にす
   expect(root).toMatch(/font-size: 15px/);
   expect(root).toMatch(/line-height: 1.75/);
 });
+
+test("上の帯は 1 段に保つ（Issue #161）", () => {
+  expect(rule(".topbar")).toMatch(/flex-wrap: nowrap/);
+});

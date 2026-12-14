@@ -71,3 +71,10 @@ test("認証がまだ無いときは、初めから案内を出し、入力を�
   await userEvent.click(screen.getByRole("button", { name: "設定を開く" }));
   expect(settings).toHaveBeenCalled();
 });
+
+test("設定を開く先が無いとき（設定の画面にいるとき）は、そのボタンを出さない（Issue #161）", async () => {
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: false, kind: null, last4: null } as never);
+  render(<ChatPane mapId="m" label="設定" context={{ view: "settings", zoom: 2 }} />);
+  expect(await screen.findByText(/まだ Claude とつながっていません/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "設定を開く" })).not.toBeInTheDocument();
+});
