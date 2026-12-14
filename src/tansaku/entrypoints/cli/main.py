@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.application.ports import FetchFailed, GitUnavailable, RepoTooLarge, StoreBusy
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import flow
@@ -137,10 +138,15 @@ _STATUS = {
 }
 
 
-def _course(m: CodeMap, chapter: str | None, as_json: bool) -> int:
+def _course(m: CodeMap, root: Path, chapter: str | None, as_json: bool) -> int:
     if chapter is not None:
         try:
-            ch = course_chapter_view(m, chapter)
+            ch = course_chapter_view(
+                m,
+                chapter,
+                lambda rel: (root / rel).read_text(encoding="utf-8"),
+                TreeSitterScopeReader(),
+            )
         except KeyError:
             print(f"教科書に無い章：{chapter}", file=sys.stderr)
             return 2
@@ -148,9 +154,11 @@ def _course(m: CodeMap, chapter: str | None, as_json: bool) -> int:
         for s in ch["steps"]:
             ref = f"（{s['ref']}）" if s["ref"] and s["status"] != "explain" else ""
             mark = _STATUS.get(s["status"], s["status"]) + ref
-            lines.append(
-                f"{'  ' * s['depth']}{s['order']}) {s['node_id']}  {s['file']}:{s['line']}{mark}"
-            )
+            pad = "  " * s["depth"]
+            where = f"  〔{s['branch']['label']}〕" if s.get("branch") else ""
+            lines.append(f"{pad}{s['order']}) {s['node_id']}  {s['file']}:{s['line']}{mark}{where}")
+            for x in s.get("exits", []):
+                lines.append(f"{pad}   ↩ {x['line']} 行 {x['text']}")
         lines += [f"  {i['order']}) {i['label']}  {i['node_id']}" for i in ch["items"]]
         _print(ch, as_json, lines)
         return 0
@@ -351,7 +359,7 @@ def _run(args: argparse.Namespace, m: CodeMap, root: Path) -> int:
     if args.command == "roadmap":
         return _roadmap(m, args.json)
     if args.command == "course":
-        return _course(m, args.chapter, args.json)
+        return _course(m, root, args.chapter, args.json)
     return _unreachable(m, args.json)
 
 

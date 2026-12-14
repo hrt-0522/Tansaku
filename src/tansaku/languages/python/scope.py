@@ -31,6 +31,26 @@ class AttrUse:
 
 
 @dataclass
+class Block:
+    """関数の中の分かれ道（if・elif・else・for・while・with・try・except・finally・match・case）。"""
+
+    kind: str
+    line: int
+    line_end: int
+    depth: int  # 外の分かれ道の数（if の中の elif は 1）
+    label: str  # 頭の行（: は除く。80 字まで）
+
+
+@dataclass
+class Exit:
+    """関数から出る行（return・raise・yield）。"""
+
+    kind: str
+    line: int
+    text: str  # その行（80 字まで）
+
+
+@dataclass
 class FunctionScope:
     name: str
     line: int
@@ -39,6 +59,8 @@ class FunctionScope:
     locals: list[Var] = field(default_factory=list)
     attrs: list[AttrUse] = field(default_factory=list)  # self（最初の引数）の属性
     returns: list[int] = field(default_factory=list)
+    blocks: list[Block] = field(default_factory=list)
+    exits: list[Exit] = field(default_factory=list)
 
 
 @dataclass

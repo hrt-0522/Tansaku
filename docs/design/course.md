@@ -49,6 +49,11 @@ meta:
 | `repeat` | この章の中で前に通った点へ戻る（ぐるりと回る呼び出し） | 開かない |
 
 - `explain` の歩みには、その関数から出る外のライブラリと結べない呼び出し（`outside`）を添える
+- 章を 1 つ引くとき（`/course/{chapter}`・`--chapter`）は、ソースを tree-sitter で読み、関数の中の次を添える。対象のコードは動かさない
+  - `blocks`：分かれ道（if・elif・else・for・while・with・try・except・finally・match・case）。頭の行（80 字まで）・始まりと終わりの行・外の分かれ道の数（`depth`）。中の関数・クラス・lambda には入らない
+  - `exits`：関数から出る行（return・raise・yield）
+  - `branch`：呼ばれた歩みに、呼ぶ側の、呼び出しの行を含む一番内側の分かれ道（無ければ null）。「どの条件のときに呼ばれるか」が分かる
+- 粒度は「呼び出し＋分かれ道と出口の行」。全部の行は、歩みからコードを開いて読む
 - 説明済みを開かないので、後の章ほど短くなる。研究の「解説つきの例題を先に」（Sweller と Cooper 1985）を最初の章で厚く、「慣れたら支えを減らす」（Renkl ほか 2002、Kalyuga 2007）を後の章で自然に満たす
 
 ## 4. 機能の章の選び方と並び
@@ -86,7 +91,7 @@ meta:
 
 `GET /api/maps/{id}/course/{chapter}`（`--chapter f7`）は、上の章の頭に `steps` と `items` を付けて返す。
 
-- `steps[]`：`order`・`node_id`・`kind`・`depth`（入口が 0）・`via`（呼ぶ側）・`call_line`（呼ぶ側の行）・`file`・`line`・`line_end`・`status`・`ref`・`outside[]`（`raw`・`status`・`line`・`target`・`reason`）
+- `steps[]`：`order`・`node_id`・`kind`・`depth`（入口が 0）・`via`（呼ぶ側）・`call_line`（呼ぶ側の行）・`file`・`line`・`line_end`・`status`・`ref`・`outside[]`（`raw`・`status`・`line`・`target`・`reason`）。章を 1 つ引くときは `blocks[]`（`kind`・`line`・`line_end`・`depth`・`label`）・`exits[]`（`kind`・`line`・`text`）・`branch`（`kind`・`line`・`label`）も付く（3 節）
 - `items[]`：`order`・`node_id`・`label`・`file`・`line`・`metrics`・`members`（機能の章・層のモジュール・クラスを使う章・部品が出てくる章・結べない理由）
 - `metrics`：機能の章 `new`・`reach`、全体の作り `violations`、データ `omitted`、地図で追えないところ `unresolved`・`unreachable`
 
@@ -95,7 +100,7 @@ meta:
 | すること | するのは |
 |---|---|
 | 章の並び、機能の章の選び方、歩みの並び、説明済みの判定、抜けの数 | プログラム（この文書） |
-| 各歩の分かれ道・return・例外の行 | プログラム（まだ。tree-sitter で関数の中を読む） |
+| 各歩の分かれ道・return・例外の行 | プログラム（tree-sitter で関数の中を読む。`chapter_outline`） |
 | 章の終わりの確認問題と採点 | プログラム（まだ。正解は地図が持つ） |
 | 第 0 章の文、部品の受け持ち、各歩の 1〜3 文の説明、機能の名前（「○○機能」） | LLM（まだ。[ADR 0044](../adr/0044-architect-agent-behind-the-guide.md) と同じ作りで、地図と照らし、印を付ける） |
 
@@ -103,7 +108,6 @@ LLM が無くても、章・歩み・コードの場所・地図の事実まで�
 
 ## 8. まだ無いもの
 
-- 各歩の分かれ道・return・例外の行
 - 各歩の説明と機能の名前（裏のエージェント）
 - 章の終わりの確認問題と、5 つの「言えること」の達成の印
 - 画面（章ごとのページ。Web UI と分担）

@@ -17,13 +17,17 @@ LLM は使わない（各歩の説明の文と機能の名前は、後で裏の�
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
+from tansaku.application.ports import ScopeReader
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import FLOW_KINDS
 from tansaku.application.usecases.roadmap import candidates, is_aside_module, shared_functions
 from tansaku.domain.map import CodeMap, Edge, EdgeStatus, EntryPoint, Node, NodeKind, Origin
+from tansaku.languages.python.scope import Block, FunctionScope
 
 DATA_LIMIT = 7
 
@@ -431,3 +435,46 @@ def _gaps(code_map: CodeMap, feature_chapters: list[Chapter], order: int) -> Cha
         items=items,
         metrics={"unresolved": len(items), "unreachable": len(unreachable_functions(code_map))},
     )
+
+
+def _innermost(blocks: list[Block], line: int) -> Block | None:
+    inside = [b for b in blocks if b.line <= line <= b.line_end]
+    return max(inside, key=lambda b: (b.depth, b.line)) if inside else None
+
+
+def chapter_outline(
+    chapter: Chapter, read: Callable[[str], str], reader: ScopeReader
+) -> list[dict[str, Any]]:
+    """章の歩みに、関数の中の分かれ道と出口の行（Issue #144）を添えて返す。
+
+    - この章で説明する関数の歩み：blocks（分かれ道）・exits（return・raise・yield）
+    - 呼ばれた歩み：branch（呼ぶ側の、呼び出しの行を含む一番内側の分かれ道。無ければ None）
+    ソースが読めない・関数が見つからないときは、その歩みに blocks を付けない。
+    """
+    texts: dict[str, str | None] = {}
+    scopes: dict[str, FunctionScope] = {}
+
+    def text(path: str) -> str | None:
+        if path not in texts:
+            try:
+                texts[path] = read(path)
+            except (OSError, KeyError):
+                texts[path] = None
+        return texts[path]
+
+    out: list[dict[str, Any]] = []
+    for s in chapter.steps:
+        row = asdict(s)
+        if s.status == EXPLAIN and s.kind == NodeKind.FUNCTION.value:
+            src = text(s.file)
+            scope = reader.inside(src, s.line, s.line_end) if src is not None else None
+            if isinstance(scope, FunctionScope):
+                scopes[s.node_id] = scope
+                row["blocks"] = [asdict(b) for b in scope.blocks]
+                row["exits"] = [asdict(x) for x in scope.exits]
+        if s.via is not None:
+            parent = scopes.get(s.via)
+            b = _innermost(parent.blocks, s.call_line) if parent else None
+            row["branch"] = {"kind": b.kind, "line": b.line, "label": b.label} if b else None
+        out.append(row)
+    return out

@@ -233,3 +233,28 @@ def test_第0章は機能の一覧_第1章は層() -> None:
 
 def test_同じ地図ならいつも同じ() -> None:
     assert course(sample()) == course(sample())
+
+
+def test_歩みに分かれ道と出口の行と_呼び出しの入る分かれ道を添える() -> None:
+    from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
+    from tansaku.application.usecases.course import chapter_outline
+
+    src = {
+        "app/api.py": "def health():\n    if log():\n        print(1)\n    return 'ok'\n",
+        "app/util.py": "def log():\n    pass\n",
+    }
+    m = sample()
+    m.nodes[:] = [
+        Node(n.id, n.kind, n.name, n.path, 1, 4, n.parent) if n.id == "app.api.health" else n
+        for n in m.nodes
+    ]
+    c = course(m)
+    out = chapter_outline(c.chapter("f1"), lambda rel: src[rel], TreeSitterScopeReader())
+    head, log = out
+    assert head["blocks"] == [
+        {"kind": "if", "line": 2, "line_end": 3, "depth": 0, "label": "if log()"}
+    ]
+    assert head["exits"] == [{"kind": "return", "line": 4, "text": "return 'ok'"}]
+    # log は health の 2 行目（if の条件）で呼ばれる。呼び出しの行を含む一番内側の分かれ道を付ける
+    assert log["branch"] == {"kind": "if", "line": 2, "label": "if log()"}
+    assert "blocks" not in log  # 共通の部品の歩みは中を出さない

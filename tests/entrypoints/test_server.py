@@ -115,6 +115,7 @@ def test_教科書の章の一覧と章(client: TestClient, map_id: str) -> None
     chapter = client.get(f"/api/maps/{map_id}/course/{first['id']}").json()
     assert chapter["entry"] == first["entry"]
     assert chapter["steps"][0]["node_id"] == first["entry"]
+    assert "blocks" in chapter["steps"][0] and "exits" in chapter["steps"][0]
 
 
 def test_教科書の無い章は_404(client: TestClient, map_id: str) -> None:

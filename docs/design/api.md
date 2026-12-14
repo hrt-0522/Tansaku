@@ -61,7 +61,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `PUT /api/settings/git` | 本文 `{"host": "github.com", "value": "<トークン>"}`。ホストごとにキーチェーンに残す。取り込みのときだけ git の子のプロセスの環境に入れる | `credentials.git_save` |
 | `DELETE /api/settings/git/{host}` | そのホストの鍵を消す | `credentials.git_clear` |
 | `GET /api/maps/{id}/course` | ロードマップの教科書の章の一覧（[course.md](course.md) の 4 節の形）。歩みは章ごとに引く | `operations.course_view` |
-| `GET /api/maps/{id}/course/{chapter}` | 教科書の 1 章（歩みと項目）。無い章は 404 `chapter_not_found` | `operations.course_chapter_view` |
+| `GET /api/maps/{id}/course/{chapter}` | 教科書の 1 章（歩みと項目。歩みに分かれ道・出口の行と、呼ばれる分かれ道を添える）。無い章は 404 `chapter_not_found` | `operations.course_chapter_view` |
 | `GET /api/maps/{id}/roadmap?all=` | 読み方のロードマップ（[roadmap.md](roadmap.md) の 3 節の形）。`all=true` で上限を外し、全部を返す（画面の「ほか N 件を見る」） | `operations.roadmap_view` |
 
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
