@@ -209,3 +209,24 @@ def test_多くのスレッドから同時に読んでも落ちない() -> None:
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert list(pool.map(one, range(32))) == [1] * 32
+
+
+def test_複数行にまたがる出口と条件は_1_行にまとめる() -> None:
+    """「raise HTTPException(」で切らない（Issue #202）。長いものは 80 字で … を付ける。"""
+    src = (
+        "def f(user):\n"
+        "    if (\n"
+        "        user is None\n"
+        "        or not user.ok\n"
+        "    ):  # 見せない\n"
+        "        raise HTTPException(\n"
+        "            status_code=400,\n"
+        '            detail="Inactive user",\n'
+        "        )\n"
+        "    return Message(message='" + "x" * 90 + "')\n"
+    )
+    s = TreeSitterScopeReader().inside(src, 1, 10)
+    assert isinstance(s, FunctionScope)
+    assert s.blocks[0].label == "if (user is None or not user.ok)"
+    assert s.exits[0].text == 'raise HTTPException(status_code=400, detail="Inactive user")'
+    assert len(s.exits[1].text) == 80 and s.exits[1].text.endswith("…")

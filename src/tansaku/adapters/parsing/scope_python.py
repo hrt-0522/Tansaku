@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Iterator
 
@@ -319,10 +320,18 @@ _LABEL = 80
 
 
 def _head(n: Node) -> str:
-    first = _text(n).split("\n", 1)[0].strip()
-    if first.endswith(":"):
-        first = first[:-1].rstrip()
-    return first[:_LABEL]
+    """分かれ道は本文の前まで、出口は文全体を、1 行にまとめる（Issue #202）。80 字を超えたら … で切る。"""
+    # 分かれ道の頭は、本文（block）の前の「:」まで。「:」の後ろの注釈は入れない
+    colons = [c.end_byte for c in n.children if c.type == ":"]
+    has_body = any(c.type == "block" for c in n.children)
+    end = colons[-1] if has_body and colons else n.end_byte
+    raw = n.text[: end - n.start_byte] if n.text is not None else b""
+    text = " ".join(x.strip() for x in raw.decode("utf-8", "replace").splitlines() if x.strip())
+    text = re.sub(r"([(\[{])\s+", r"\1", text)
+    text = re.sub(r",?\s+([)\]}])", r"\1", text)
+    if text.endswith(":"):
+        text = text[:-1].rstrip()
+    return text if len(text) <= _LABEL else text[: _LABEL - 1] + "…"
 
 
 def _outline(body: Node | None) -> tuple[list[Block], list[Exit]]:
