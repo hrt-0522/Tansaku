@@ -92,3 +92,26 @@ test("流れの木の「呼ぶ」などの言葉に、説明が付いている",
   expect(kind.getAttribute("title")).toMatch(/関数/);
   expect(screen.getByText(/このページの言葉/)).toBeInTheDocument();
 });
+
+test("畳んだ行は、すぐ下で呼ぶ数を言葉で出し、全部の行の数は出さない（Issue #172）", async () => {
+  const r = (src: string, dst: string, line: number) => ({ depth: 1, src, via: null, dst, kind: "calls", status: "resolved", reason: null, raw: null, line, origin: "program", confidence: null });
+  const f = deep();
+  f.rows = [r("app.api.r", "app.svc.a", 3), r("app.svc.a", "app.crud.b", 5), r("app.crud.b", "app.db.c", 7), r("app.svc.a", "app.db.c", 6)];
+  vi.spyOn(api, "flow").mockResolvedValue(f);
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
+  const more = await screen.findByRole("button", { name: "中で 2 つ呼ぶ" });
+  expect(screen.getByRole("button", { name: /svc\.a の中を開く/ }).textContent).toBe("▸");
+  await userEvent.click(more);
+  expect(screen.getByText("crud.b")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "中で 2 つ呼ぶ" })).not.toBeInTheDocument();
+});
+
+test("結べない理由は短い言葉で出し、詳しい説明は手を当てると出る（Issue #172）", async () => {
+  const f = flow(2);
+  f.rows = [{ depth: 1, src: "app.api.r", via: null, dst: null, kind: "calls", status: "unresolved", reason: "attribute", raw: "c.isspace", line: 4, origin: "program", confidence: null }];
+  vi.spyOn(api, "flow").mockResolvedValue(f);
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
+  const why = await screen.findByText("型が分からない");
+  expect(why).toHaveAttribute("title", expect.stringMatching(/オブジェクトの型が分からなかった/));
+  expect(screen.queryByText(/attribute/)).not.toBeInTheDocument();
+});
