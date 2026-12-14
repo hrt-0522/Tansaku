@@ -53,7 +53,7 @@ test("Finder の窓でやめたら、入力欄はそのまま", async () => {
   expect(screen.getByLabelText(/リポジトリの URL/)).toHaveValue("~/x");
 });
 
-// --- 読み込んだリポジトリを消す（Issue #190）---
+// --- 読み込んだリポジトリ（Issue #190・#221）---
 
 const head = (id: string, name: string) => ({
   id,
@@ -62,46 +62,94 @@ const head = (id: string, name: string) => ({
   summary: { files: 3, nodes: { function: 5 }, calls: {}, entry_points: 2, frameworks: {}, unreached_functions: 0 },
 });
 
-test("削除は確かめてから消し、一覧から外す", async () => {
-  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 2, offset: 0, limit: null, items: [head("a", "demo"), head("b", "other")] });
-  const del = vi.spyOn(api, "deleteMap").mockResolvedValue({ deleted: "a" });
+const chapter = (id: string, order: number) => ({ id, order, kind: "feature", title: id, part: null, entry: null, steps: 3, metrics: {} });
+const course = (ids: string[]) => ({ functions: 1, reachable: 1, explained: 0, unexplained: [], parts: [], chapters: ids.map((c, i) => chapter(c, i)) }) as never;
+
+const list = (...items: ReturnType<typeof head>[]) =>
+  vi.spyOn(api, "listMaps").mockResolvedValue({ total: items.length, offset: 0, limit: null, items });
+
+async function del(name: string) {
+  await userEvent.click(await screen.findByRole("button", { name: `${name} のほかの操作` }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+}
+
+test("削除は「⋯」から選び、確かめてから消し、一覧から外す", async () => {
+  list(head("a", "demo"), head("b", "other"));
+  const remove = vi.spyOn(api, "deleteMap").mockResolvedValue({ deleted: "a" });
   render(<StartView onOpen={() => {}} />);
-  await userEvent.click(await screen.findByRole("button", { name: "demo を削除" }));
+  await del("demo");
   const ask = screen.getByRole("alertdialog", { name: /demo を削除しますか/ });
   expect(ask.textContent).toMatch(/元のリポジトリやフォルダは消えません/);
-  expect(del).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "削除する" }));
-  expect(del).toHaveBeenCalledWith("a");
+  expect(remove).toHaveBeenCalledWith("a");
   expect(await screen.findByText(/demo を削除しました/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^demoファイル/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^otherファイル/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^demo\// })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^other\// })).toBeInTheDocument();
 });
 
 test("やめるを押すと消さない", async () => {
-  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 1, offset: 0, limit: null, items: [head("a", "demo")] });
-  const del = vi.spyOn(api, "deleteMap").mockResolvedValue({ deleted: "a" });
+  list(head("a", "demo"));
+  const remove = vi.spyOn(api, "deleteMap").mockResolvedValue({ deleted: "a" });
   render(<StartView onOpen={() => {}} />);
-  await userEvent.click(await screen.findByRole("button", { name: "demo を削除" }));
+  await del("demo");
   await userEvent.click(screen.getByRole("button", { name: "やめる" }));
-  expect(del).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^demoファイル/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^demo\// })).toBeInTheDocument();
 });
 
 test("消せなかったときは、理由を出して一覧に残す", async () => {
-  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 1, offset: 0, limit: null, items: [head("a", "demo")] });
+  list(head("a", "demo"));
   vi.spyOn(api, "deleteMap").mockRejectedValue(new ApiError(409, "insights_running", "解説を作っている途中です。終わってから消してください"));
   render(<StartView onOpen={() => {}} />);
-  await userEvent.click(await screen.findByRole("button", { name: "demo を削除" }));
+  await del("demo");
   await userEvent.click(screen.getByRole("button", { name: "削除する" }));
   expect(await screen.findByText(/解説を作っている途中です/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^demoファイル/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^demo\// })).toBeInTheDocument();
 });
 
-test("カードには、読み込んだ元（URL か手元のフォルダ）を出す（Issue #190）", async () => {
-  const m = { ...head("a", "demo"), origin: { kind: "git", source: "https://github.com/a/demo", ref: null } };
-  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 1, offset: 0, limit: null, items: [m] });
+test("一行には、読み込んだ元（URL か手元のフォルダ）を出す", async () => {
+  list({ ...head("a", "demo"), origin: { kind: "git", source: "https://github.com/a/demo", ref: null } } as ReturnType<typeof head>);
   render(<StartView onOpen={() => {}} />);
   expect(await screen.findByText("https://github.com/a/demo")).toBeInTheDocument();
   expect(screen.queryByText(/\/data\/workspaces/)).not.toBeInTheDocument();
+});
+
+test("途中まで読んだら、読んだ章の数と「続きを読む」を出し、次の章へ行く（Issue #221）", async () => {
+  list(head("a", "demo"));
+  vi.spyOn(api, "course").mockResolvedValue(course(["intro", "arch", "f1"]));
+  vi.spyOn(api, "progress").mockResolvedValue({ items: { "course.read": ["intro"] }, updated_at: {} });
+  const open = vi.fn();
+  render(<StartView onOpen={open} />);
+  expect(await screen.findByText("1 / 3 章")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "続きを読む" }));
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), { view: "guide", chapter: "arch" });
+});
+
+test("まだ読んでいなければ「読み始める」でロードマップの目次へ（Issue #221）", async () => {
+  list(head("a", "demo"));
+  vi.spyOn(api, "course").mockResolvedValue(course(["intro", "arch"]));
+  const open = vi.fn();
+  render(<StartView onOpen={open} />);
+  expect(await screen.findByText("0 / 2 章")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "読み始める" }));
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), { view: "guide" });
+});
+
+test("進み具合が取れないときは、数を出して「開く」にする（Issue #221）", async () => {
+  list(head("a", "demo"));
+  vi.spyOn(api, "course").mockRejectedValue(new Error("x"));
+  const open = vi.fn();
+  render(<StartView onOpen={open} />);
+  expect(await screen.findByText(/ファイル 3・関数 5・入口 2/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "開く" }));
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), undefined);
+});
+
+test("見出しは 1 つで、件数を出す（Issue #221）", async () => {
+  list(head("a", "demo"), head("b", "other"));
+  render(<StartView onOpen={() => {}} />);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("リポジトリを、本のように読む");
+  expect(await screen.findByText("2 件")).toBeInTheDocument();
 });
