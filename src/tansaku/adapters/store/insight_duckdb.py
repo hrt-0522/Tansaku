@@ -127,6 +127,20 @@ class DuckDbInsightStore:
             ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def prune(self, kind: str, repo: str, keep: set[str]) -> int:
+        with self._open() as con:
+            keys = [
+                r[0]
+                for r in con.execute(
+                    "SELECT key FROM insights WHERE kind = ? AND starts_with(key, ?)",
+                    [kind, repo + "\0"],
+                ).fetchall()
+            ]
+            gone = [k for k in keys if k not in keep]
+            for k in gone:
+                con.execute("DELETE FROM insights WHERE kind = ? AND key = ?", [kind, k])
+        return len(gone)
+
     def has(self, kind: str, key: str) -> bool:
         with self._open() as con:
             row = con.execute(

@@ -385,3 +385,12 @@ def test_章の内訳の説明は_使い回し・書き直し・初めてと理�
     )
     assert uc.plan_note({"reused": 46, "rewrite": 0, "new": 0}) == "前の説明をそのまま使う章 46"
     assert uc.plan_note({"reused": 0, "rewrite": 0, "new": 5}) == "初めて書く章 5"
+
+
+def test_作り終えたときの文も_内訳と同じ言い方にする() -> None:
+    """Issue #210。「0 か所を書きました」とは書かない。"""
+    assert uc.done_note({"reused": 35, "rewrite": 0, "new": 0}) == "前の説明をそのまま使う章 35"
+    assert (
+        uc.done_note({"reused": 30, "rewrite": 4, "new": 1})
+        == "前の説明をそのまま使う章 30・書き直した章 4・初めて書いた章 1"
+    )

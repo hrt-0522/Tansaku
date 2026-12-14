@@ -71,3 +71,17 @@ def test_前に残したものがあるかを_指紋を問わず答える(make: 
     s.put("chapter", "r\0a", "old", {"v": 1})
     assert make(tmp_path).has("chapter", "r\0a") is True
     assert s.has("module", "r\0a") is False
+
+
+def test_prune_は_そのリポジトリのその種類で_残す鍵以外を消す(
+    make: Factory, tmp_path: Path
+) -> None:
+    """今の教科書に無い章の解説を消す（Issue #210）。"""
+    s = make(tmp_path)
+    s.put("chapter", "r\0chapter:a", "d", {"v": 1})
+    s.put("chapter", "r\0chapter:old", "d", {"v": 2})
+    s.put("chapter", "q\0chapter:old", "d", {"v": 3})
+    s.put("book", "r\0book", "d", {"v": 4})
+    assert s.prune("chapter", "r", {"r\0chapter:a"}) == 1
+    assert s.has("chapter", "r\0chapter:a") and not s.has("chapter", "r\0chapter:old")
+    assert s.has("chapter", "q\0chapter:old") and s.has("book", "r\0book")

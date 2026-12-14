@@ -302,6 +302,18 @@ def _overview_task(code_map: CodeMap, roles: dict[str, str], readme: str | None)
     return task
 
 
+def done_note(plan: dict[str, int]) -> str:
+    """章の説明を作り終えたときの文。頼む前の内訳と同じ言い方にする（Issue #210）。"""
+    parts = []
+    if plan.get("reused"):
+        parts.append(f"前の説明をそのまま使う章 {plan['reused']}")
+    if plan.get("rewrite"):
+        parts.append(f"書き直した章 {plan['rewrite']}")
+    if plan.get("new"):
+        parts.append(f"初めて書いた章 {plan['new']}")
+    return "・".join(parts) or "説明を書く章はありませんでした"
+
+
 def plan_note(plan: dict[str, int]) -> str:
     """章の説明を頼む前の内訳（Issue #204）。数が戻って見えても、なぜ書き直すのかが分かるように。"""
     parts = []
@@ -551,8 +563,7 @@ async def _build(
     steps.set(
         "chapters",
         "done",
-        note=f"本の前半と {told['chapters']} 章のうち、{told['asked']} か所を書きました"
-        + (f"・{told['reused']} 章は前の説明を使い回し" if told["reused"] else ""),
+        note=done_note({k: told[k] for k in ("reused", "rewrite", "new")}),
     )
     steps.set("save", "running")
     done = total
