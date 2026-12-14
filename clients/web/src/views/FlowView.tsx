@@ -3,6 +3,8 @@ import { api, type FlowRow, type FlowView as Flow } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
 import { Loc, OpenCode, Title } from "../components/Loc";
 import { buildFlowTree } from "../flowTree";
+import { Term, TermList } from "../components/Term";
+import type { TermKey } from "../glossary";
 import type { Zoom } from "../route";
 import { Status, useAsync } from "../useAsync";
 
@@ -62,7 +64,10 @@ function FlowBody({ mapId, entry, zoom, onZoom, onSource, onClear, bare }: Props
               </button>
             )}
           </div>
-          <p className="read-lead">この入口から、何がどの順で呼ばれるかを、木でたどります。</p>
+          <p className="read-lead">
+            この<Term k="entry" />から、何がどの順で<Term k="calls">呼ば</Term>れるかを、木でたどります。
+          </p>
+          <TermList keys={["entry", "calls", "depends", "references", "decorated_by", "zoom", "unresolved", "candidate", "external"]} />
         </>
       )}
       <div className="flow-head">
@@ -166,7 +171,13 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
                 <span className="twist-pad" />
               )}
               <span className="call-no">{l.no}</span>
-              <span className={`kind ${l.row.kind}`}>{KIND[l.row.kind] ?? l.row.kind}</span>
+              {l.row.kind in KIND ? (
+                <Term k={l.row.kind as TermKey} className={`kind ${l.row.kind}`}>
+                  {KIND[l.row.kind]}
+                </Term>
+              ) : (
+                <span className={`kind ${l.row.kind}`}>{l.row.kind}</span>
+              )}
               {dst && open ? (
                 <button className="linklike mono strong" onClick={() => open(dst.file, dst.line)}>
                   {short(l.row.dst!)}
@@ -176,7 +187,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
               )}
               {l.row.status !== "resolved" && (
                 <span className={`mark ${l.row.status}`}>
-                  {STATUS[l.row.status] ?? l.row.status}
+                  {l.row.status in STATUS ? <Term k={l.row.status as TermKey}>{STATUS[l.row.status]}</Term> : l.row.status}
                   {l.row.reason ? ` · ${l.row.reason}` : ""}
                 </span>
               )}

@@ -4,6 +4,7 @@
 import { api } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { LayerDiagram } from "../components/LayerDiagram";
+import { Term } from "../components/Term";
 import type { ViewId } from "../route";
 import { Status, useAsync } from "../useAsync";
 
@@ -37,7 +38,7 @@ export function OverviewView({ mapId, onOpen }: Props) {
       <section className="read-sec">
         <h2>② 全体の形</h2>
         <p className="small muted">
-          モジュールを、入口と名前の決まりで層に分けた図です（プログラム）。上の層が下の層を使うのがふつうの向きです。赤い矢印は、層を飛び越すつながりか、逆向きのつながりで、読むときに気を付けるところです。数字はつながりの本数です。
+          <Term k="module" />を、<Term k="entry" />と名前の決まりで<Term k="layer" />に分けた図です（プログラム）。上の層が下の層を使うのがふつうの向きです。赤い矢印は、層を飛び越すつながりか、逆向きのつながりで、読むときに気を付けるところです。数字はつながりの本数です。
         </p>
         <Status s={graph}>
           {(g) => {
@@ -66,7 +67,9 @@ export function OverviewView({ mapId, onOpen }: Props) {
             <p>{ov.how_to_read}</p>
             {ov.start_at.length > 0 && (
               <div className="start-at">
-                <span className="small muted">始める入口（押すと流れを開く）：</span>
+                <span className="small muted">
+                  始める<Term k="entry" />（押すと流れを開く）：
+                </span>
                 {ov.start_at.map((id) => (
                   <button key={id} className="chip mono" onClick={() => onOpen("flow", id)} title={id}>
                     {id.split(".").slice(-2).join(".")}

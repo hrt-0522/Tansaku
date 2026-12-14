@@ -41,7 +41,7 @@ export function EntryPicker({ mapId, title, what, children, onPick }: Props) {
                 <button className="pick" onClick={() => onPick(it.node_id)}>
                   <span>{label}</span>
                   <span className="mono small muted wrap">{it.node_id}</span>
-                  <span className="small muted">届く関数 {it.metrics.reach ?? "?"}</span>
+                  <span className="small muted">届く関数 {it.metrics.reach ?? "?"}（入口からたどって行き着く関数の数）</span>
                 </button>
               </li>
             );

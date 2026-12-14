@@ -28,9 +28,9 @@ test("受け取るもの・頼るモジュール・外のライブラリを出�
   const spy = vi.spyOn(api, "io").mockResolvedValue(io);
   render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} />);
   expect(await screen.findByText("UserIn")).toBeInTheDocument();
-  expect(screen.getByText("本文の形")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "本文の形" })).toBeInTheDocument();
   expect(screen.getByText("Depends()")).toBeInTheDocument();
-  expect(screen.getByText("結べない")).toBeInTheDocument();
+  expect(screen.getAllByText("結べない")[0]).toBeInTheDocument();
   expect(screen.getByText("app.crud")).toBeInTheDocument();
   expect(screen.getByText("処理")).toBeInTheDocument();
   expect(screen.getByText("sqlmodel")).toBeInTheDocument();
