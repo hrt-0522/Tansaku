@@ -440,3 +440,8 @@ span.mod-file { color: #6b7280; cursor: default; }
 .fdir.has-current { font-weight: 600; }
 .fitem { padding-left: 22px; }
 .fitem.current { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* 左の欄：資料は見出しの下に一段下げる（Issue #140） */
+.nav-group { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0 10px; padding-left: 8px; border-left: 2px solid var(--line2); }
+.nav-group > * { flex: none; }
+.nav-child .nav-label { font-size: 13.5px; }
