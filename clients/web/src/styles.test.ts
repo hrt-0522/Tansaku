@@ -41,3 +41,7 @@ test("文字は 12px より小さくせず、本文は 15px・行間 1.75 にす
 test("上の帯は 1 段に保つ（Issue #161）", () => {
   expect(rule(".topbar")).toMatch(/flex-wrap: nowrap/);
 });
+
+test("フォルダの木は「名前｜棒｜数」の 3 列にそろえる（Issue #170）", () => {
+  expect(rule(".tree li")).toMatch(/display: grid/);
+});
