@@ -448,6 +448,8 @@ async def narrate(
             )
         else:
             done()
+    # 今の教科書に無い章（章の分け方を変える前のものなど）の解説は消す（Issue #210）
+    store.prune("chapter", repo, {_key(repo, f"chapter:{ch.entry}") for ch in chapters})
     if on_plan is not None:
         on_plan(dict(plan))
     # 同時に CONCURRENCY まで頼む。1 つが落ちても、ほかの章は作り終えて残す。落ちたものは最後に知らせる
@@ -456,7 +458,14 @@ async def narrate(
         if isinstance(r, BaseException):
             raise r
     asked, reused, retried = stats["asked"], stats["reused"], stats["retried"]
-    return {"chapters": len(chapters), "asked": asked, "reused": reused, "retried": retried}
+    return {
+        "chapters": len(chapters),
+        "asked": asked,
+        "reused": reused,
+        "retried": retried,
+        "rewrite": plan["rewrite"],
+        "new": plan["new"],
+    }
 
 
 def written(

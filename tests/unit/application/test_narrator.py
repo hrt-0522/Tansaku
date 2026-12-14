@@ -269,6 +269,17 @@ def test_前に残した章の解説にも_頼み直さずに題と関数を足�
     assert all(st["node_id"] for v in chapters for st in v["steps"])
 
 
+def test_今の教科書に無い章の解説は消す(code_map: CodeMap) -> None:
+    """章の分け方を変えた後に、前の章の解説が残らないように（Issue #210）。"""
+    store = MemoryInsightStore()
+    store.put("chapter", f"{REPO}\0chapter:gone.func", "d", {"intro": "古い"})
+    store.put("chapter", "other\0chapter:gone.func", "d", {"intro": "ほかのリポジトリ"})
+    _narrate(code_map, FakeNarrator(), store)
+    assert not store.has("chapter", f"{REPO}\0chapter:gone.func")
+    assert store.has("chapter", "other\0chapter:gone.func")
+    assert any(kind == "chapter" for (kind, _k) in store._items)
+
+
 def test_できた章の数を数える(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     scopes = TreeSitterScopeReader()

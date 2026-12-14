@@ -102,6 +102,10 @@ class InsightStore(Protocol):
 
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None: ...
 
+    def prune(self, kind: str, repo: str, keep: set[str]) -> int:
+        """そのリポジトリのその種類の解説のうち、keep に無い鍵を消す。消した数を返す（Issue #210）。"""
+        ...
+
     def has(self, kind: str, key: str) -> bool:
         """指紋を問わず、その鍵の解説が前にあるか（書き直しか初めてかを見分ける。Issue #204）。"""
         ...

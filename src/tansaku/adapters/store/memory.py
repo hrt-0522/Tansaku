@@ -93,6 +93,15 @@ class MemoryInsightStore:
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
         self._items[(kind, key)] = (digest, copy.deepcopy(payload))
 
+    def prune(self, kind: str, repo: str, keep: set[str]) -> int:
+        prefix = repo + "\0"
+        gone = [
+            k for k in self._items if k[0] == kind and k[1].startswith(prefix) and k[1] not in keep
+        ]
+        for k in gone:
+            del self._items[k]
+        return len(gone)
+
     def has(self, kind: str, key: str) -> bool:
         return (kind, key) in self._items
 
