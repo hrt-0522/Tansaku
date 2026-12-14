@@ -105,3 +105,20 @@ test("解説を作るかの問いは短く、送るものの違いは畳んで�
   expect(d).not.toBeNull();
   expect(d?.hasAttribute("open")).toBe(false);
 });
+
+test("章の文が途中までなら、何章できたかを出し、続きを作れる（Issue #177）", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({
+    ...base,
+    consent: true,
+    status: "partial",
+    chapters: { done: 16, total: 40 },
+  });
+  const start = vi
+    .spyOn(api, "startInsights")
+    .mockResolvedValue({ ...base, consent: true, status: "running", progress: { done: 1, total: 3 } });
+  render(<Harness />);
+  expect(await screen.findByText(/40 章のうち 16 章/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "続きを作る" }));
+  expect(start).toHaveBeenCalledWith("m");
+  expect(await screen.findByText(/解説を作っています/)).toBeInTheDocument();
+});

@@ -170,6 +170,20 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       </div>
     );
   }
+  if (d.status === "partial") {
+    const ch = d.chapters;
+    return (
+      <div className="insights-bar" role="status">
+        <span>
+          教科書の AI の説明は、途中までできています{ch ? `（${ch.total} 章のうち ${ch.done} 章）` : ""}。
+        </span>
+        <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId))}>
+          続きを作る
+        </button>
+        {err && <span className="error small">{err}</span>}
+      </div>
+    );
+  }
   if (idle) {
     return (
       <div className="insights-bar" role="status">

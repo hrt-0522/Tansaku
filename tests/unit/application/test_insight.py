@@ -327,3 +327,43 @@ def test_作る前の_view_の手順はすべて待ち(code_map: CodeMap) -> Non
     store = MemoryInsightStore()
     view = uc.view(code_map, store, repo=REPO, read=_read)
     assert [s["status"] for s in view["steps"]] == ["waiting"] * 7
+
+
+class StopsInChapters(FakeArchitect):
+    """機能の章を 1 つ作ったところで落ちる偽物（サーバーが途中で止まったのと同じ）。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.chapters = 0
+
+    async def run(self, **kw: Any) -> dict[str, Any]:
+        task = json.loads(kw["prompt"].split(uc.TASK_MARK, 1)[1])
+        if task["kind"] == "chapter":
+            self.chapters += 1
+            if self.chapters == 2:
+                raise LlmFailed("止まった")
+        return await super().run(**kw)
+
+
+def test_章が足りなければ_済ではなく途中まで(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    with pytest.raises(LlmFailed):
+        _build(code_map, StopsInChapters(), store)
+    view = uc.view(code_map, store, repo=REPO, read=_read)
+    assert view["status"] == "partial"
+    assert view["chapters"]["done"] < view["chapters"]["total"]
+    assert view["chapters"]["done"] == 2  # 本の前半と 1 章
+    # 前の仕事が「済」で終わったと覚えていても、章が足りなければ途中まで
+    assert uc.view(code_map, store, repo=REPO, read=_read, status="done")["status"] == "partial"
+    # 落ちたと覚えているときは、落ちたまま
+    assert uc.view(code_map, store, repo=REPO, read=_read, status="failed")["status"] == "failed"
+    _build(code_map, FakeArchitect(), store)
+    view = uc.view(code_map, store, repo=REPO, read=_read)
+    assert view["status"] == "done"
+    assert view["chapters"]["done"] == view["chapters"]["total"]
+
+
+def test_許可を決める前は_章の数を出さない(code_map: CodeMap) -> None:
+    view = uc.view(code_map, MemoryInsightStore(), repo=REPO, read=_read)
+    assert view["chapters"] is None
