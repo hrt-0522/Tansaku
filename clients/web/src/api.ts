@@ -229,6 +229,62 @@ export type ChatAnswer = {
   cited: { file: string; line: number; known: boolean }[];
 };
 
+
+// ロードマップの教科書（Issue #139・#144・#145、docs/design/course.md）
+export type CourseStepText = { text: string; unverified: string[]; origin: "llm" };
+export type CourseStep = {
+  order: number;
+  node_id: string;
+  kind: string;
+  depth: number;
+  via: string | null;
+  call_line: number;
+  file: string;
+  line: number;
+  line_end: number;
+  status: "explain" | "explained" | "shared" | "repeat";
+  ref: string | null;
+  outside: { raw: string; status: string; line: number; target: string | null; reason: string | null }[];
+  blocks?: { kind: string; line: number; line_end: number; depth: number; label: string }[];
+  exits?: { kind: string; line: number; text: string }[];
+  branch?: { kind: string; line: number; label: string } | null;
+  text?: CourseStepText;
+};
+export type CourseItem = {
+  order: number;
+  node_id: string;
+  label: string;
+  file: string;
+  line: number;
+  metrics: Record<string, number>;
+  members: string[];
+};
+export type ChapterKind = "intro" | "architecture" | "data" | "feature" | "shared" | "gaps";
+export type ChapterHead = {
+  id: string;
+  order: number;
+  kind: ChapterKind;
+  title: string;
+  part: string | null;
+  entry: string | null;
+  steps: number;
+  metrics: Record<string, number>;
+};
+export type CoursePart = { id: string; name: string; named_by: string; summary?: string; chapters: string[]; same_shape: string[] };
+export type Course = {
+  functions: number;
+  reachable: number;
+  explained: number;
+  unexplained: string[];
+  parts: CoursePart[];
+  chapters: ChapterHead[];
+};
+export type CourseChapter = Omit<ChapterHead, "steps"> & {
+  steps: CourseStep[];
+  items: CourseItem[];
+  narration?: { summary: string | null; summary_unverified: string[]; origin: "llm" };
+};
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -267,6 +323,8 @@ export const api = {
     call<FlowView>(`/api/maps/${id}/flow${q({ entry, zoom: o.zoom, external: o.external ? "true" : undefined, depth: o.depth })}`),
   io: (id: string, entry: string) => call<IoView>(`/api/maps/${id}/io${q({ entry })}`),
   unreachable: (id: string, p: { offset?: number; limit?: number } = {}) => call<Page<Unreached>>(`/api/maps/${id}/unreachable${q(p)}`),
+  course: (id: string) => call<Course>(`/api/maps/${id}/course`),
+  chapter: (id: string, chapter: string) => call<CourseChapter>(`/api/maps/${id}/course/${encodeURIComponent(chapter)}`),
   roadmap: (id: string, all?: boolean) => call<Roadmap>(`/api/maps/${id}/roadmap${all ? "?all=true" : ""}`),
   features: (id: string) => call<Page<Feature>>(`/api/maps/${id}/features`),
   layers: (id: string) => call<LayersView>(`/api/maps/${id}/layers`),

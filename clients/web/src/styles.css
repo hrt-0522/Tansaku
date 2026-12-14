@@ -455,3 +455,30 @@ span.mod-file { color: #6b7280; cursor: default; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0 10px; padding-left: 8px; border-left: 2px solid var(--line2); }
 .nav-group > * { flex: none; }
 .nav-child .nav-label { font-size: 13.5px; }
+/* ロードマップ（教科書。Issue #146） */
+.course-goals { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; line-height: 1.7; }
+.course-toc { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.course-ch { width: 100%; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 8px 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; min-height: 0; }
+.course-ch:hover { border-color: var(--accent); }
+.course-ch.done { background: var(--soft); }
+.course-ch > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.course-part { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 4px; }
+.course-part h3 { margin: 0; font-size: 15px; }
+.course-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.course-items { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; }
+.course-items p { margin: 2px 0 0; }
+.course-walk { display: flex; align-items: stretch; min-height: 60vh; }
+.walk { list-style: none; margin: 0; padding: 0 8px 0 0; display: flex; flex-direction: column; gap: 6px; overflow: auto; max-height: 75vh; flex: none; }
+.walk-step { border-left: 3px solid var(--line); padding: 4px 0 4px 8px; }
+.walk-step.explain { border-left-color: var(--accent); }
+.walk-step.current { background: var(--soft); border-radius: 0 6px 6px 0; }
+.walk-step.explained, .walk-step.shared, .walk-step.repeat { opacity: .85; }
+.walk-head { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; min-height: 0; font-size: 14px; text-align: left; }
+.walk-no { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 999px; background: #eef0f4; font-size: 12px; color: var(--ink2); }
+.walk-step.explain .walk-no { background: var(--accent); color: #fff; }
+.walk-branch code, .walk-facts code { font-size: 12px; }
+.walk-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
+.walk-text { margin: 0; line-height: 1.7; font-size: 14px; }
+.walk-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.walk-code { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+code.warn { color: #b3261e; }
