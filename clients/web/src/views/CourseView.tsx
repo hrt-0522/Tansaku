@@ -274,8 +274,8 @@ function Walk({
       frame = requestAnimationFrame(() => {
         const code = ol.parentElement?.querySelector<HTMLElement>(".walk-code");
         const stacked = code ? getComputedStyle(code).order === "-1" : false;
-        const top = scroller ? scroller.getBoundingClientRect().top : 0;
-        const line = stacked && code ? code.getBoundingClientRect().bottom + 48 : top + 140;
+        const view = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        const line = readingLine(view, stacked && code ? code.getBoundingClientRect().bottom : null);
         const cards = Array.from(ol.querySelectorAll<HTMLElement>(":scope > li[data-order]")).map((li) => {
           const r = li.getBoundingClientRect();
           return { order: Number(li.dataset.order), top: r.top, bottom: r.bottom };
@@ -349,6 +349,12 @@ function Walk({
       </div>
     </>
   );
+}
+
+/** 読む線：見えている範囲の上から 3 分の 1。コードが上に止まっているときは、その下の残りの 3 分の 1（Issue #214）。 */
+export function readingLine(view: { top: number; bottom: number }, codeBottom: number | null): number {
+  const top = codeBottom ?? view.top;
+  return top + (view.bottom - top) / 3;
 }
 
 /** 読む線（画面の上からの位置）の上にある、いちばん下のステップ。どれも線より下なら最初のステップ（Issue #212）。 */

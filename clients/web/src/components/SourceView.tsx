@@ -12,6 +12,10 @@ export function SourceView({ mapId, file, focus, title }: Props) {
   const from = focus && focus[0] > WINDOW ? focus[0] - 20 : undefined;
   const s = useAsync(() => (from ? api.source(mapId, file, from) : api.source(mapId, file)), [mapId, file, from]);
   const box = useRef<HTMLDivElement>(null);
+  // 次のファイルを読み込む間も、前のコードを出したままにする（欄が縮んでがたつかないように。Issue #214）
+  const last = useRef<SourceLines | null>(null);
+  if (s.data) last.current = s.data;
+  const stale = s.loading && last.current !== null;
   useEffect(() => {
     const el = box.current?.querySelector("tr.hl");
     if (el && box.current) {
@@ -29,10 +33,12 @@ export function SourceView({ mapId, file, focus, title }: Props) {
           </span>
         )}
       </div>
-      <div className="source-body" ref={box}>
-        <Status s={s}>
-          {(src) => <Code src={src} focus={focus} />}
-        </Status>
+      <div className={`source-body${stale ? " stale" : ""}`} ref={box}>
+        {stale && last.current ? (
+          <Code src={last.current} />
+        ) : (
+          <Status s={s}>{(src) => <Code src={src} focus={focus} />}</Status>
+        )}
       </div>
     </section>
   );

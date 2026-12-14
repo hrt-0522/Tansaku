@@ -13,3 +13,15 @@ test("行番号つきでソースを出し、見る範囲を光らせる", async
   expect(rows[0]).not.toHaveClass("hl");
   expect(screen.getByText("app/a.py")).toBeInTheDocument();
 });
+
+test("次のファイルを読み込む間も、前のコードを出したままにする（がたつかない。Issue #214）", async () => {
+  vi.spyOn(api, "source")
+    .mockResolvedValueOnce({ file: "app/a.py", start: 1, end: 1, total: 1, lines: ["import a"] })
+    .mockReturnValueOnce(new Promise(() => {}));
+  const { rerender } = render(<SourceView mapId="m" file="app/a.py" />);
+  expect((await screen.findAllByRole("row"))[0]).toHaveTextContent("import a");
+  rerender(<SourceView mapId="m" file="app/b.py" />);
+  expect(screen.getAllByRole("row")[0]).toHaveTextContent("import a");
+  expect(screen.queryByText("読み込み中…")).toBeNull();
+  expect(screen.getByRole("table").closest(".source-body")).toHaveClass("stale");
+});
