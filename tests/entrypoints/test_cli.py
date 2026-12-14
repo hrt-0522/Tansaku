@@ -168,3 +168,20 @@ def test_data_dir_に地図とワークスペースを置く(
     assert code == 0
     assert (tmp_path / "d" / "maps.duckdb").exists()
     assert (tmp_path / "d" / "workspaces").is_dir()
+
+
+def test_course_は章の一覧と章の歩みを出す(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = run(capsys, "course", SAMPLE, "--json")
+    data = json.loads(out)
+    assert code == 0
+    assert data["explained"] == data["reachable"]
+    ids = [c["id"] for c in data["chapters"]]
+    assert ids[:3] == ["intro", "architecture", "data"] and ids[-2:] == ["shared", "gaps"]
+    code, out = run(capsys, "course", SAMPLE, "--chapter", "f1", "--json")
+    assert code == 0
+    assert json.loads(out)["steps"][0]["depth"] == 0
+
+
+def test_course_の無い章は_2(capsys: pytest.CaptureFixture[str]) -> None:
+    code, _ = run(capsys, "course", SAMPLE, "--chapter", "nope")
+    assert code == 2

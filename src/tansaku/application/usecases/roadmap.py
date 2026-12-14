@@ -182,18 +182,35 @@ def _common_prefix(names: list[list[str]]) -> int:
     return k
 
 
-def roadmap(code_map: CodeMap, limits: Limits | None = None) -> Roadmap:
-    lim = limits or Limits()
-    g = _Graph(code_map)
+@dataclass(frozen=True)
+class Candidates:
+    """候補の入口と、そこから届く関数（ロードマップと教科書で同じものを使う）。"""
 
+    by_node: dict[str, EntryPoint]  # 入口の点 → 入口（同じ点は 1 つ）
+    reaches: dict[str, set[str]]  # 入口の点 → 届く関数
+    examples: list[EntryPoint]  # テストと見本の入口
+    test_modules: set[str]
+
+    @property
+    def reachable(self) -> set[str]:
+        return set().union(*self.reaches.values()) if self.reaches else set()
+
+
+def candidates(code_map: CodeMap) -> Candidates:
+    return _candidates(code_map, _Graph(code_map))
+
+
+def shared_functions(code_map: CodeMap) -> list[str]:
+    """共通の部品（上限なし）。並びはロードマップの段 4 と同じ。"""
+    g = _Graph(code_map)
+    c = _candidates(code_map, g)
+    _, step = _shared(g, c.reaches, c.reachable, c.test_modules, NO_LIMITS)
+    return [i.node_id for i in step.items]
+
+
+def _candidates(code_map: CodeMap, g: _Graph) -> Candidates:
     test_entries = [e for e in code_map.entry_points if e.framework in TEST_FRAMEWORKS]
     test_modules = {mod for e in test_entries if (mod := g.module_of(e.node_id)) is not None}
-    functions = [n for n in code_map.nodes if n.kind is NodeKind.FUNCTION]
-    prod_functions = [
-        n
-        for n in functions
-        if (mod := g.module_of(n.id)) is None or not g.is_aside(mod, test_modules)
-    ]
 
     # 候補の入口：テストと見本のほかの入口。無ければテストと見本を入口にする
     def aside(e: EntryPoint) -> bool:
@@ -206,7 +223,22 @@ def roadmap(code_map: CodeMap, limits: Limits | None = None) -> Roadmap:
     for ep in sorted(prod_entries or examples, key=lambda e: (e.node_id, e.framework, e.kind)):
         by_node.setdefault(ep.node_id, ep)
     reaches = {nid: g.reach_functions(nid) for nid in sorted(by_node)}
-    reachable: set[str] = set().union(*reaches.values()) if reaches else set()
+    return Candidates(by_node, reaches, examples, test_modules)
+
+
+def roadmap(code_map: CodeMap, limits: Limits | None = None) -> Roadmap:
+    lim = limits or Limits()
+    g = _Graph(code_map)
+    cand = _candidates(code_map, g)
+    test_modules = cand.test_modules
+    functions = [n for n in code_map.nodes if n.kind is NodeKind.FUNCTION]
+    prod_functions = [
+        n
+        for n in functions
+        if (mod := g.module_of(n.id)) is None or not g.is_aside(mod, test_modules)
+    ]
+    by_node, reaches, examples = cand.by_node, cand.reaches, cand.examples
+    reachable = cand.reachable
 
     steps = [
         _overview(g, prod_functions, test_modules, lim),

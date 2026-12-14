@@ -18,7 +18,11 @@ from typing import Any
 from tansaku.application.ports import FetchFailed, GitUnavailable, RepoTooLarge, StoreBusy
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import flow
-from tansaku.application.usecases.operations import roadmap_view
+from tansaku.application.usecases.operations import (
+    course_chapter_view,
+    course_view,
+    roadmap_view,
+)
 from tansaku.application.usecases.roadmap import roadmap
 from tansaku.domain.intake import SourceRejected, classify_source
 from tansaku.domain.map import CodeMap, EdgeKind
@@ -121,6 +125,44 @@ def _roadmap(m: CodeMap, as_json: bool) -> int:
         lines += [f"   {i.order}) {i.label}" for i in s.items]
         if s.omitted:
             lines.append(f"   ほか {s.omitted} 件")
+    _print(data, as_json, lines)
+    return 0
+
+
+_STATUS = {
+    "explain": "",
+    "explained": "  → 説明済み",
+    "shared": "  → 共通の部品",
+    "repeat": "  → 戻る",
+}
+
+
+def _course(m: CodeMap, chapter: str | None, as_json: bool) -> int:
+    if chapter is not None:
+        try:
+            ch = course_chapter_view(m, chapter)
+        except KeyError:
+            print(f"教科書に無い章：{chapter}", file=sys.stderr)
+            return 2
+        lines = [f"{ch['order']}. {ch['title']}"]
+        for s in ch["steps"]:
+            ref = f"（{s['ref']}）" if s["ref"] and s["status"] != "explain" else ""
+            mark = _STATUS.get(s["status"], s["status"]) + ref
+            lines.append(
+                f"{'  ' * s['depth']}{s['order']}) {s['node_id']}  {s['file']}:{s['line']}{mark}"
+            )
+        lines += [f"  {i['order']}) {i['label']}  {i['node_id']}" for i in ch["items"]]
+        _print(ch, as_json, lines)
+        return 0
+    data = course_view(m)
+    lines = [
+        f"関数 {data['functions']}・入口から届く {data['reachable']}・教科書で説明する {data['explained']}",
+    ]
+    lines += [
+        f"{c['order']}. [{c['id']}] {c['title']}（{c['steps']} 歩）" for c in data["chapters"]
+    ]
+    if data["unexplained"]:
+        lines.append(f"説明していない関数 {len(data['unexplained'])}")
     _print(data, as_json, lines)
     return 0
 
@@ -257,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         ("flow", "入口からの流れ"),
         ("unreachable", "どの入口からも届かない関数"),
         ("roadmap", "読み方のロードマップ"),
+        ("course", "ロードマップの教科書（章と歩み）"),
         ("explain", "本物の LLM で解説を作り、ブレを測る（評価用）"),
     ]:
         p = sub.add_parser(name, help=text)
@@ -264,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "flow":
             p.add_argument("entry")
             p.add_argument("--depth", type=int, default=None)
+        if name == "course":
+            p.add_argument("--chapter", default=None, help="章の id（例 f1）。無ければ章の一覧")
         if name == "explain":
             p.add_argument("--runs", type=int, default=2)
             p.add_argument("--map-only", action="store_true", help="ソースを送らず地図だけで作る")
@@ -305,6 +350,8 @@ def _run(args: argparse.Namespace, m: CodeMap, root: Path) -> int:
         return _flow(m, args.entry, args.depth, args.json)
     if args.command == "roadmap":
         return _roadmap(m, args.json)
+    if args.command == "course":
+        return _course(m, args.chapter, args.json)
     return _unreachable(m, args.json)
 
 

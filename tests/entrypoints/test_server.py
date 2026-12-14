@@ -108,6 +108,21 @@ def test_ロードマップ(client: TestClient, map_id: str) -> None:
     assert body["steps"]
 
 
+def test_教科書の章の一覧と章(client: TestClient, map_id: str) -> None:
+    body = client.get(f"/api/maps/{map_id}/course").json()
+    assert body["explained"] == body["reachable"]
+    first = next(c for c in body["chapters"] if c["kind"] == "feature")
+    chapter = client.get(f"/api/maps/{map_id}/course/{first['id']}").json()
+    assert chapter["entry"] == first["entry"]
+    assert chapter["steps"][0]["node_id"] == first["entry"]
+
+
+def test_教科書の無い章は_404(client: TestClient, map_id: str) -> None:
+    res = client.get(f"/api/maps/{map_id}/course/nope")
+    assert res.status_code == 404
+    assert res.json()["error"]["code"] == "chapter_not_found"
+
+
 def test_流れの段_1(client: TestClient, map_id: str) -> None:
     body = client.get(
         f"/api/maps/{map_id}/flow", params={"entry": f"{M}.main.create_order", "zoom": 1}
