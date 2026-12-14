@@ -14,7 +14,9 @@ from tree_sitter import Language, Node, Parser
 
 from tansaku.languages.python.scope import (
     AttrUse,
+    Block,
     ClassScope,
+    Exit,
     FunctionScope,
     InstanceAttr,
     Scope,
@@ -275,6 +277,7 @@ def _function(node: Node) -> FunctionScope:
         v.assigned = sorted(set(v.assigned))
         v.used = sorted(set(v.used))
     local.sort(key=lambda v: (v.line, v.name))
+    blocks, exits = _outline(body)
     attrs = sorted(col.attrs.values(), key=lambda a: a.name)
     for a in attrs:
         a.assigned = sorted(set(a.assigned))
@@ -287,7 +290,58 @@ def _function(node: Node) -> FunctionScope:
         locals=local,
         attrs=attrs,
         returns=sorted(set(col.returns)),
+        blocks=blocks,
+        exits=exits,
     )
+
+
+_BLOCKS = {
+    "if_statement": "if",
+    "elif_clause": "elif",
+    "else_clause": "else",
+    "for_statement": "for",
+    "while_statement": "while",
+    "with_statement": "with",
+    "try_statement": "try",
+    "except_clause": "except",
+    "except_group_clause": "except",
+    "finally_clause": "finally",
+    "match_statement": "match",
+    "case_clause": "case",
+}
+_EXITS = {"return_statement": "return", "raise_statement": "raise", "yield": "yield"}
+_LABEL = 80
+
+
+def _head(n: Node) -> str:
+    first = _text(n).split("\n", 1)[0].strip()
+    if first.endswith(":"):
+        first = first[:-1].rstrip()
+    return first[:_LABEL]
+
+
+def _outline(body: Node | None) -> tuple[list[Block], list[Exit]]:
+    """関数の本文の分かれ道と出口を、上から順に。中の関数・クラス・lambda には入らない。"""
+    blocks: list[Block] = []
+    exits: list[Exit] = []
+
+    def visit(n: Node, depth: int) -> None:
+        for c in n.children:
+            if c.type in _NEW_SCOPE or c.type == "decorated_definition":
+                continue
+            kind = _BLOCKS.get(c.type)
+            if kind is not None:
+                blocks.append(Block(kind, _line(c), c.end_point[0] + 1, depth, _head(c)))
+                visit(c, depth + 1)
+                continue
+            exit_kind = _EXITS.get(c.type)
+            if exit_kind is not None:
+                exits.append(Exit(exit_kind, _line(c), _head(c)))
+            visit(c, depth)
+
+    if body is not None:
+        visit(body, 0)
+    return blocks, exits
 
 
 def _param_ident(node: Node, name: str) -> Node | None:

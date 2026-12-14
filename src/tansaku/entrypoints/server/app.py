@@ -443,8 +443,14 @@ def create_app(
 
     @app.get("/api/maps/{map_id}/course/{chapter_id}")
     def get_course_chapter(map_id: str, chapter_id: str) -> dict[str, Any]:
+        loaded = get(map_id)
         try:
-            return ops.course_chapter_view(get(map_id).code_map, chapter_id)
+            return ops.course_chapter_view(
+                loaded.code_map,
+                chapter_id,
+                lambda rel: files.read_text(loaded.root, rel),
+                TreeSitterScopeReader(),
+            )
         except KeyError:
             raise ApiError(404, "chapter_not_found", f"教科書に無い章：{chapter_id}") from None
 

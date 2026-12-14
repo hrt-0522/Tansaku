@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 
+from tansaku.application.ports import ScopeReader
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
-from tansaku.application.usecases.course import course
+from tansaku.application.usecases.course import chapter_outline, course
 from tansaku.application.usecases.inout import entry_io
 from tansaku.application.usecases.roadmap import NO_LIMITS, is_aside_module, roadmap
 from tansaku.application.usecases.zoom import zoom_flow
@@ -249,14 +251,27 @@ def course_view(code_map: CodeMap) -> dict[str, Any]:
     }
 
 
-def course_chapter_view(code_map: CodeMap, chapter_id: str) -> dict[str, Any]:
-    """教科書の 1 章（歩みと項目）。無い章は KeyError。"""
+def course_chapter_view(
+    code_map: CodeMap,
+    chapter_id: str,
+    read: Callable[[str], str] | None = None,
+    reader: ScopeReader | None = None,
+) -> dict[str, Any]:
+    """教科書の 1 章（歩みと項目）。無い章は KeyError。
+
+    read と reader があれば、歩みに分かれ道と出口の行を添える（Issue #144）。
+    """
     c = course(code_map)
     ch = next((x for x in c.chapters if x.id == chapter_id), None)
     if ch is None:
         raise KeyError(chapter_id)
+    steps = (
+        chapter_outline(ch, read, reader)
+        if read is not None and reader is not None
+        else [asdict(s) for s in ch.steps]
+    )
     return {
         **_chapter_head(ch),
-        "steps": [asdict(s) for s in ch.steps],
+        "steps": steps,
         "items": [asdict(i) for i in ch.items],
     }

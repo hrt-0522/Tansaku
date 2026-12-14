@@ -124,3 +124,32 @@ def test_クラスは_クラスの属性と_インスタンスの属性を出す
 
 def test_定義が見つからなければ_None() -> None:
     assert _reader().inside(SRC, 1, 1) is None
+
+
+def test_関数の中の分かれ道と出口の行() -> None:
+    s = TreeSitterScopeReader().inside(SRC, 15, 34)
+    assert isinstance(s, FunctionScope)
+    assert [(b.kind, b.line, b.line_end, b.depth, b.label) for b in s.blocks] == [
+        ("if", 16, 17, 0, "if len(self.items) >= self.limit and not force"),
+        ("for", 19, 20, 0, "for i, x in enumerate(rest)"),
+        ("with", 21, 22, 0, "with open(self.path) as fh"),
+        ("try", 23, 26, 0, "try"),
+        ("except", 25, 26, 1, "except ValueError as err"),
+    ]
+    # 中の関数（inner）の return は数えない
+    assert [(x.kind, x.line, x.text) for x in s.exits] == [
+        ("raise", 17, "raise ValueError(item)"),
+        ("return", 34, "return inner(n), js, opts, err"),
+    ]
+
+
+def test_elif_と_else_は_if_の中の分かれ道() -> None:
+    src = "def f(x):\n    if x > 1:\n        return 1\n    elif x:\n        y = 2\n    else:\n        raise KeyError\n    return y\n"
+    s = TreeSitterScopeReader().inside(src, 1, 8)
+    assert isinstance(s, FunctionScope)
+    assert [(b.kind, b.line, b.depth) for b in s.blocks] == [
+        ("if", 2, 0),
+        ("elif", 4, 1),
+        ("else", 6, 1),
+    ]
+    assert [x.kind for x in s.exits] == ["return", "raise", "return"]

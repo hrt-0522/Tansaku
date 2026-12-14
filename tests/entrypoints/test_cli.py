@@ -180,6 +180,7 @@ def test_course_は章の一覧と章の歩みを出す(capsys: pytest.CaptureFi
     code, out = run(capsys, "course", SAMPLE, "--chapter", "f1", "--json")
     assert code == 0
     assert json.loads(out)["steps"][0]["depth"] == 0
+    assert "exits" in json.loads(out)["steps"][0]
 
 
 def test_course_の無い章は_2(capsys: pytest.CaptureFixture[str]) -> None:
