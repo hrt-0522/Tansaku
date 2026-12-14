@@ -70,11 +70,11 @@ h2 { font-size: 18px; margin: 0; }
 .splitter::after { content: ""; position: absolute; inset: 0 5px; background: var(--line); }
 .splitter:hover::after, .splitter:focus-visible::after { background: var(--accent); }
 /* つかめると分かる取っ手（Issue #216） */
-.splitter-grip { position: absolute; top: 50%; left: 50%; width: 8px; height: 28px; transform: translate(-50%, -50%); border-radius: 4px; background: #fff; border: 1px solid var(--line); z-index: 1; background-image: radial-gradient(var(--ink2) 1px, transparent 1.2px); background-size: 4px 5px; background-position: center; }
-.splitter:hover .splitter-grip, .splitter:focus-visible .splitter-grip { border-color: var(--accent); }
+.splitter-grip { position: absolute; top: 50%; left: 50%; width: 4px; height: 32px; transform: translate(-50%, -50%); border-radius: 2px; background: var(--muted); z-index: 1; }
+.splitter:hover .splitter-grip, .splitter:focus-visible .splitter-grip { background: var(--accent); }
 .splitter-h { width: auto; height: 12px; margin: -4px 0; cursor: row-resize; align-self: stretch; }
 .splitter-h::after { inset: 5px 0; }
-.splitter-h .splitter-grip { width: 28px; height: 8px; background-size: 5px 4px; }
+.splitter-h .splitter-grip { width: 32px; height: 4px; }
 .splitter:focus-visible { outline: none; }
 body.resizing { cursor: col-resize; user-select: none; }
 .chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 10; width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(20, 30, 80, 0.25); }
