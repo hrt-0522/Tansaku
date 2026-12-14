@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type ExternalUse, type IoView as Io } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
-import { Loc } from "../components/Loc";
+import { Loc, Title } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
 
 // 層の名前（サーバーの architecture.LAYERS と同じ）
@@ -16,8 +16,15 @@ const LAYER: Record<string, string> = {
   unclassified: "まだ分けていない",
 };
 const NAMES = 4;
+const ORDER = ["api", "deps", "service", "model", "infra", "migration", "test", "unclassified"];
 
-type Props = { mapId: string; entry?: string; onPick: (entry: string) => void; onFlow: (entry: string) => void };
+type Props = {
+  mapId: string;
+  entry?: string;
+  onPick: (entry: string) => void;
+  onFlow: (entry: string) => void;
+  onClear?: () => void; // 入口を変える（一覧に戻る）
+};
 
 export function IoView(props: Props) {
   if (!props.entry)
@@ -32,85 +39,85 @@ export function IoView(props: Props) {
   return <IoBody {...props} entry={props.entry} />;
 }
 
-function IoBody({ mapId, entry, onFlow }: Props & { entry: string }) {
+function IoBody({ mapId, entry, onFlow, onClear }: Props & { entry: string }) {
   const s = useAsync(() => api.io(mapId, entry), [mapId, entry]);
   return (
-    <>
-      <div className="flow-head">
-        <div>
-          <span className="small muted">入口</span>
-          <h1 className="mono">{entry}</h1>
-        </div>
-        <button className="secondary" onClick={() => onFlow(entry)}>
+    <div className="read-page">
+      <div className="read-head">
+        <Title entry={entry} />
+        <button className="secondary small" onClick={() => onFlow(entry)}>
           流れを見る
         </button>
+        {onClear && (
+          <button className="secondary small" onClick={onClear}>
+            入口を変える
+          </button>
+        )}
       </div>
+      <p className="read-lead">この機能に何が入ってきて、どこを通り、何に頼るか（機能の境目）を、上から順に見ます。</p>
       <p className="small muted">地図から数えました（プログラム）。返すもの・投げる例外は、まだ地図にありません。</p>
       <Status s={s}>{(io) => <IoBodyView io={io} />}</Status>
-    </>
+    </div>
   );
 }
 
+// ① 受け取るもの → ② 通るモジュール（層の順）→ ③ 外のライブラリ の順に、1 本の流れで出す（Issue #133）
 function IoBodyView({ io }: { io: Io }) {
+  const byLayer = ORDER.map((ly) => ({ ly, mods: io.modules.filter((m) => m.layer === ly) }))
+    .concat([{ ly: "other", mods: io.modules.filter((m) => !ORDER.includes(m.layer)) }])
+    .filter((g) => g.mods.length > 0);
   return (
-    <div className="io-grid">
-      <section className="card">
-        <div className="card-title">
-          <h2>受け取るもの</h2>
-          <span className="small muted">{io.receives.length}</span>
-        </div>
+    <>
+      <section className="read-sec">
+        <h2>
+          ① 受け取るもの <span className="small muted">{io.receives.length}</span>
+        </h2>
+        <p className="small muted">入口の関数が受け取る本文の形と、フレームワークが渡す依存（Depends など）です。</p>
         {io.receives.length === 0 && <p className="small muted">本文の形も依存の注入もありません。</p>}
-        <ul className="plain">
+        <ul className="read-rows">
           {io.receives.map((r, i) => (
-            <li key={i} style={{ paddingLeft: `${(r.depth - 1) * 16}px` }}>
-              <span className="pill">{r.kind === "body" ? "本文の形" : "依存の注入"}</span>{" "}
-              <span className="mono">{r.raw}</span>
+            <li key={i} style={{ paddingLeft: `${4 + (r.depth - 1) * 20}px` }}>
+              <span className="pill">{r.kind === "body" ? "本文の形" : "依存の注入"}</span>
+              <span className="mono grow">{r.raw}</span>
               {r.status === "unresolved" && <span className="pill warn">結べない</span>}
-              {r.node && (
-                <>
-                  {" "}
-                  <Loc file={r.node.file} line={r.node.line} />
-                </>
-              )}
+              {r.node && <Loc file={r.node.file} line={r.node.line} />}
             </li>
           ))}
         </ul>
       </section>
-      <section className="card">
-        <div className="card-title">
-          <h2>頼る中のモジュール</h2>
-          <span className="small muted">{io.modules.length}</span>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>モジュール</th>
-              <th>層</th>
-              <th>届く点</th>
-            </tr>
-          </thead>
-          <tbody>
-            {io.modules.map((m) => (
-              <tr key={m.module}>
-                <td className="mono">{m.module}</td>
-                <td className="small nowrap">{LAYER[m.layer] ?? m.layer}</td>
-                <td className="small">{m.functions}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <section className="read-sec">
+        <h2>
+          ② 通るモジュール <span className="small muted">{io.modules.length}</span>
+        </h2>
+        <p className="small muted">この入口から届く関数が入っているモジュールを、層の順（受け口 → 処理 → モデル → 基盤）に並べました。「届く点」は、そのモジュールの中で届く関数の数です。</p>
+        {byLayer.map((g) => (
+          <div key={g.ly}>
+            <h3>
+              {LAYER[g.ly] ?? "そのほか"} <span className="small muted">{g.mods.length}</span>
+            </h3>
+            <ul className="read-rows">
+              {g.mods.map((m) => (
+                <li key={m.module}>
+                  <span className="mono grow">{m.module}</span>
+                  <span className="small muted nowrap">届く点 {m.functions}</span>
+                  {m.file && <Loc file={m.file} line={1} />}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </section>
-      <section className="card">
-        <div className="card-title">
-          <h2>外のライブラリ</h2>
-          <span className="small muted">{io.externals.length}</span>
-        </div>
+      <section className="read-sec">
+        <h2>
+          ③ 頼る外のライブラリ <span className="small muted">{io.externals.length}</span>
+        </h2>
+        <p className="small muted">リポジトリの外のもの（標準ライブラリを含む）を、呼ぶ数の多い順に並べました。</p>
         {io.externals.map((x) => (
           <External key={x.package} x={x} />
         ))}
         {io.unresolved > 0 && <p className="small muted">結べないつながり {io.unresolved} 本（流れの画面で見られます）</p>}
       </section>
-    </div>
+    </>
   );
 }
 

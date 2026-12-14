@@ -21,7 +21,7 @@ export function EntryPicker({ mapId, title, what, children, onPick }: Props) {
   }, [q, all.data]);
   const picks = rec.data?.steps.find((s) => s.id === "entries")?.items ?? [];
   return (
-    <div className="picker">
+    <div className="entry-picker">
       <div className="view-head">
         <h1>{title}</h1>
         {children}

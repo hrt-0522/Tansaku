@@ -55,3 +55,30 @@ test("入口が無ければ、何を見る画面かと、入口の選び方を�
   expect(await screen.findByText(/おすすめできる入口がありません/)).toBeInTheDocument();
   expect(screen.getByLabelText("入口を探す")).toBeInTheDocument();
 });
+
+test("上から ①受け取るもの ②通るモジュール（層の順）③外のライブラリ の順に読む", async () => {
+  vi.spyOn(api, "io").mockResolvedValue({
+    ...io,
+    modules: [
+      { module: "app.crud", layer: "service", functions: 2, file: "app/crud.py" },
+      { module: "app.api.users", layer: "api", functions: 1, file: "app/api/users.py" },
+    ],
+  });
+  render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} />);
+  expect(await screen.findByText(/この機能に何が入ってきて、どこを通り、何に頼るか/)).toBeInTheDocument();
+  const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent ?? "");
+  expect(heads[0]).toMatch(/① 受け取るもの/);
+  expect(heads[1]).toMatch(/② 通るモジュール/);
+  expect(heads[2]).toMatch(/③ 頼る外のライブラリ/);
+  const layers = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent ?? "");
+  expect(layers[0]).toMatch(/API（受け口）/);
+  expect(layers[1]).toMatch(/処理/);
+});
+
+test("入口を変えるで、一覧に戻る", async () => {
+  vi.spyOn(api, "io").mockResolvedValue(io);
+  const clear = vi.fn();
+  render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} onClear={clear} />);
+  await userEvent.click(await screen.findByRole("button", { name: "入口を変える" }));
+  expect(clear).toHaveBeenCalled();
+});
