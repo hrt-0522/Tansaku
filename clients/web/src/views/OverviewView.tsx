@@ -1,6 +1,7 @@
-// 概要（Issue #137）：読み始める前に、全体をひと目で見るページ。新しい API は足さず、
-// 裏の設計読み役の解説（insights の overview、ADR 0044）と、層の依存の図（ADR 0045）から組む。
-// ① 何のためのものか（AI）→ ② 全体の形（プログラムの図）→ ③ おすすめの読み方（AI ＋ ガイドへ）
+// 概要（Issue #137・#159）：読み始める前に、全体をひと目で見るページ。
+// ① 何のためのものか：教科書の第 0 章の解説（目的・解決する課題・使う人・主な使い方・技術）。無ければ insights の overview
+// ② 全体の形：層の依存の図（ADR 0045・0051）
+// ③ おすすめの読み方：ロードマップの第 0 章から
 import { api } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { LayerDiagram } from "../components/LayerDiagram";
@@ -8,14 +9,19 @@ import { Term } from "../components/Term";
 import type { ViewId } from "../route";
 import { Status, useAsync } from "../useAsync";
 
-type Props = { mapId: string; onOpen: (view: ViewId, entry?: string) => void };
+type Props = { mapId: string; onOpen: (view: ViewId, entry?: string) => void; onChapter?: (chapter: string) => void };
 
 const BAD = new Set(["skip", "reverse"]);
 
-export function OverviewView({ mapId, onOpen }: Props) {
+export function OverviewView({ mapId, onOpen, onChapter }: Props) {
   const insights = useInsights(mapId);
   const graph = useAsync(() => api.layerGraph(mapId), [mapId]);
   const ov = insights.data?.overview ?? null;
+  // 第 0 章の解説は、裏の仕事が終わるたびに読み直す。
+  const intro = useAsync(() => api.chapter(mapId, "intro"), [mapId, insights.data?.status]);
+  const ai = intro.data?.ai ?? null;
+  const product = ai?.product ?? null;
+  const toChapter = (id: string) => (onChapter ? onChapter(id) : onOpen("guide"));
   return (
     <div className="read-page">
       <div className="view-head">
@@ -26,12 +32,55 @@ export function OverviewView({ mapId, onOpen }: Props) {
 
       <section className="read-sec">
         <h2>① 何のためのものか</h2>
-        {ov ? (
+        {product && ai ? (
+          <AiNote title="このプロダクトについて" unverified={ai.unverified}>
+            <dl className="product">
+              <dt>目的</dt>
+              <dd>{product.purpose}</dd>
+              <dt>解決する課題</dt>
+              <dd>{product.problem}</dd>
+              <dt>使う人</dt>
+              <dd>{product.users}</dd>
+            </dl>
+            {(ai.use_cases ?? []).length > 0 && (
+              <>
+                <h3>主な使い方</h3>
+                <ul className="use-cases">
+                  {(ai.use_cases ?? []).map((u) => (
+                    <li key={u.title}>
+                      <button
+                        className="use-case"
+                        onClick={() => (u.chapter ? toChapter(u.chapter) : onOpen("flow", u.entry))}
+                      >
+                        <span className="uc-title">{u.title}</span>
+                        <span className="uc-story">{u.story}</span>
+                        <span className="uc-go">{u.chapter ? "教科書の章で読む →" : "流れを見る →"}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {(ai.stack ?? []).length > 0 && (
+              <>
+                <h3>使っている技術</h3>
+                <dl className="stack">
+                  {(ai.stack ?? []).map((t) => (
+                    <div key={t.name}>
+                      <dt>{t.name}</dt>
+                      <dd>{t.role}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            )}
+          </AiNote>
+        ) : ov ? (
           <AiNote title="このリポジトリのあらまし" unverified={ov.unverified}>
             <p>{ov.purpose}</p>
           </AiNote>
         ) : (
-          <p className="small muted">AI の説明はまだありません。上で作ると、ここに「何のためのものか」が出ます。</p>
+          <p className="small muted">AI の説明はまだありません。上で作ると、ここに目的・解決する課題・使う人が出ます。</p>
         )}
       </section>
 
@@ -62,28 +111,24 @@ export function OverviewView({ mapId, onOpen }: Props) {
 
       <section className="read-sec">
         <h2>③ おすすめの読み方</h2>
-        {ov ? (
-          <AiNote title="読み方のすすめ" unverified={ov.unverified}>
-            <p>{ov.how_to_read}</p>
-            {ov.start_at.length > 0 && (
-              <div className="start-at">
-                <span className="small muted">
-                  始める<Term k="entry" />（押すと流れを開く）：
-                </span>
-                {ov.start_at.map((id) => (
-                  <button key={id} className="chip mono" onClick={() => onOpen("flow", id)} title={id}>
-                    {id.split(".").slice(-2).join(".")}
-                  </button>
-                ))}
-              </div>
-            )}
-          </AiNote>
-        ) : (
-          <p className="small muted">AI のすすめはまだありません。ロードマップは、どのリポジトリでも同じ 6 つの段で進みます。</p>
+        <p>
+          ロードマップの第 0 章から、順に読みます。第 0 章でこのプロダクトの目的と言葉をつかみ、第 1 章で全体の作り、そのあと機能ごとの章で、入口から呼ばれる順にコードを追います。
+        </p>
+        {ov && ov.start_at.length > 0 && (
+          <div className="start-at">
+            <span className="small muted">
+              先に流れだけ見たいときの<Term k="entry" />（AI のすすめ）：
+            </span>
+            {ov.start_at.map((id) => (
+              <button key={id} className="chip mono" onClick={() => onOpen("flow", id)} title={id}>
+                {id.split(".").slice(-2).join(".")}
+              </button>
+            ))}
+          </div>
         )}
         <div>
-          <button className="primary" onClick={() => onOpen("guide")}>
-            ロードマップで始める
+          <button className="primary" onClick={() => toChapter("intro")}>
+            ロードマップの第 0 章から読む
           </button>
         </div>
       </section>
