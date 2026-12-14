@@ -45,3 +45,23 @@ test("上の帯は 1 段に保つ（Issue #161）", () => {
 test("フォルダの木は「名前｜棒｜数」の 3 列にそろえる（Issue #170）", () => {
   expect(rule(".tree li")).toMatch(/display: grid/);
 });
+
+test("教科書のステップの列は枠でスクロールさせず、コードの欄は画面に止める（Issue #206）", () => {
+  const walk = rule(".walk");
+  expect(walk).not.toMatch(/overflow: auto/);
+  expect(walk).not.toMatch(/max-height/);
+  const code = rule(".walk-code");
+  expect(code).toMatch(/position: sticky/);
+  expect(code).toMatch(/top: 0/);
+  expect(rule(".course-walk")).toMatch(/align-items: flex-start/);
+});
+
+test("欄が狭いときは、コードを上、ステップを下に並べる（Issue #206）", () => {
+  expect(css).toMatch(/@container walk \(max-width: 820px\) \{[^@]*\.walk-code \{[^}]*order: -1/);
+  expect(rule(".course-walk-box")).toMatch(/container: walk \/ inline-size/);
+});
+
+test("分かれ道と出口の行は、語の途中で折り返さない（Issue #206）", () => {
+  expect(rule(".outline-body")).toMatch(/overflow-wrap: break-word/);
+  expect(rule(".outline-body")).not.toMatch(/anywhere/);
+});
