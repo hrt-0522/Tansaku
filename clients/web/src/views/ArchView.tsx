@@ -5,6 +5,7 @@ import { api, type LayerGraph } from "../api";
 import { Loc, OpenCode } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
 import { Splitter, usePaneWidth } from "../components/Splitter";
+import { LayerDiagram, edgeKey as key } from "../components/LayerDiagram";
 
 type Edge = LayerGraph["edges"][number];
 
@@ -23,14 +24,7 @@ export const DIRECTION: Record<Edge["direction"], { label: string; text: string 
 };
 
 const BAD = new Set<Edge["direction"]>(["skip", "reverse"]);
-const BOX_X = 150;
-const BOX_W = 220;
-const BOX_H = 44;
-const GAP = 34;
 
-function key(e: Edge) {
-  return `${e.src}>${e.dst}`;
-}
 
 export function ArchView({ mapId }: { mapId: string }) {
   const s = useAsync(
@@ -49,27 +43,13 @@ export function ArchView({ mapId }: { mapId: string }) {
         // 層を決められなかったもの（未分類・移行など）は、既定では図に描かない（線が多すぎて向きが読めなくなる）。
         const order = [...g.layers].filter((l) => showFree || l.rank !== null).sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
         const hiddenFree = g.edges.filter((e) => e.direction === "free").length;
-        const y = new Map(order.map((l, i) => [l.id, 16 + i * (BOX_H + GAP)]));
-        const height = 32 + order.length * (BOX_H + GAP) - GAP;
         const rankOrder = (e: Edge) => (BAD.has(e.direction) ? 0 : e.direction === "free" ? 2 : 1);
+        const shown = new Set(order.map((l) => l.id));
         const edges = g.edges
-          .filter((e) => y.has(e.src) && y.has(e.dst) && (showFree || e.direction !== "free"))
+          .filter((e) => shown.has(e.src) && shown.has(e.dst) && (showFree || e.direction !== "free"))
           .sort((a, b) => rankOrder(a) - rankOrder(b) || b.count - a.count);
         const bad = edges.filter((e) => BAD.has(e.direction));
         const sel = edges.find((e) => key(e) === picked) ?? null;
-        let right = 0;
-        let left = 0;
-        const arcs = edges.map((e) => {
-          const ys = (y.get(e.src) ?? 0) + BOX_H / 2;
-          const yd = (y.get(e.dst) ?? 0) + BOX_H / 2;
-          const up = yd < ys;
-          // 下へ向かう矢印は右側、上へ戻る（逆向き）矢印は左側に描く。
-          const n = up ? left++ : right++;
-          const x0 = up ? BOX_X : BOX_X + BOX_W;
-          const bend = up ? -(30 + n * 22) : 30 + n * 22;
-          const d = `M ${x0} ${ys - 6} C ${x0 + bend} ${ys - 6}, ${x0 + bend} ${yd + 6}, ${x0 + (up ? -4 : 4)} ${yd + 6}`;
-          return { e, d, lx: x0 + bend * 0.78, ly: (ys + yd) / 2 };
-        });
         return (
           <>
             <div className="view-head">
@@ -81,40 +61,7 @@ export function ArchView({ mapId }: { mapId: string }) {
             <div className="arch" style={{ gridTemplateColumns: `min(${graphW}px, 70%) 6px minmax(0, 1fr)` }}>
               <section className="arch-graph">
                 <h2>層の依存</h2>
-                <svg role="img" aria-label="層の依存の図" viewBox={`0 0 520 ${height}`} className="layer-svg">
-                  <defs>
-                    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                      <path d="M0,0 L10,5 L0,10 z" className="arr-ok" />
-                    </marker>
-                    <marker id="arr-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                      <path d="M0,0 L10,5 L0,10 z" className="arr-bad" />
-                    </marker>
-                  </defs>
-                  {order.map((l) => (
-                    <g key={l.id} className="layer-box">
-                      <rect x={BOX_X} y={y.get(l.id)} width={BOX_W} height={BOX_H} rx={8} />
-                      <text x={BOX_X + BOX_W / 2} y={(y.get(l.id) ?? 0) + 20} textAnchor="middle" className="lb-title">
-                        {l.title}
-                      </text>
-                      <text x={BOX_X + BOX_W / 2} y={(y.get(l.id) ?? 0) + 36} textAnchor="middle" className="lb-sub">
-                        {l.modules} モジュール
-                      </text>
-                    </g>
-                  ))}
-                  {arcs.map(({ e, d, lx, ly }) => {
-                    const isBad = BAD.has(e.direction);
-                    const on = picked === key(e);
-                    return (
-                      <g key={key(e)} className="dep-g" onClick={() => setPicked(on ? null : key(e))}>
-                        <path d={d} className={`dep ${e.direction}${isBad ? " bad" : ""}${on ? " on" : ""}`} markerEnd={`url(#${isBad ? "arr-bad" : "arr"})`} />
-                        <path d={d} className="dep-hit" />
-                        <text x={lx} y={ly} textAnchor="middle" className={`dep-n${isBad ? " bad" : ""}`}>
-                          {e.count}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
+                <LayerDiagram layers={order} edges={edges} picked={picked} onPick={setPicked} />
                 <p className="small muted">右側の矢印は下へ向かうつながり、左側の矢印は上へ戻るつながりです。数字は呼び出しなどの本数です。</p>
                 {hiddenFree > 0 && (
                   <label className="small">

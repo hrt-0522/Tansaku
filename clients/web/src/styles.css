@@ -402,3 +402,7 @@ span.mod-file { color: #6b7280; cursor: default; }
 .var-lines .muted { margin-right: 2px; }
 .def-list .def-list { margin-left: 14px; padding-left: 8px; border-left: 1px solid #e3e5ea; }
 .def-list summary { cursor: pointer; }
+
+/* 概要（Issue #137） */
+.overview-graph { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.start-at { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }

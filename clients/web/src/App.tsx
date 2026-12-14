@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type MapHead } from "./api";
 import { ChatPane } from "./components/ChatPane";
 import { OpenCode } from "./components/Loc";
-import { GUIDE, NAV, Nav } from "./components/Nav";
+import { GUIDE, NAV, Nav, OVERVIEW } from "./components/Nav";
 import { Splitter, usePaneWidth } from "./components/Splitter";
 import { TopBar } from "./components/TopBar";
 import { formatRoute, parseRoute, type Route } from "./route";
@@ -11,6 +11,7 @@ import { EntriesView } from "./views/EntriesView";
 import { FeaturesView } from "./views/FeaturesView";
 import { CodeView } from "./views/CodeView";
 import { FlowView } from "./views/FlowView";
+import { OverviewView } from "./views/OverviewView";
 import { GapsView } from "./views/GapsView";
 import { GuideView } from "./views/GuideView";
 import { IoView } from "./views/IoView";
@@ -65,13 +66,13 @@ export function App() {
       <div className="app">
         <TopBar onHome={home} onSettings={() => go({ view: "settings", zoom: 2 })} />
         {lost && <p className="error pad">地図が見つかりません（サーバーを立て直したときは、もう一度作ってください）。</p>}
-        <StartView onOpen={(h) => (setHead(h), go({ mapId: h.id, view: "guide", zoom: 2 }))} />
+        <StartView onOpen={(h) => (setHead(h), go({ mapId: h.id, view: "overview", zoom: 2 }))} />
       </div>
     );
 
   const flow = (entry: string) => go({ ...route, view: "flow", entry });
   const openCode = (file: string, line?: number) => go({ mapId: route.mapId, view: "code", zoom: 2, file, line });
-  const label = [GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "地図の穴" }].find((n) => n.id === route.view)?.label ?? "設定";
+  const label = [OVERVIEW, GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "地図の穴" }].find((n) => n.id === route.view)?.label ?? "設定";
   const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › 段 ${route.zoom}` : label;
 
   return (
@@ -98,6 +99,9 @@ export function App() {
           )}
           {route.view === "quiz" && (
             <GuideView key={`q-${route.mapId}`} mapId={route.mapId} quiz onOpen={(view, entry) => go({ ...route, view, entry })} />
+          )}
+          {route.view === "overview" && (
+            <OverviewView mapId={route.mapId} onOpen={(view, entry) => go({ ...route, view, entry })} />
           )}
           {route.view === "roadmap" && <RoadmapView mapId={route.mapId} onFlow={flow} />}
           {route.view === "arch" && <ArchView mapId={route.mapId} />}
