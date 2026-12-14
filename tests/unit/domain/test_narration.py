@@ -15,12 +15,14 @@ def chapter(**over: Any) -> dict[str, Any]:
         "steps": [
             {
                 "step": 1,
+                "summary": "注文を受け取り、保存した結果を返します。",
                 "what": "`create_order` が注文を受け取ります。",
                 "why": "入口を薄く保つためです。",
                 "tip": "",
             },
             {
                 "step": 2,
+                "summary": "DB のセッションを用意して渡します。",
                 "what": "DB のセッションを用意します。",
                 "why": "",
                 "tip": "with 文で後片付けをします。",
@@ -47,9 +49,15 @@ def test_機能の章は_はじめに_前提_各歩_流れ_つまずき_問い�
 def test_答えの無いステップ_頼んでいないステップ_長すぎ_日本語でないは頼み直す() -> None:
     raw = chapter(
         steps=[
-            {"step": 1, "what": "x" * 600, "why": "", "tip": ""},
-            {"step": 9, "what": "知らないステップです。", "why": "", "tip": ""},
-            {"step": 3, "what": "only english", "why": "", "tip": ""},
+            {"step": 1, "summary": "要点です。", "what": "x" * 600, "why": "", "tip": ""},
+            {
+                "step": 9,
+                "summary": "要点です。",
+                "what": "知らないステップです。",
+                "why": "",
+                "tip": "",
+            },
+            {"step": 3, "summary": "要点です。", "what": "only english", "why": "", "tip": ""},
         ]
     )
     got = N.check_chapter(raw, [1, 2, 3], set(), final=False)
@@ -164,3 +172,18 @@ def test_頼み直すときの問題の文も_ステップと書く() -> None:
     got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
     assert any("ステップ" in p and "2" in p for p in got.problems)
     assert not any("歩" in p for p in got.problems)
+
+
+def test_各ステップには_何をして何を返すかの1文が要る() -> None:
+    raw = chapter()
+    del raw["steps"][0]["summary"]
+    got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
+    assert got.value is None
+    assert any("summary" in p for p in got.problems)
+
+
+def test_頼むときの内部の言葉を書いたら頼み直す() -> None:
+    raw = chapter(access="guards は空で、誰でも使えます。")
+    got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
+    assert got.value is None
+    assert any("guards" in p for p in got.problems)

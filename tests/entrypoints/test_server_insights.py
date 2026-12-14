@@ -44,7 +44,13 @@ class FakeArchitect:
                 "access": "誰でも使えます。",
                 "prerequisites": [],
                 "steps": [
-                    {"step": n, "what": "この関数の働きです。", "why": "", "tip": ""}
+                    {
+                        "step": n,
+                        "summary": "この関数の要点です。",
+                        "what": "この関数の働きです。",
+                        "why": "",
+                        "tip": "",
+                    }
                     for n in task["asked"]
                 ],
                 "flow": "入力が保存され、結果が返ります。",

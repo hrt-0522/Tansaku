@@ -90,12 +90,75 @@ def _rows(
     return [asdict(s) for s in chapter.steps]
 
 
+class _Known(set[str]):
+    """地図の名前に、渡したソースと README にそのまま出てくる名前を足したもの（Issue #194）。"""
+
+    def __init__(self, base: set[str], blob: str) -> None:
+        super().__init__(base)
+        self.blob = blob
+
+    def __contains__(self, name: object) -> bool:
+        if set.__contains__(self, name):
+            return True
+        return isinstance(name, str) and len(name) >= 2 and name in self.blob
+
+
+def _sources(value: Any) -> list[str]:
+    if isinstance(value, dict):
+        out = [v for k, v in value.items() if k in ("source", "readme") and isinstance(v, str)]
+        for k, v in value.items():
+            if k not in ("source", "readme"):
+                out += _sources(v)
+        return out
+    if isinstance(value, list):
+        return [t for v in value for t in _sources(v)]
+    return []
+
+
+def known_for(pack: dict[str, Any], known: set[str]) -> set[str]:
+    """文に書いてよい名前：地図の名前と、この頼みで渡したソース・README に出てくるもの。"""
+    return _Known(known, "\n".join(_sources(pack)))
+
+
+def shared_first(c: Course) -> dict[str, str]:
+    """共通の部品が初めて出てくる機能の章（関数 → 章）。その章で説明を頼む（Issue #194）。"""
+    out: dict[str, str] = {}
+    for ch in c.chapters:
+        if ch.kind != "feature":
+            continue
+        for s in ch.steps:
+            if s.status == SHARED and s.kind == NodeKind.FUNCTION.value:
+                out.setdefault(s.node_id, ch.id)
+    return out
+
+
 def chapter_pack(
-    chapter: Chapter, read: Reader | None, scopes: ScopeReader | None, part_name: str = ""
+    chapter: Chapter,
+    read: Reader | None,
+    scopes: ScopeReader | None,
+    part_name: str = "",
+    *,
+    course_: Course | None = None,
 ) -> dict[str, Any]:
-    """機能の章を頼むときの情報。並びは決まっている。read が無ければ本文は入れない。"""
+    """機能の章を頼むときの情報。並びは決まっている。read が無ければ本文は入れない。
+
+    course_ を渡すと、共通の部品が初めて出てくる章では、その説明も頼む。
+    """
     rows = _rows(chapter, read, scopes)
-    asked = [r["order"] for r in rows if r["status"] == EXPLAIN][:MAX_ASKED]
+    first = shared_first(course_) if course_ is not None else {}
+    seen: set[str] = set()
+
+    def wanted(r: dict[str, Any]) -> bool:
+        if r["status"] == EXPLAIN:
+            return True
+        if r["status"] == SHARED and first.get(r["node_id"]) == chapter.id:
+            if r["node_id"] in seen:
+                return False
+            seen.add(r["node_id"])
+            return True
+        return False
+
+    asked = [r["order"] for r in rows if wanted(r)][:MAX_ASKED]
     recap = 0
     steps = []
     for r in rows:
@@ -109,10 +172,10 @@ def chapter_pack(
         }
         if r.get("branch"):
             item["branch"] = r["branch"]["label"]
-        if r["status"] == EXPLAIN:
+        if r["status"] == EXPLAIN or r["order"] in asked:
             item["exits"] = [x["text"] for x in r.get("exits", [])]
             item["branches"] = [b["label"] for b in r.get("blocks", [])]
-            item["outside"] = [o["raw"] for o in r["outside"]][:12]
+            item["outside"] = [o["raw"] for o in r.get("outside", [])][:12]
             src = _lines(read, r["file"], r["line"], r["line_end"]) if r["order"] in asked else None
             if src is not None:
                 item["source"] = src
@@ -309,6 +372,7 @@ async def narrate(
     else:
         entries = {e["id"] for e in book["entries"]}
         classes = {x["id"] for x in book["classes"]}
+        book_known = known_for(book, known)
         jobs.append(
             ask(
                 "book",
@@ -317,14 +381,14 @@ async def narrate(
                 P.BOOK_RULES,
                 book,
                 P.book_schema(),
-                lambda raw, final: N.check_book(raw, entries, classes, known, final=final),
+                lambda raw, final: N.check_book(raw, entries, classes, book_known, final=final),
             )
         )
 
     parts = {p.id: names.get(p.id, p.name) for p in c.parts}
     for ch in chapters:
         assert ch.entry is not None
-        pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""))
+        pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""), course_=c)
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
         if store.get("chapter", key, digest) is not None:
@@ -332,6 +396,7 @@ async def narrate(
             done()
         elif pack["asked"]:
             want = pack["asked"]
+            k = known_for(pack, known)
             jobs.append(
                 ask(
                     "chapter",
@@ -340,7 +405,9 @@ async def narrate(
                     P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP,
                     pack,
                     P.chapter_schema(),
-                    lambda raw, final, want=want: N.check_chapter(raw, want, known, final=final),  # type: ignore[misc]
+                    lambda raw, final, want=want, k=k: N.check_chapter(  # type: ignore[misc]
+                        raw, want, k, final=final
+                    ),
                 )
             )
         else:
@@ -371,7 +438,7 @@ def written(
         done += 1
     for ch in chapters:
         assert ch.entry is not None
-        pack = chapter_pack(ch, read, scopes)
+        pack = chapter_pack(ch, read, scopes, course_=c)
         if not pack["asked"]:
             done += 1
             continue
@@ -399,38 +466,47 @@ def _recaps(
     repo: str,
     src: Reader | None,
     scopes: ScopeReader | None,
-    code_map: CodeMap | None,
+    c: Course,
 ) -> dict[int, str]:
-    """ほかの章で説明したステップに、その章の説明の 1 文目を付ける（ステップの番号 → 文）。"""
-    wanted = [s for s in chapter.steps if s.status == EXPLAINED and s.ref]
-    if code_map is None or not wanted:
-        return {}
-    by_id = {x.id: x for x in course(code_map).chapters}
-    texts: dict[str, dict[str, str]] = {}  # 章 → 関数 → その章の what
+    """ほかの章で説明したステップに、その章の要点（summary）を付ける（ステップの番号 → 文）。
 
-    def what_in(chapter_id: str) -> dict[str, str]:
+    共通の部品は、初めて出てくる章で説明を頼んでいる。その章の要点を使う。
+    """
+    first = shared_first(c)
+    where: dict[int, tuple[str, str]] = {}  # ステップの番号 → （章, 関数）
+    for s in chapter.steps:
+        if s.status == EXPLAINED and s.ref:
+            where[s.order] = (s.ref, s.node_id)
+        elif s.status == SHARED and first.get(s.node_id) not in (None, chapter.id):
+            where[s.order] = (first[s.node_id], s.node_id)
+    if not where:
+        return {}
+    by_id = {x.id: x for x in c.chapters}
+    texts: dict[str, dict[str, str]] = {}  # 章 → 関数 → その章の要点
+
+    def summary_in(chapter_id: str) -> dict[str, str]:
         if chapter_id not in texts:
             ref = by_id.get(chapter_id)
             texts[chapter_id] = {}
             if ref is None or ref.entry is None:
                 return texts[chapter_id]
-            pack = chapter_pack(ref, src, scopes)
+            pack = chapter_pack(ref, src, scopes, course_=c)
             saved = store.get(
                 "chapter", _key(repo, f"chapter:{ref.entry}"), _digest(pack, src is not None)
             )
             if saved:
                 node_of = {x.order: x.node_id for x in ref.steps}
                 for t in saved.get("steps", []):
-                    if t["step"] in node_of and t.get("what"):
-                        texts[chapter_id][node_of[t["step"]]] = t["what"]
+                    text = t.get("summary") or _first_sentence(t.get("what") or "")
+                    if t["step"] in node_of and text:
+                        texts[chapter_id].setdefault(node_of[t["step"]], text)
         return texts[chapter_id]
 
     out: dict[int, str] = {}
-    for s in wanted:
-        assert s.ref is not None
-        text = what_in(s.ref).get(s.node_id)
+    for order, (cid, node) in where.items():
+        text = summary_in(cid).get(node)
         if text:
-            out[s.order] = _first_sentence(text)
+            out[order] = text
     return out
 
 
@@ -470,16 +546,17 @@ def attach(
                 for u in ai["use_cases"] or []
             ]
         return {**view, "ai": {**ai, "unverified": saved.get("unverified", []), "origin": "llm"}}
-    if chapter.entry is None:
+    if chapter.entry is None or code_map is None:
         return view
-    pack = chapter_pack(chapter, src, scopes)
+    c = course(code_map)
+    pack = chapter_pack(chapter, src, scopes, course_=c)
     saved = store.get(
         "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(pack, src is not None)
     )
     if not saved:
         return view
     texts = {s["step"]: s for s in saved.get("steps", [])}
-    recaps = _recaps(chapter, store, repo, src, scopes, code_map)
+    recaps = _recaps(chapter, store, repo, src, scopes, c)
     steps = []
     for s in view["steps"]:
         t = texts.get(s["order"])
