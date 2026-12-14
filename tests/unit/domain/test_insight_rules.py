@@ -171,3 +171,18 @@ def test_ブレの度合い(code_map: CodeMap) -> None:
     assert got["only_one"] == 1
     assert got["layer_agree"] == 1.0
     assert got["key_defs_jaccard"] == 0.5
+
+
+def test_名前の形でない記号や書き方の例には_印を付けない() -> None:
+    """Issue #196：`*`・`?`・`not A and` などは名前ではない。"""
+    known = {"create_order", "/orders/{id}"}
+    text = (
+        "`*` は名前付きの引数の印です。`?` は問いの印です。`not A and` は否定です。"
+        "`with open(...) as f:` で開きます。`/orders/` に送ります。`create_order()` を呼びます。"
+    )
+    assert insight.unknown_terms(text, known) == []
+    assert insight.unknown_terms("`ghost` と `app.ghost` と `/nowhere/`", known) == [
+        "ghost",
+        "app.ghost",
+        "/nowhere/",
+    ]
