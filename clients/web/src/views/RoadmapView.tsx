@@ -33,7 +33,7 @@ export function RoadmapView({ mapId, onFlow }: { mapId: string; onFlow: (entry: 
       {(r) => (
         <>
           <div className="view-head">
-            <h1>読み方ロードマップ</h1>
+            <h1>入口のえらび方</h1>
             {saveError && <p className="error small">{saveError}</p>}
             <p className="muted">
               地図の数字から、プログラムが決まった手順で選んだ読む順番です。代表の入口で、入口から届く関数 {r.reachable} のうち{" "}

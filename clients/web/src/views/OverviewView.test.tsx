@@ -54,7 +54,7 @@ test("AI のすすめる入口を押すと、その流れを開く。ガイド�
   render(<OverviewView mapId="m" onOpen={open} />);
   await userEvent.click(await screen.findByRole("button", { name: /users\.create/ }));
   expect(open).toHaveBeenCalledWith("flow", "app.api.users.create");
-  await userEvent.click(screen.getByRole("button", { name: /読み方ガイドで始める/ }));
+  await userEvent.click(screen.getByRole("button", { name: /ロードマップで始める/ }));
   expect(open).toHaveBeenCalledWith("guide");
 });
 
