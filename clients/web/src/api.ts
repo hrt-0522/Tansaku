@@ -165,6 +165,35 @@ export type LayerGraph = {
 };
 export type Progress = { items: Record<string, unknown>; updated_at: Record<string, string> };
 export type ModuleInsight = { role: string; detail: string; layer?: string | null; key_defs: string[]; unverified: string[]; origin: "llm" };
+export type ScopeVar = {
+  name: string;
+  kind: string;
+  line: number;
+  annotation: string | null;
+  default: string | null;
+  assigned: number[];
+  used: number[];
+  node?: string | null;
+};
+type InsideHead = { id: string; kind: string; name: string; file: string; line: number; line_end: number };
+export type Inside =
+  | {
+      kind: "function";
+      node: InsideHead;
+      owner: string | null;
+      params: ScopeVar[];
+      locals: ScopeVar[];
+      attrs: { name: string; assigned: number[]; used: number[]; method: string | null }[];
+      returns: number[];
+    }
+  | {
+      kind: "class";
+      node: InsideHead;
+      bases: string[];
+      methods: { id: string; name: string; line: number; line_end: number; params: string[] }[];
+      class_vars: ScopeVar[];
+      attrs: { name: string; annotation: string | null; set_in: { line: number; method: string }[]; used: number[] }[];
+    };
 export type InsightStep = {
   id: string;
   label: string;
@@ -246,6 +275,7 @@ export const api = {
   files: (id: string) => call<{ items: FileEntry[] }>(`/api/maps/${id}/files`),
   outline: (id: string, file: string) => call<Outline>(`/api/maps/${id}/outline${q({ file })}`),
   links: (id: string, node: string) => call<Links>(`/api/maps/${id}/links${q({ node })}`),
+  inside: (id: string, node: string) => call<Inside>(`/api/maps/${id}/inside${q({ node })}`),
   unresolved: (id: string, p: { offset?: number; limit?: number } = {}) => call<Page<UnresolvedCall>>(`/api/maps/${id}/unresolved${q(p)}`),
   layerGraph: (id: string) => call<LayerGraph>(`/api/maps/${id}/layer-graph`),
   reflexion: (id: string, body: { groups: { name: string; places: string[] }[]; arrows: { src: string; dst: string }[] }) =>

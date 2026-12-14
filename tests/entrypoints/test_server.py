@@ -660,3 +660,15 @@ def test_窓を出せない機械では_picker_unavailable(
     res = c.post("/api/fs/choose", json={})
     assert res.status_code == 501
     assert res.json()["error"]["code"] == "picker_unavailable"
+
+
+def test_関数とクラスの中身を返す(client: TestClient, map_id: str) -> None:
+    base = f"/api/maps/{map_id}"
+    cls = client.get(f"{base}/inside", params={"node": f"{M}.services.orders.OrderService"})
+    assert cls.status_code == 200
+    assert cls.json()["methods"][0]["name"] == "__init__"
+    fn = client.get(f"{base}/inside", params={"node": f"{M}.services.orders.OrderService.place"})
+    assert [p["name"] for p in fn.json()["params"]] == ["self", "payload"]
+    bad = client.get(f"{base}/inside", params={"node": "nope"})
+    assert bad.status_code == 404
+    assert bad.json()["error"]["code"] == "node_not_found"

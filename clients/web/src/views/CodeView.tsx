@@ -6,6 +6,7 @@ import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
 import { Status, useAsync } from "../useAsync";
 import { Splitter, usePaneWidth } from "../components/Splitter";
+import { ClassInside, FunctionInside } from "../components/Inside";
 
 type Props = { mapId: string; file?: string; line?: number; onGo: (file: string, line?: number) => void };
 
@@ -74,7 +75,7 @@ function FileTree({ items, current, onOpen }: { items: FileEntry[]; current?: st
 
 function DirView({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number; current?: string; onOpen: (p: string) => void; open: boolean }) {
   return (
-    <ul className="ftree">
+    <ul className={depth > 0 ? "ftree nested" : "ftree"}>
       {dir.dirs.map((d) => (
         <Folder key={d.path} dir={d} depth={depth} current={current} onOpen={onOpen} open={open || (!!current && current.startsWith(d.path))} />
       ))}
@@ -82,7 +83,7 @@ function DirView({ dir, depth, current, onOpen, open }: { dir: Dir; depth: numbe
         <li key={f.path}>
           <button
             className={`fitem${f.path === current ? " current" : ""}${f.aside ? " aside" : ""}`}
-            style={{ paddingLeft: 8 + depth * 14 }}
+            aria-current={f.path === current ? "true" : undefined}
             title={f.path}
             onClick={() => onOpen(f.path)}
           >
@@ -101,8 +102,15 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
   }, [open]);
   return (
     <li>
-      <button className="fdir" style={{ paddingLeft: 8 + depth * 14 }} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
-        {isOpen ? "▾" : "▸"} {dir.name}/
+      <button
+        className={`fdir${current?.startsWith(dir.path) ? " has-current" : ""}`}
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+      >
+        <span className="twisty" aria-hidden="true">
+          {isOpen ? "▾" : "▸"}
+        </span>
+        {dir.name}
       </button>
       {isOpen && <DirView dir={dir} depth={depth + 1} current={current} onOpen={onOpen} open={open} />}
     </li>
@@ -168,8 +176,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
           <button className="icon-btn" onClick={() => history.forward()} aria-label="進む" title="進む">
             →
           </button>
-          <span className="mono small wrap">{file}</span>
-          {outline.data && <span className="small muted">{outline.data.module}</span>}
+          <Crumbs file={file} outline={outline.data} cursor={cursor} onGo={(l) => onGo(file, l)} />
         </div>
         <div className="code-body" ref={box} onClick={onClick}>
           <Status s={src}>
@@ -194,7 +201,9 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
       </section>
       {split}
       <aside className="code-side" aria-label="この関数">
-        {here ? (
+        {here?.kind === "class" ? (
+          <ClassSide mapId={mapId} node={here.id} onGo={(l) => onGo(file, l)} />
+        ) : here ? (
           <Side mapId={mapId} node={here.id} onGo={onGo} />
         ) : (
           <FileDefs outline={outline.data} onGo={(l) => onGo(file, l)} />
@@ -204,30 +213,106 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
   );
 }
 
+// パンくず（Issue #135）：フォルダ › ファイル › クラス › メソッド。今いる行を含む定義を、外から順に
+function Crumbs({ file, outline, cursor, onGo }: { file: string; outline?: Outline; cursor?: number; onGo: (line: number) => void }) {
+  const parts = file.split("/");
+  const n = cursor ?? 0;
+  const chain = (outline?.defs ?? [])
+    .filter((d) => n >= d.line && n <= d.line_end)
+    .sort((a, b) => a.line - b.line || b.line_end - a.line_end);
+  return (
+    <nav className="crumbs" aria-label="今いる場所">
+      {parts.slice(0, -1).map((p, i) => (
+        <span key={i} className="crumb dir">
+          {p}
+          <span className="sep" aria-hidden="true">
+            ›
+          </span>
+        </span>
+      ))}
+      <button className="crumb file linklike" onClick={() => onGo(1)} title={file}>
+        {parts[parts.length - 1]}
+      </button>
+      {chain.map((d) => (
+        <span key={d.id} className="crumb">
+          <span className="sep" aria-hidden="true">
+            ›
+          </span>
+          <button className={`linklike crumb-def ${d.kind}`} onClick={() => onGo(d.line)} title={`${d.id}（${d.line} 行）`}>
+            <span className="sym" aria-hidden="true">
+              {d.kind === "class" ? "C" : "ƒ"}
+            </span>
+            {d.name}
+          </button>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
 function innermost(o: Outline | undefined, n: number) {
   if (!o || !n) return undefined;
-  const hits = o.defs.filter((d) => d.kind === "function" && n >= d.line && n <= d.line_end);
+  const hits = o.defs.filter((d) => n >= d.line && n <= d.line_end);
   return hits.sort((a, b) => a.line_end - a.line - (b.line_end - b.line))[0];
 }
 
+type Def = Outline["defs"][number];
+
 function FileDefs({ outline, onGo }: { outline?: Outline; onGo: (line: number) => void }) {
   if (!outline) return null;
+  const ids = new Set(outline.defs.map((d) => d.id));
+  const top = outline.defs.filter((d) => !d.parent || !ids.has(d.parent));
   return (
     <>
       <h3>このファイルの定義</h3>
-      <p className="small muted">行を押すと、その行のある関数の呼ぶ元と呼ぶ先を出します。</p>
-      <ul className="plain">
-        {outline.defs.map((d) => (
-          <li key={d.id}>
-            <button className="linklike mono small" onClick={() => onGo(d.line)}>
-              {d.kind === "class" ? "class " : "def "}
-              {d.name}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <p className="small muted">行を押すと、その行のある関数・クラスの中身を出します。クラスを開くと、メソッドが並びます。</p>
+      <DefList defs={top} all={outline.defs} onGo={onGo} />
     </>
   );
+}
+
+// 子（メソッド・中の関数）は __init__ を先に、あとは行の順。子があるものは畳んで出す。
+function DefList({ defs, all, onGo }: { defs: Def[]; all: Def[]; onGo: (line: number) => void }) {
+  return (
+    <ul className="plain def-list">
+      {defs.map((d) => {
+        const kids = all
+          .filter((k) => k.parent === d.id)
+          .sort((a, b) => Number(b.name === "__init__") - Number(a.name === "__init__") || a.line - b.line);
+        const label = (
+          <button className="linklike mono small" onClick={() => onGo(d.line)}>
+            {d.kind === "class" ? "class " : "def "}
+            {d.name}
+          </button>
+        );
+        if (kids.length === 0) return <li key={d.id}>{label}</li>;
+        return (
+          <li key={d.id}>
+            <details>
+              <summary className="small">
+                {label}{" "}
+                <span className="muted">
+                  {d.kind === "class" ? "メソッド" : "中の関数"} {kids.length}
+                </span>
+              </summary>
+              <DefList defs={kids} all={all} onGo={onGo} />
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function ClassSide({ mapId, node, onGo }: { mapId: string; node: string; onGo: (line: number) => void }) {
+  const s = useAsync(() => api.inside(mapId, node), [mapId, node]);
+  return <Status s={s}>{(d) => (d.kind === "class" ? <ClassInside d={d} onGo={onGo} /> : null)}</Status>;
+}
+
+function FunctionInsideOf({ mapId, node, file, onGo }: { mapId: string; node: string; file: string; onGo: Props["onGo"] }) {
+  const s = useAsync(() => api.inside(mapId, node), [mapId, node]);
+  if (!s.data || s.data.kind !== "function") return null;
+  return <FunctionInside d={s.data} onGo={(l) => onGo(file, l)} />;
 }
 
 function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props["onGo"] }) {
@@ -239,6 +324,7 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
           <span className="small muted">いる関数</span>
           <h3 className="mono">{l.node.name}</h3>
           <span className="mono small muted wrap">{l.node.id}</span>
+          <FunctionInsideOf mapId={mapId} node={node} file={l.node.file} onGo={onGo} />
           <section>
             <h4>呼ぶ元 {l.callers.length}</h4>
             {l.callers.length === 0 && <p className="small muted">地図の中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}

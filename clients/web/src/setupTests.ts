@@ -18,5 +18,6 @@ beforeEach(() => {
     omitted: 0,
     source_sent: false,
   });
+  vi.spyOn(api, "inside").mockRejectedValue(new Error("中身は既定では読まない"));
   vi.spyOn(api, "llm").mockResolvedValue({ configured: true, kind: "api_key", last4: "abcd" });
 });

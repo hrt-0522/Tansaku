@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
 from tansaku.adapters.source.local import LocalSourceFiles
 from tansaku.adapters.store.insight_duckdb import DuckDbInsightStore
@@ -479,6 +480,21 @@ def create_app(
             return code.links(get(map_id).code_map, node)
         except KeyError:
             raise ApiError(404, "node_not_found", f"点が地図に無い：{node}") from None
+
+    scopes = TreeSitterScopeReader()
+
+    @app.get("/api/maps/{map_id}/inside")
+    def get_inside(map_id: str, node: str) -> dict[str, Any]:
+        """関数・クラスの中身：引数・中の変数・メソッド・属性（Issue #131、ADR 0048）。"""
+        loaded = get(map_id)
+        try:
+            return code.inside(
+                loaded.code_map, node, lambda rel: files.read_text(loaded.root, rel), scopes
+            )
+        except KeyError:
+            raise ApiError(404, "node_not_found", f"関数かクラスが地図に無い：{node}") from None
+        except OSError:
+            raise ApiError(404, "file_not_in_map", "ソースを読めませんでした") from None
 
     @app.get("/api/maps/{map_id}/unresolved")
     def get_unresolved(
