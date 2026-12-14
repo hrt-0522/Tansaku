@@ -112,12 +112,27 @@ def _norm(term: str) -> str:
     return t.strip()
 
 
+_NAME_SHAPE = re.compile(r"[A-Za-z_][\w.]*")
+
+
+def _path_known(t: str, known: set[str]) -> bool:
+    return any(k.startswith("/") and k.startswith(t.rstrip("/")) for k in known)
+
+
 def unknown_terms(text: str, known: set[str]) -> list[str]:
-    """文の中の `名前` で、地図に無いもの（並びは出た順、重なりなし）。"""
+    """文の中の `名前` で、地図に無いもの（並びは出た順、重なりなし）。
+
+    名前の形でないもの（記号・書き方の例）は確かめない。URL のパスは、入口のパスの頭と合えばよい（Issue #196）。
+    """
     out: list[str] = []
     for raw in _TERM.findall(text):
         t = _norm(raw)
         if not t or t in known or t.rstrip("/") in known:
+            continue
+        if t.startswith("/"):
+            if _path_known(t, known):
+                continue
+        elif not _NAME_SHAPE.fullmatch(t):
             continue
         if t not in out:
             out.append(t)
