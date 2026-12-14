@@ -3,6 +3,7 @@ import { api, type FlowRow, type FlowView as Flow } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
 import { Loc, OpenCode, Title } from "../components/Loc";
 import { buildFlowTree } from "../flowTree";
+import { reasonLabel, reasonNote } from "../reasons";
 import { Term, TermList } from "../components/Term";
 import type { TermKey } from "../glossary";
 import type { Zoom } from "../route";
@@ -97,6 +98,14 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
     });
     return n;
   }, [lines]);
+  // すぐ下で呼ぶ数（字下げが 1 つ深い行）。畳んだ行の「中で N つ呼ぶ」に使う
+  const direct = useMemo(() => {
+    const n = lines.map(() => 0);
+    lines.forEach((l, i) => {
+      for (let j = i + 1; j < lines.length && lines[j].indent > l.indent; j++) if (lines[j].indent === l.indent + 1) n[i]++;
+    });
+    return n;
+  }, [lines]);
   const [openSet, setOpenSet] = useState<Set<number>>(() => new Set());
   const toggle = (i: number) =>
     setOpenSet((o) => {
@@ -142,7 +151,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
       </div>
       <p className="small muted">
         上から、呼ばれる順に並べています。字下げは「その上の関数の中で呼ぶ」ことを表します。番号は、同じ関数の中で何番目に呼ぶかです。
-        はじめは入口が直接呼ぶものだけを出しています。「▸」を押すと、その関数の中で呼ぶものが開きます。名前を押すとその関数の定義を、右の「〜行目」を押すと呼んでいる場所を開きます。
+        はじめは入口が直接呼ぶものだけを出しています。「▸」か「中で〜つ呼ぶ」を押すと、その関数の中で呼ぶものが開きます。名前を押すとその関数の定義を、右の「〜行目」を押すと呼んでいる場所を開きます。
       </p>
       <div className="flow ctree">
         <div className="ctree-root">
@@ -165,7 +174,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
                   aria-label={`${l.row.dst ? short(l.row.dst) : l.row.raw} の中を${openSet.has(i) ? "畳む" : "開く"}`}
                   onClick={() => toggle(i)}
                 >
-                  {openSet.has(i) ? "▾" : "▸"} {kids[i]}
+                  {openSet.has(i) ? "▾" : "▸"}
                 </button>
               ) : (
                 <span className="twist-pad" />
@@ -188,8 +197,22 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
               {l.row.status !== "resolved" && (
                 <span className={`mark ${l.row.status}`}>
                   {l.row.status in STATUS ? <Term k={l.row.status as TermKey}>{STATUS[l.row.status]}</Term> : l.row.status}
-                  {l.row.reason ? ` · ${l.row.reason}` : ""}
+                  {l.row.reason ? (
+                    <>
+                      {" · "}
+                      <span className="why" title={reasonNote(l.row.reason)}>
+                        {reasonLabel(l.row.reason)}
+                      </span>
+                    </>
+                  ) : (
+                    ""
+                  )}
                 </span>
+              )}
+              {kids[i] > 0 && !openSet.has(i) && (
+                <button className="linklike small ctree-inner" onClick={() => toggle(i)}>
+                  中で {direct[i]} つ呼ぶ
+                </button>
               )}
               {l.row.origin === "llm" && <span className="pill ai">AI の候補</span>}
               {src && (
