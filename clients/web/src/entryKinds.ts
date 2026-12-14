@@ -36,3 +36,20 @@ const KIND: Record<string, string> = {
 };
 
 export const kindLabel = (k: string) => KIND[k] ?? k;
+
+// つまみの並び（Issue #174）。読む人が先に見たいものを前に、量の多いテストを最後に
+const ORDER = ["Web API", "コマンド", "スクリプト", "公開している関数", "DB の移行", "データの検査", "テスト"];
+
+/** 入口の種類を、言葉ごとにまとめて決まった順に並べる。知らない種類は最後に、名前のまま */
+export function frameworkGroups(counts: Record<string, number>): { label: string; frameworks: string[]; count: number }[] {
+  const by = new Map<string, { label: string; frameworks: string[]; count: number }>();
+  for (const [fw, n] of Object.entries(counts)) {
+    const label = frameworkLabel(fw);
+    const g = by.get(label) ?? { label, frameworks: [], count: 0 };
+    g.frameworks.push(fw);
+    g.count += n;
+    by.set(label, g);
+  }
+  const rank = (l: string) => (ORDER.includes(l) ? ORDER.indexOf(l) : ORDER.length);
+  return [...by.values()].sort((a, b) => rank(a.label) - rank(b.label) || a.label.localeCompare(b.label));
+}
