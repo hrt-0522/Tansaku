@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.application.usecases import code
 from tansaku.domain.map import CodeMap
 from tansaku.entrypoints.composition import index
@@ -90,9 +91,7 @@ def _read(rel: str) -> str:
     return (SAMPLE / rel).read_text()
 
 
-def _reader():  # type: ignore[no-untyped-def]
-    from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
-
+def _reader() -> "TreeSitterScopeReader":
     return TreeSitterScopeReader()
 
 

@@ -1,7 +1,7 @@
 """関数・クラスの中身を取り出す（Issue #131）。tree-sitter でその場で読む。"""
 
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
-from tansaku.languages.python.scope import ClassScope, FunctionScope
+from tansaku.languages.python.scope import ClassScope, FunctionScope, Var
 
 SRC = '''\
 import os
@@ -45,7 +45,7 @@ def _reader() -> TreeSitterScopeReader:
     return TreeSitterScopeReader()
 
 
-def _by(items, name):  # type: ignore[no-untyped-def]
+def _by(items: list[Var], name: str) -> Var:
     return next(v for v in items if v.name == name)
 
 
