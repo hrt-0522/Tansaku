@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api, type Course, type CourseChapter } from "../api";
@@ -200,7 +200,7 @@ test("第 0 章は、プロダクトの目的・使い方（章へつなぐ）�
   expect(onChapter).toHaveBeenCalledWith("f2");
 });
 
-test("使える人と、ほかの章で説明した歩の要点を出す（Issue #182）", async () => {
+test("使える人と、ほかの章で説明したステップの要点を出す（Issue #182）", async () => {
   vi.spyOn(api, "chapter").mockResolvedValue({
     ...f2,
     ai: { ...f2.ai!, access: "管理者だけが使えます。" },
@@ -239,4 +239,55 @@ test("コードの欄には、幅と高さを変える仕切りがある（Issue
   render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
   expect(await screen.findByRole("separator", { name: "ステップとコードの幅" })).toHaveAttribute("aria-valuemin", "260");
   expect(screen.getByRole("separator", { name: "コードの高さ" })).toBeInTheDocument();
+});
+
+test("章の終わりに確認の問題を出し、選んで答え合わせをすると正解と見るステップを出す（Issue #224）", async () => {
+  vi.spyOn(api, "chapter").mockResolvedValue({
+    ...f2,
+    checks: [
+      {
+        id: "order-3",
+        kind: "order",
+        prompt: "`create` の中で、`get` の次に呼ばれる関数はどれですか。",
+        choices: ["save", "log", "health"],
+        answer: [1],
+        multi: false,
+        step: 3,
+        explain: "ステップ 2 の `get` のあと、ステップ 3 で `log` が呼ばれます。",
+      },
+      {
+        id: "impact-2",
+        kind: "impact",
+        prompt: "`get` を書き換えると、この章のほかに影響が出る章はどれですか。当てはまるものを全部選んでください。",
+        choices: ["第 3 章 GET /health", "第 9 章 GET /items", "第 7 章 GET /users"],
+        answer: [0, 2],
+        multi: true,
+        step: 2,
+        explain: "`get` は、この章のほかに 2 の章で使われています。",
+      },
+    ],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  expect(await screen.findByRole("heading", { name: "理解を確かめる" })).toBeInTheDocument();
+  expect(screen.getByText("2 問")).toBeInTheDocument();
+  // 選ぶまでは正解を出さない
+  expect(screen.queryByText(/ステップ 3 で/)).not.toBeInTheDocument();
+  const first = screen.getByRole("group", { name: /の次に呼ばれる関数/ });
+  const check = within(first).getByRole("button", { name: "答え合わせ" });
+  expect(check).toBeDisabled();
+  await userEvent.click(within(first).getByRole("radio", { name: "save" }));
+  await userEvent.click(check);
+  expect(within(first).getByText("正解は次のとおりです。")).toBeInTheDocument();
+  expect(within(first).getByText(/ステップ 3 で/)).toBeInTheDocument();
+  expect(within(first).getByRole("button", { name: "ステップ 3 を見る" })).toBeInTheDocument();
+  // 全部選ぶ問題は、当てはまるものをすべて選ぶと正解
+  const second = screen.getByRole("group", { name: /影響が出る章/ });
+  await userEvent.click(within(second).getByRole("checkbox", { name: "第 3 章 GET /health" }));
+  await userEvent.click(within(second).getByRole("checkbox", { name: "第 7 章 GET /users" }));
+  await userEvent.click(within(second).getByRole("button", { name: "答え合わせ" }));
+  expect(within(second).getByText("正解です。")).toBeInTheDocument();
+  expect(screen.getByText("2 問中 1 問正解")).toBeInTheDocument();
+  // やり直せる
+  await userEvent.click(within(first).getByRole("button", { name: "やり直す" }));
+  expect(within(first).queryByText("正解は次のとおりです。")).not.toBeInTheDocument();
 });

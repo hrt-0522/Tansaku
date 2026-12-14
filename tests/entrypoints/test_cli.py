@@ -132,6 +132,24 @@ def test_serve_は_127_0_0_1_でサーバーを立てる(monkeypatch: pytest.Mon
     assert seen["port"] == 9999
 
 
+def test_engine_は置き場と標準入力の見張りを渡して_Engine_を起こす(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tansaku.entrypoints.engine import run as engine_run
+
+    seen: dict[str, object] = {}
+
+    def fake(data_dir: Path, static_dir: Path | None, **kw: object) -> int:
+        seen.update(data_dir=data_dir, static_dir=static_dir, **kw)
+        return 0
+
+    monkeypatch.setattr(engine_run, "run_engine", fake)
+    assert main(["engine", "--data-dir", str(tmp_path), "--watch-stdin"]) == 0
+    assert seen["data_dir"] == tmp_path
+    assert seen["watch_stdin"] is True
+    assert seen["port"] == 0
+
+
 def test_受けない_URL_は_2_で終わる(capsys: pytest.CaptureFixture[str]) -> None:
     code = main(["map", "file:///etc"])
     out = capsys.readouterr()
