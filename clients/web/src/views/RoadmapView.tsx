@@ -3,6 +3,7 @@ import { api, type Roadmap, type RoadmapItem, type RoadmapStep } from "../api";
 import { Loc } from "../components/Loc";
 import { Status, useAsync } from "../useAsync";
 import { useProgress } from "../useProgress";
+import { entryLabel } from "../entryKinds";
 
 // ロードマップの数の名前（docs/design/roadmap.md）。知らないものはそのまま出す
 const METRIC: Record<string, string> = {
@@ -115,7 +116,7 @@ function Item({ step, it, onFlow }: { step: string; it: RoadmapItem; onFlow: (e:
   return (
     <li>
       <span className="item-text">
-        <span className="item-label">{rest.length ? title : it.node_id.split(".").slice(-2).join(".")}</span>
+        <span className="item-label">{rest.length ? entryLabel(title) : it.node_id.split(".").slice(-2).join(".")}</span>
         <span className="mono small muted wrap">{it.node_id}</span>
       </span>
       <Loc file={it.file} line={it.line} />
