@@ -1,5 +1,9 @@
 """関数・クラスの中身を取り出す（Issue #131）。tree-sitter でその場で読む。"""
 
+from typing import Any
+
+import pytest
+
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.languages.python.scope import ClassScope, FunctionScope, Var
 
@@ -230,3 +234,39 @@ def test_複数行にまたがる出口と条件は_1_行にまとめる() -> No
     assert s.blocks[0].label == "if (user is None or not user.ok)"
     assert s.exits[0].text == 'raise HTTPException(status_code=400, detail="Inactive user")'
     assert len(s.exits[1].text) == 80 and s.exits[1].text.endswith("…")
+
+
+def test_同じ中身と範囲なら_2_回目は構文解析しない(monkeypatch: pytest.MonkeyPatch) -> None:
+    """章を開くたびに同じ関数を読み直して遅くならないように（Issue #218）。"""
+    reader = TreeSitterScopeReader()
+    first = reader.inside(SRC, 15, 34)
+    calls: list[int] = []
+    real = reader._parser
+
+    def counting() -> Any:
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(reader, "_parser", counting)
+    again = reader.inside(SRC, 15, 34)
+    assert calls == []
+    assert again is first  # 覚えた答えをそのまま返す（呼ぶ側は書き換えない約束）
+    other = reader.inside(SRC + "\n", 15, 34)
+    assert calls == [1] and other == first
+
+
+def test_同じファイルの別の関数は_構文解析を_1_回で済ませる(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = TreeSitterScopeReader()
+    calls: list[int] = []
+    real = reader._parser
+
+    def counting() -> Any:
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(reader, "_parser", counting)
+    assert reader.inside(SRC, 10, 13) is not None
+    assert reader.inside(SRC, 15, 34) is not None
+    assert calls == [1]

@@ -16,7 +16,8 @@ LLM は使わない（各ステップの説明の文と機能の名前は、後�
 
 from __future__ import annotations
 
-from collections import defaultdict
+import threading
+from collections import OrderedDict, defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
@@ -217,7 +218,33 @@ class _Walker:
         return steps
 
 
+_COURSES_MAX = 8
+_courses: OrderedDict[int, tuple[CodeMap, tuple[Any, ...], Course]] = OrderedDict()
+_courses_lock = threading.Lock()
+
+
+def snapshot(code_map: CodeMap) -> tuple[Any, ...]:
+    """地図の中身の写し。同じ物が並んでいれば等しい（中身を入れ替えたかを安く見分ける）。"""
+    return (tuple(code_map.nodes), tuple(code_map.edges), tuple(code_map.entry_points))
+
+
 def course(code_map: CodeMap) -> Course:
+    """地図から教科書を組み立てる。同じ地図なら前に組み立てたものを返す（Issue #218）。"""
+    snap = snapshot(code_map)
+    with _courses_lock:
+        hit = _courses.get(id(code_map))
+        if hit is not None and hit[0] is code_map and hit[1] == snap:
+            _courses.move_to_end(id(code_map))
+            return hit[2]
+    got = _build(code_map)
+    with _courses_lock:
+        _courses[id(code_map)] = (code_map, snap, got)
+        while len(_courses) > _COURSES_MAX:
+            _courses.popitem(last=False)
+    return got
+
+
+def _build(code_map: CodeMap) -> Course:
     by_id = {n.id: n for n in code_map.nodes}
     cand = candidates(code_map)
     reachable = cand.reachable
