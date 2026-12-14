@@ -9,9 +9,9 @@ test("GitHub の URL も入れられ、source として送る", async () => {
   const create = vi.spyOn(api, "createMap").mockReturnValue(new Promise(() => {}));
   render(<StartView onOpen={() => {}} />);
   await userEvent.type(screen.getByLabelText(/リポジトリの URL またはローカルのフォルダ/), "https://github.com/a/b");
-  await userEvent.click(screen.getByRole("button", { name: "地図を作る" }));
+  await userEvent.click(screen.getByRole("button", { name: "読み込む" }));
   expect(create).toHaveBeenCalledWith("https://github.com/a/b");
-  expect(await screen.findByText(/取り込んで地図を作っています/)).toBeInTheDocument();
+  expect(await screen.findByText(/読み込んでいます/)).toBeInTheDocument();
 });
 
 test("フォルダを選ぶで手元のフォルダを開いてたどり、選んだ場所を入れる", async () => {

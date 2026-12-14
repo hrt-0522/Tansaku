@@ -38,7 +38,7 @@ export function OverviewView({ mapId, onOpen }: Props) {
       <section className="read-sec">
         <h2>② 全体の形</h2>
         <p className="small muted">
-          <Term k="module" />を、<Term k="entry" />と名前の決まりで<Term k="layer" />に分けた図です（プログラム）。上の層が下の層を使うのがふつうの向きです。赤い矢印は、層を飛び越すつながりか、逆向きのつながりで、読むときに気を付けるところです。数字はつながりの本数です。
+          <Term k="module" />を、<Term k="entry" />と名前から<Term k="layer" />に分けた図です。上の層が下の層を使うのがふつうの向きです。赤い矢印は、層を飛び越すつながりか、逆向きのつながりで、読むときに気を付けるところです。数字はつながりの本数です。
         </p>
         <Status s={graph}>
           {(g) => {

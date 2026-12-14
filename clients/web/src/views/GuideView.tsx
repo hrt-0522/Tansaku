@@ -88,13 +88,13 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
         {saveError && <p className="error small">{saveError}</p>}
         {quiz ? (
           <p className="muted">
-            ガイドと同じ 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと地図（プログラムが決まった手順で作った事実）の答えを開いて比べます。
+            ガイドと同じ 6 つの段で、問いに答えます。先に自分の予想を書き、そのあと答えを開いて比べます。
             自分で考えてから確かめると、ただ読むよりも覚えやすくなります。急ぐときは「予想を飛ばして見る」で答えを開けます。
           </p>
         ) : (
           <p className="muted">
             コードを読む手順を 6 つの段にしました。上の段から順に進めると、初めてのリポジトリでも、全体の形から 1 つの機能の中身まで読めるようになっています。
-            段ごとに「この段のねらい」「やり方」「気付くとよいこと」と、プログラムが地図から出した事実を並べています。問題を解きたいときは、左の「問題モード」から同じ段で解けます。
+            段ごとに「この段のねらい」「やり方」「気付くとよいこと」と、このリポジトリで分かることを並べています。問題を解きたいときは、左の「問題モード」から同じ段で解けます。
           </p>
         )}
       </div>
@@ -201,7 +201,7 @@ function Side(p: { n: number; ask?: Ask; facts?: ReactNode; next?: ReactNode }) 
           </details>
           {p.facts && (
             <div className="facts">
-              <span className="pill prog">地図で分かること（プログラム）</span>
+              <span className="pill prog">このリポジトリで分かること</span>
               {p.facts}
             </div>
           )}
@@ -224,13 +224,13 @@ function Question({ ask, question, answer }: { ask: Ask; question: string; answe
       <h3>問い</h3>
       <p>{question}</p>
       <label htmlFor={id} className="small muted">
-        あなたの予想（地図を見る前に書く）
+        あなたの予想（答えを見る前に書く）
       </label>
       <textarea id={id} rows={4} value={ask.text} onChange={(e) => ask.onText(e.target.value)} />
       {!ask.revealed ? (
         <div className="row">
           <button className="primary" disabled={!ask.text.trim()} onClick={ask.onReveal}>
-            地図の答えと比べる
+            答えと比べる
           </button>
           <button className="linklike small" onClick={ask.onReveal}>
             予想を飛ばして見る
@@ -238,7 +238,7 @@ function Question({ ask, question, answer }: { ask: Ask; question: string; answe
         </div>
       ) : (
         <div className="answer-box">
-          <span className="pill prog">地図の答え（プログラム）</span>
+          <span className="pill prog">答え</span>
           {answer}
           <p className="small muted">自分の予想と違うところは、どこで食い違ったかを予想の欄に書き足すと身に付きます。</p>
         </div>
@@ -276,7 +276,7 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
     <Status s={layers}>
       {(v) => (
         <>
-          <p className="small">モジュールの名前と入口から、プログラムが次の層に分けました。右の木にも層を付けました。</p>
+          <p className="small">モジュールの名前と入口から、次の層に分けました。右の木にも層を付けました。</p>
           <ul className="plain">
             {v.layers
               .filter((ly) => ly.modules.length > 0)
@@ -636,7 +636,7 @@ function Step4(p: Step4Props) {
         </div>
         {!p.quiz && (
           <section className="card">
-            <h3>呼ばれる順の木（地図で分かること）</h3>
+            <h3>呼ばれる順の木（このリポジトリで分かること）</h3>
             {tree}
           </section>
         )}
@@ -692,7 +692,7 @@ function Step5(p: {
       <section className="guide-material">
         {!p.quiz && (
           <section className="card">
-            <h3>受け取るもの・頼るもの（地図で分かること）</h3>
+            <h3>受け取るもの・頼るもの（このリポジトリで分かること）</h3>
             {io}
           </section>
         )}
@@ -737,7 +737,7 @@ function Step6(p: { mapId: string; ask: (id: string) => Ask; again: () => void }
       />
       <section className="guide-material">
         {road.loading && <p className="muted small">読み込み中…</p>}
-        {!road.loading && items.length === 0 && <p className="muted">代表の入口に届くテストや見本は、地図にありません。</p>}
+        {!road.loading && items.length === 0 && <p className="muted">代表の入口に届くテストや見本は、見つかりませんでした。</p>}
         <div className="chips" role="group" aria-label="テストと見本">
           {items.map((x) => (
             <button key={x.node_id} className="chip mono" aria-pressed={x.node_id === it?.node_id} onClick={() => setPick(x.node_id)}>

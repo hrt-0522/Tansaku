@@ -57,7 +57,7 @@ function IoBody({ mapId, entry, onFlow, onClear }: Props & { entry: string }) {
       </div>
       <p className="read-lead">この機能に何が入ってきて、どこを通り、何に頼るか（機能の境目）を、上から順に見ます。</p>
       <TermList keys={["entry", "body", "inject", "module", "layer", "reach", "external", "unresolved"]} />
-      <p className="small muted">地図から数えました（プログラム）。返すもの・投げる例外は、まだ地図にありません。</p>
+      <p className="small muted">返すもの・投げる例外は、まだここには出ません。ソースで確かめてください。</p>
       <Status s={s}>{(io) => <IoBodyView io={io} />}</Status>
     </div>
   );

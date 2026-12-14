@@ -20,7 +20,7 @@ export const GLOSSARY: Record<TermKey, { word: string; short: string; long: stri
   entry: {
     word: "入口",
     short: "外から最初に呼ばれる関数",
-    long: "プログラムの外から、最初に呼ばれる関数です。たとえば Web の URL を受ける関数や、コマンドの main です。機能はここから始まるので、入口から読むと、その機能の流れを頭から追えます。",
+    long: "このコードの外から、最初に呼ばれる関数です。たとえば Web の URL を受ける関数や、コマンドの main です。機能はここから始まるので、入口から読むと、その機能の流れを頭から追えます。",
   },
   calls: {
     word: "呼ぶ",
@@ -45,7 +45,7 @@ export const GLOSSARY: Record<TermKey, { word: string; short: string; long: stri
   unresolved: {
     word: "結べない",
     short: "呼び先の関数を、決められなかった呼び出し",
-    long: "書き方から、どの関数を呼んでいるかをプログラムが決められなかった呼び出しです。たとえば型の分からない変数のメソッドを呼んでいるときです。ここは自分でコードを読んで確かめます。",
+    long: "書き方だけでは、どの関数を呼んでいるか分からない呼び出しです。たとえば型の分からない変数のメソッドを呼んでいるときです。ここは自分でコードを読んで確かめます。",
   },
   candidate: {
     word: "候補",

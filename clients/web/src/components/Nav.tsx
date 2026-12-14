@@ -7,7 +7,7 @@ export const GUIDE = { id: "guide" as ViewId, label: "ロードマップ", sub: 
 export const NAV: { id: ViewId; label: string; sub: string }[] = [
   { id: "arch", label: "アーキテクチャと責務", sub: "層と、モジュールの役目" },
   { id: "features", label: "機能一覧", sub: "見たい機能を選ぶ" },
-  { id: "entries", label: "エントリーポイント", sub: "機械的に洗い出した入口" },
+  { id: "entries", label: "エントリーポイント", sub: "このコードの入口をすべて" },
   { id: "flow", label: "処理フローの追跡", sub: "入口からの流れを段で" },
   { id: "io", label: "入出力と依存関係", sub: "何を受け、何を返し、何に頼るか" },
   { id: "roadmap", label: "入口のえらび方", sub: "少ない入口で多くを覆う順" },
@@ -74,7 +74,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         aria-current={current === "settings" ? "page" : undefined}
         onClick={() => onSelect("settings")}
       >
-        <span className="nav-label">設定（LLM の認証）</span>
+        <span className="nav-label">設定（Claude とつなぐ）</span>
       </button>
       <p className="nav-foot">
         迷ったら「ロードマップ」の第 0 章から。

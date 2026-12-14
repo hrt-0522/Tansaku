@@ -29,7 +29,7 @@ test("聞くと、今見ているものを添えて送り、答えに AI の印�
   expect(screen.getByText("何を呼ぶ？")).toBeInTheDocument();
   expect(screen.getByText("AI の言葉")).toBeInTheDocument();
   expect(screen.getByText("crud.py:3")).toBeInTheDocument();
-  expect(screen.getByText(/地図に無い/)).toBeInTheDocument();
+  expect(screen.getByText(/見当たらない/)).toBeInTheDocument();
   expect(screen.getByText(/使った問い合わせ 1/)).toBeInTheDocument();
   expect(screen.getByLabelText("質問")).toHaveValue("");
 });
@@ -66,7 +66,7 @@ test("認証がまだ無いときは、初めから案内を出し、入力を�
   vi.spyOn(api, "llm").mockResolvedValue({ configured: false, kind: null, last4: null });
   const settings = vi.fn();
   render(<ChatPane mapId="m" label="x" context={ctx} onSettings={settings} />);
-  expect(await screen.findByText(/LLM の認証がまだ入っていません/)).toBeInTheDocument();
+  expect(await screen.findByText(/まだ Claude とつながっていません/)).toBeInTheDocument();
   expect(screen.getByLabelText("質問")).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "設定を開く" }));
   expect(settings).toHaveBeenCalled();

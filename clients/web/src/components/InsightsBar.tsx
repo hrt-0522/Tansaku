@@ -114,11 +114,11 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
         </p>
         <ul className="small">
           <li>コードの中身も読ませる：説明がくわしくなります。ソースが Claude（Anthropic）に送られます。</li>
-          <li>地図の情報だけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
+          <li>名前とつながりだけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
         </ul>
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, false))}>
-            地図の情報だけで作る
+            名前とつながりだけで作る
           </button>
           <button className="secondary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, true))}>
             コードの中身も Claude に読ませて作る
@@ -171,7 +171,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       <div className="insights-bar" role="status">
         {noKey ? (
           <>
-            <span>AI の解説を作るには、LLM の認証（setup token か API キー）が要ります。</span>
+            <span>AI の解説を作るには、設定で Claude とつなぐ（setup token か API キーを入れる）ことが要ります。</span>
             {settings}
           </>
         ) : (
@@ -200,7 +200,7 @@ export function AiNote({ title, unverified = [], children }: { title: string; un
       {children}
       {unverified.length > 0 && (
         <p className="small ai-unverified">
-          地図で確かめられなかった名前：<span className="mono">{unverified.join("、")}</span>（AI の書き違いかもしれません）
+          このリポジトリに見当たらない名前：<span className="mono">{unverified.join("、")}</span>（AI の書き違いかもしれません）
         </p>
       )}
     </div>
