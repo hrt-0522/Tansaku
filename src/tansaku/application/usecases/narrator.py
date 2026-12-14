@@ -10,9 +10,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from typing import Any
 
@@ -42,6 +43,7 @@ README_LINES = 150
 MAX_ENTRIES = 60
 MAX_CLASSES = 20
 MAX_TURNS = 4
+CONCURRENCY = 4  # 同時に頼む章の数（Issue #191）
 RETRIES = 1
 _READMES = ("README.md", "README.rst", "README.txt", "README")
 
@@ -269,55 +271,86 @@ async def narrate(
     names = feature_names or {}
     chapters = [ch for ch in c.chapters if ch.kind == "feature"]
     known = D.known_names(code_map)
-    asked = reused = retried = 0
     total = len(chapters) + 1
 
+    stats = {"asked": 0, "reused": 0, "retried": 0}
+    finished = 0
+    gate = asyncio.Semaphore(CONCURRENCY)
+
+    def done() -> None:
+        nonlocal finished
+        finished += 1
+        if on_chapter is not None:
+            on_chapter(finished, total)
+
+    async def ask(
+        kind: str,
+        key: str,
+        digest: str,
+        rules: str,
+        task: dict[str, Any],
+        schema: dict[str, Any],
+        check: Callable[[Any, bool], N.Checked],
+    ) -> None:
+        async with gate:
+            got, again = await _ask(model, env, rules, task, schema, check)
+        stats["retried"] += again
+        stats["asked"] += 1
+        if got.value is not None:
+            store.put(kind, key, digest, N.to_json(got))  # 置き場へは await の外で 1 つずつ書く
+        done()
+
+    jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
     digest = _digest(book, read is not None)
     if store.get("book", _key(repo, "book"), digest) is not None:
-        reused += 1
+        stats["reused"] += 1
+        done()
     else:
         entries = {e["id"] for e in book["entries"]}
         classes = {x["id"] for x in book["classes"]}
-        got, again = await _ask(
-            model,
-            env,
-            P.BOOK_RULES,
-            book,
-            P.book_schema(),
-            lambda raw, final: N.check_book(raw, entries, classes, known, final=final),
+        jobs.append(
+            ask(
+                "book",
+                _key(repo, "book"),
+                digest,
+                P.BOOK_RULES,
+                book,
+                P.book_schema(),
+                lambda raw, final: N.check_book(raw, entries, classes, known, final=final),
+            )
         )
-        retried += again
-        asked += 1
-        if got.value is not None:
-            store.put("book", _key(repo, "book"), digest, N.to_json(got))
-    if on_chapter is not None:
-        on_chapter(1, total)
 
     parts = {p.id: names.get(p.id, p.name) for p in c.parts}
-    for i, ch in enumerate(chapters, start=2):
+    for ch in chapters:
         assert ch.entry is not None
         pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""))
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
         if store.get("chapter", key, digest) is not None:
-            reused += 1
+            stats["reused"] += 1
+            done()
         elif pack["asked"]:
             want = pack["asked"]
-            got, again = await _ask(
-                model,
-                env,
-                P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP,
-                pack,
-                P.chapter_schema(),
-                lambda raw, final, want=want: N.check_chapter(raw, want, known, final=final),  # type: ignore[misc]
+            jobs.append(
+                ask(
+                    "chapter",
+                    key,
+                    digest,
+                    P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP,
+                    pack,
+                    P.chapter_schema(),
+                    lambda raw, final, want=want: N.check_chapter(raw, want, known, final=final),  # type: ignore[misc]
+                )
             )
-            retried += again
-            asked += 1
-            if got.value is not None:
-                store.put("chapter", key, digest, N.to_json(got))
-        if on_chapter is not None:
-            on_chapter(i, total)
+        else:
+            done()
+    # 同時に CONCURRENCY まで頼む。1 つが落ちても、ほかの章は作り終えて残す。落ちたものは最後に知らせる
+    results = await asyncio.gather(*jobs, return_exceptions=True)
+    for r in results:
+        if isinstance(r, BaseException):
+            raise r
+    asked, reused, retried = stats["asked"], stats["reused"], stats["retried"]
     return {"chapters": len(chapters), "asked": asked, "reused": reused, "retried": retried}
 
 

@@ -354,7 +354,8 @@ def test_章が足りなければ_済ではなく途中まで(code_map: CodeMap)
     view = uc.view(code_map, store, repo=REPO, read=_read)
     assert view["status"] == "partial"
     assert view["chapters"]["done"] < view["chapters"]["total"]
-    assert view["chapters"]["done"] == 2  # 本の前半と 1 章
+    # 落ちた 1 章のほかは、同時に頼んだ分も作り終えて残る
+    assert view["chapters"]["done"] == view["chapters"]["total"] - 1
     # 前の仕事が「済」で終わったと覚えていても、章が足りなければ途中まで
     assert uc.view(code_map, store, repo=REPO, read=_read, status="done")["status"] == "partial"
     # 落ちたと覚えているときは、落ちたまま
