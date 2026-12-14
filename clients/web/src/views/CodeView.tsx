@@ -75,7 +75,7 @@ function FileTree({ items, current, onOpen }: { items: FileEntry[]; current?: st
 
 function DirView({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number; current?: string; onOpen: (p: string) => void; open: boolean }) {
   return (
-    <ul className="ftree">
+    <ul className={depth > 0 ? "ftree nested" : "ftree"}>
       {dir.dirs.map((d) => (
         <Folder key={d.path} dir={d} depth={depth} current={current} onOpen={onOpen} open={open || (!!current && current.startsWith(d.path))} />
       ))}
@@ -83,7 +83,7 @@ function DirView({ dir, depth, current, onOpen, open }: { dir: Dir; depth: numbe
         <li key={f.path}>
           <button
             className={`fitem${f.path === current ? " current" : ""}${f.aside ? " aside" : ""}`}
-            style={{ paddingLeft: 8 + depth * 14 }}
+            aria-current={f.path === current ? "true" : undefined}
             title={f.path}
             onClick={() => onOpen(f.path)}
           >
@@ -102,8 +102,15 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
   }, [open]);
   return (
     <li>
-      <button className="fdir" style={{ paddingLeft: 8 + depth * 14 }} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
-        {isOpen ? "▾" : "▸"} {dir.name}/
+      <button
+        className={`fdir${current?.startsWith(dir.path) ? " has-current" : ""}`}
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+      >
+        <span className="twisty" aria-hidden="true">
+          {isOpen ? "▾" : "▸"}
+        </span>
+        {dir.name}
       </button>
       {isOpen && <DirView dir={dir} depth={depth + 1} current={current} onOpen={onOpen} open={open} />}
     </li>
@@ -169,8 +176,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
           <button className="icon-btn" onClick={() => history.forward()} aria-label="進む" title="進む">
             →
           </button>
-          <span className="mono small wrap">{file}</span>
-          {outline.data && <span className="small muted">{outline.data.module}</span>}
+          <Crumbs file={file} outline={outline.data} cursor={cursor} onGo={(l) => onGo(file, l)} />
         </div>
         <div className="code-body" ref={box} onClick={onClick}>
           <Status s={src}>
@@ -204,6 +210,43 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
         )}
       </aside>
     </>
+  );
+}
+
+// パンくず（Issue #135）：フォルダ › ファイル › クラス › メソッド。今いる行を含む定義を、外から順に
+function Crumbs({ file, outline, cursor, onGo }: { file: string; outline?: Outline; cursor?: number; onGo: (line: number) => void }) {
+  const parts = file.split("/");
+  const n = cursor ?? 0;
+  const chain = (outline?.defs ?? [])
+    .filter((d) => n >= d.line && n <= d.line_end)
+    .sort((a, b) => a.line - b.line || b.line_end - a.line_end);
+  return (
+    <nav className="crumbs" aria-label="今いる場所">
+      {parts.slice(0, -1).map((p, i) => (
+        <span key={i} className="crumb dir">
+          {p}
+          <span className="sep" aria-hidden="true">
+            ›
+          </span>
+        </span>
+      ))}
+      <button className="crumb file linklike" onClick={() => onGo(1)} title={file}>
+        {parts[parts.length - 1]}
+      </button>
+      {chain.map((d) => (
+        <span key={d.id} className="crumb">
+          <span className="sep" aria-hidden="true">
+            ›
+          </span>
+          <button className={`linklike crumb-def ${d.kind}`} onClick={() => onGo(d.line)} title={`${d.id}（${d.line} 行）`}>
+            <span className="sym" aria-hidden="true">
+              {d.kind === "class" ? "C" : "ƒ"}
+            </span>
+            {d.name}
+          </button>
+        </span>
+      ))}
+    </nav>
   );
 }
 
