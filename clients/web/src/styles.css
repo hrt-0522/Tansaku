@@ -406,3 +406,18 @@ span.mod-file { color: #6b7280; cursor: default; }
 /* 概要（Issue #137） */
 .overview-graph { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
 .start-at { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+/* コードを読む：パンくずと、ファイルの木の階層の線（Issue #135） */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 13px; min-width: 0; color: var(--muted); }
+.crumb { display: inline-flex; align-items: center; gap: 4px; }
+.crumb .sep { color: #b5b5ae; margin: 0 2px; }
+.crumb.file { color: var(--ink); font-weight: 600; font-family: var(--mono, monospace); background: none; border: 0; padding: 0; }
+.crumb-def { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono, monospace); color: var(--ink2); }
+.crumb-def .sym { font-size: 11px; width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 4px; font-weight: 700; }
+.crumb-def.class .sym { background: #efe6fb; color: #6a3fb5; }
+.crumb-def.function .sym { background: #e6effb; color: #23529e; }
+.ftree.nested { margin-left: 11px; padding-left: 6px; border-left: 1px solid #e3e3de; }
+.ftree.nested:hover { border-left-color: #c9c9c2; }
+.fdir .twisty { display: inline-block; width: 14px; color: var(--muted); }
+.fdir.has-current { font-weight: 600; }
+.fitem { padding-left: 22px; }
+.fitem.current { box-shadow: inset 2px 0 0 var(--accent); }
