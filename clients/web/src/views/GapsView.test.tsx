@@ -19,3 +19,11 @@ test("結べない呼び出しを、理由の説明と場所つきで出し、�
   await userEvent.click(screen.getByRole("button", { name: /svc.py:15/ }));
   expect(go).toHaveBeenCalledWith("app/svc.py", 15);
 });
+
+test("届かない関数は手がかりごとにまとめ、手がかりの文は 1 回だけ出す（Issue #163）", async () => {
+  const u = (n: string) => ({ node_id: `app.mod.${n}`, hint: "no_inbound", file: "app/mod.py", line: 3 });
+  vi.spyOn(api, "unreachable").mockResolvedValue({ total: 3, offset: 0, limit: 50, items: [u("a"), u("b"), u("c")] } as never);
+  render(<GapsView mapId="m" tab="unreached" onTab={() => {}} onGo={() => {}} />);
+  expect(await screen.findAllByText(/この関数を呼ぶところがありません/)).toHaveLength(1);
+  expect(screen.getByText("mod.a")).toBeInTheDocument();
+});

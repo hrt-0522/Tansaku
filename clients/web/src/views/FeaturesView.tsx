@@ -1,6 +1,26 @@
 import { useState } from "react";
 import { api, type Feature } from "../api";
 import { Status, useAsync } from "../useAsync";
+import { frameworkLabel } from "../entryKinds";
+
+// 同じモジュールが種類ちがいで 2 つ出ることがある（pyproject のコマンドと __main__ など）。1 行にまとめる。
+function merge(items: Feature[]): (Feature & { kinds: string[] })[] {
+  const by = new Map<string, Feature & { kinds: string[] }>();
+  for (const f of items) {
+    const k = `${f.module}|${f.aside}`;
+    const cur = by.get(k);
+    const label = frameworkLabel(f.framework);
+    if (!cur) by.set(k, { ...f, entries: [...new Set(f.entries)], kinds: [label] });
+    else {
+      cur.entries = [...new Set([...cur.entries, ...f.entries])];
+      cur.reach = Math.max(cur.reach, f.reach);
+      if (!cur.kinds.includes(label)) cur.kinds.push(label);
+      if (f.named_by === "llm") Object.assign(cur, { name: f.name, named_by: f.named_by });
+    }
+  }
+  return [...by.values()];
+}
+const short = (m: string) => m.split(/[./]/).slice(-2).join(".");
 
 // 機能は表で出す。本体を上に、届く関数の多い順。テスト・見本・スパイクは畳んでおく
 const byReach = (a: Feature, b: Feature) => b.reach - a.reach || a.module.localeCompare(b.module);
@@ -10,8 +30,9 @@ export function FeaturesView({ mapId, onFlow }: { mapId: string; onFlow: (entry:
   return (
     <Status s={s}>
       {(page) => {
-        const main = page.items.filter((f) => !f.aside).sort(byReach);
-        const aside = page.items.filter((f) => f.aside).sort(byReach);
+        const all = merge(page.items);
+        const main = all.filter((f) => !f.aside).sort(byReach);
+        const aside = all.filter((f) => f.aside).sort(byReach);
         const entries = page.items.reduce((n, f) => n + f.entries.length, 0);
         return (
           <>
@@ -36,7 +57,9 @@ export function FeaturesView({ mapId, onFlow }: { mapId: string; onFlow: (entry:
   );
 }
 
-function FeatureTable({ label, items, onFlow }: { label: string; items: Feature[]; onFlow: (e: string) => void }) {
+type Row = Feature & { kinds: string[] };
+
+function FeatureTable({ label, items, onFlow }: { label: string; items: Row[]; onFlow: (e: string) => void }) {
   const [open, setOpen] = useState<string>();
   if (items.length === 0) return <p className="muted small">{label}はありません。</p>;
   return (
@@ -61,18 +84,18 @@ function FeatureTable({ label, items, onFlow }: { label: string; items: Feature[
   );
 }
 
-function FeatureRow({ f, open, onOpen, onFlow }: { f: Feature; open: boolean; onOpen: () => void; onFlow: (e: string) => void }) {
+function FeatureRow({ f, open, onOpen, onFlow }: { f: Row; open: boolean; onOpen: () => void; onFlow: (e: string) => void }) {
   return (
     <>
       <tr>
         <td>
-          <span className="feature-name">{f.name}</span>
+          <span className="feature-name">{f.named_by === "llm" ? f.name : short(f.module)}</span>
           {f.named_by === "llm" && <span className="pill ai">AI が付けた名前</span>}
           <span className="mono small muted wrap block">{f.module}</span>
         </td>
         <td className="num">{f.entries.length}</td>
         <td className="num">{f.reach}</td>
-        <td className="small">{f.framework}</td>
+        <td className="small">{f.kinds.join("・")}</td>
         <td className="nowrap">
           {f.entries.length === 1 ? (
             <button className="linklike small" onClick={() => onFlow(f.entries[0])}>

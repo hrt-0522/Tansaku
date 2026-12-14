@@ -29,3 +29,16 @@ test("本体の機能を届く関数の多い順に出し、テスト・見本�
   expect(within(table).queryByText("x")).not.toBeInTheDocument();
   expect(screen.getByText("テスト・見本・スパイク 1", { selector: "summary" })).toBeInTheDocument();
 });
+
+test("同じモジュールの行は 1 つにまとめ、種類は使う人の言葉で出す（Issue #163）", async () => {
+  const a = { ...f("app.cli.main", 5, false), id: "a", framework: "project_scripts", entries: ["app.cli.main"] };
+  const b = { ...f("app.cli.main", 5, false), id: "b", framework: "script", entries: ["app.cli.main"] };
+  const w = { ...f("app.api", 9, false), id: "w", framework: "fastapi" };
+  vi.spyOn(api, "features").mockResolvedValue({ total: 3, offset: 0, limit: null, items: [a, b, w] });
+  render(<FeaturesView mapId="m" onFlow={() => {}} />);
+  const table = await screen.findByRole("table", { name: "本体の機能" });
+  expect(within(table).getAllByRole("row").slice(1)).toHaveLength(2);
+  expect(within(table).getByText("Web API")).toBeInTheDocument();
+  expect(within(table).getByText(/コマンド/)).toBeInTheDocument();
+  expect(within(table).queryByText(/project_scripts|fastapi/)).not.toBeInTheDocument();
+});

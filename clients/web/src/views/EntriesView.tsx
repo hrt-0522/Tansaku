@@ -1,3 +1,4 @@
+import { frameworkLabel, kindLabel } from "../entryKinds";
 import { useEffect, useState } from "react";
 import { api, type Entry, type MapHead } from "../api";
 import { Loc } from "../components/Loc";
@@ -27,10 +28,10 @@ export function EntriesView({ head, onFlow }: { head: MapHead; onFlow: (entry: s
         <p className="muted">このコードで、外から最初に呼ばれる関数の一覧です。読みたい機能の入口を選ぶと、そこからの流れを追えます。</p>
         <TermList keys={["entry", "reach"]} />
       </div>
-      <div className="chips" role="group" aria-label="フレームワーク">
+      <div className="chips" role="group" aria-label="入口の種類">
         {frameworks.map((f) => (
           <button key={f} className="chip" aria-pressed={f === fw} onClick={() => setFw(f)}>
-            {f} <strong>{head.summary.frameworks[f]}</strong>
+            {frameworkLabel(f)} <strong>{head.summary.frameworks[f]}</strong>
           </button>
         ))}
       </div>
@@ -48,7 +49,7 @@ export function EntriesView({ head, onFlow }: { head: MapHead; onFlow: (entry: s
           <tbody>
             {items.map((e) => (
               <tr key={e.node_id}>
-                <td className="small">{e.kind}</td>
+                <td className="small">{kindLabel(e.kind)}</td>
                 <td className={`mono method ${e.method ?? ""}`}>{e.method}</td>
                 <td className="mono">{e.path}</td>
                 <td>

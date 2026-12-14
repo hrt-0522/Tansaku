@@ -89,13 +89,16 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
           page.items.length > 0 && (
             <section>
               <h2>読み込んだリポジトリ</h2>
-              <ul className="plain">
+              <ul className="map-cards">
                 {page.items.map((m) => (
                   <li key={m.id}>
-                    <button className="linklike" onClick={() => onOpen(m)}>
-                      {m.name}
-                    </button>{" "}
-                    <span className="mono muted small wrap">{m.root}</span>
+                    <button className="map-card" onClick={() => onOpen(m)} title={m.root}>
+                      <span className="map-name">{m.name}</span>
+                      <span className="map-meta">
+                        ファイル {m.summary.files}・関数 {m.summary.nodes.function ?? 0}・入口 {m.summary.entry_points}
+                      </span>
+                      <span className="map-root mono">{m.root}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
