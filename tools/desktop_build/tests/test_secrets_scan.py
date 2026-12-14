@@ -26,7 +26,7 @@ def test_バイナリの中の_GitHub_のトークンも見つける(tmp_path: P
 
 
 def test_秘密鍵を見つける(tmp_path: Path) -> None:
-    (tmp_path / "k.txt").write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nxx\n")
+    (tmp_path / "k.txt").write_text("-----BEGIN " + "OPENSSH PRIVATE KEY-----\nxx\n")
     assert [f.kind for f in scan(tmp_path)] == ["秘密鍵"]
 
 
