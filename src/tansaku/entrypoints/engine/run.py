@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import socket
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +34,17 @@ class Lines(Protocol):
 
 
 ALREADY_RUNNING = 3
+
+
+def exit_now(code: int) -> None:
+    """プロセスを今すぐ終える（Issue #240）。
+
+    キーチェーンの許可の窓などで返ってこない作業のスレッドが残っていても、待たない。
+    札（engine.json）は run_engine が先に消している。
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 def _say(out: TextIO, **event: object) -> None:

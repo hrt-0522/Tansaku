@@ -32,7 +32,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 - `/api` は起動ごとの合い言葉が要る：`Authorization: Bearer <token>` か、クッキー `tansaku_session`。無ければ 401（`unauthorized`）
 - `GET /session?token=<token>`：合い言葉をクッキー（HttpOnly・SameSite=Strict）にして `/` へ 303 で送る。Desktop の窓が最初に開く
 - `Host` が `127.0.0.1:<番号>`・`localhost:<番号>` でなければ 421（`wrong_host`）
-- `--watch-stdin` なら、標準入力が閉じたら止まる（Desktop が終わった・落ちた）。止める合図（標準入力が閉じた・SIGTERM）から 5 秒で終わらない処理があっても待たず、`engine.json` を消して終わる（Issue #238）
+- `--watch-stdin` なら、標準入力が閉じたら止まる（Desktop が終わった・落ちた）。止める合図（標準入力が閉じた・SIGTERM）から 5 秒で終わらない処理があっても待たず、`engine.json` を消して終わる（Issue #238）。止まったあとは、返ってこない作業（キーチェーンの許可の窓を待つ読み出しなど）が残っていても待たずにプロセスを終える（Issue #240）
 - `tansaku serve` には合い言葉も Host の検査も無い（開発用）
 
 ## 2. 操作
