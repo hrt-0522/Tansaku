@@ -166,7 +166,7 @@ def test_多くのスレッドから同時に読んでも落ちない() -> None:
 
     def one(_: int) -> int:
         got = reader.inside(text, 1, end)
-        assert got is not None
+        assert isinstance(got, FunctionScope)
         return len(got.exits)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
