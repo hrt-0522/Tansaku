@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from "react";
 import { api, type FlowRow, type FlowView as Flow } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
-import { Loc, OpenCode } from "../components/Loc";
+import { Loc, OpenCode, Title } from "../components/Loc";
 import { buildFlowTree } from "../flowTree";
 import type { Zoom } from "../route";
 import { Status, useAsync } from "../useAsync";
@@ -29,6 +29,7 @@ type Props = {
   onZoom: (z: Zoom) => void;
   onPick: (entry: string) => void;
   onSource?: (file: string, line: number) => void; // ガイドでは、押すと横にソースを出す
+  onClear?: () => void; // 入口を変える（一覧に戻る）
   bare?: boolean; // ガイドの中に置くときは見出しを出さない
 };
 
@@ -46,18 +47,25 @@ export function FlowView(props: Props) {
   return <FlowBody {...props} entry={props.entry} />;
 }
 
-function FlowBody({ mapId, entry, zoom, onZoom, onSource, bare }: Props & { entry: string }) {
+function FlowBody({ mapId, entry, zoom, onZoom, onSource, onClear, bare }: Props & { entry: string }) {
   const [external, setExternal] = useState(false);
   const s = useAsync(() => api.flow(mapId, entry, { zoom, external }), [mapId, entry, zoom, external]);
   return (
-    <>
-      <div className="flow-head">
-        {!bare && (
-          <div>
-            <span className="small muted">入口</span>
-            <h1 className="mono">{entry}</h1>
+    <div className={bare ? undefined : "read-page"}>
+      {!bare && (
+        <>
+          <div className="read-head">
+            <Title entry={entry} />
+            {onClear && (
+              <button className="secondary small" onClick={onClear}>
+                入口を変える
+              </button>
+            )}
           </div>
-        )}
+          <p className="read-lead">この入口から、何がどの順で呼ばれるかを、木でたどります。</p>
+        </>
+      )}
+      <div className="flow-head">
         <div className="segmented" role="group" aria-label="段">
           {ZOOMS.map((z) => (
             <button key={z.z} aria-pressed={zoom === z.z} disabled={!z.ready} title={z.note} onClick={() => onZoom(z.z)}>
@@ -65,10 +73,10 @@ function FlowBody({ mapId, entry, zoom, onZoom, onSource, bare }: Props & { entr
             </button>
           ))}
         </div>
+        <span className="small muted">{ZOOMS.find((z) => z.z === zoom)?.note}</span>
       </div>
-      <p className="small muted">{ZOOMS.find((z) => z.z === zoom)?.note}</p>
       <Status s={s}>{(flow) => <FlowTree flow={flow} external={external} setExternal={setExternal} onSource={onSource} />}</Status>
-    </>
+    </div>
   );
 }
 
@@ -76,6 +84,33 @@ type TreeProps = { flow: Flow; external: boolean; setExternal: (b: boolean) => v
 
 function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
   const lines = useMemo(() => buildFlowTree(flow.entry.id, flow.rows), [flow]);
+  // 中を持つ行と、その中の行の数。はじめは入口の直下だけを見せ、ほかは畳む（Issue #133）
+  const kids = useMemo(() => {
+    const n = lines.map(() => 0);
+    lines.forEach((l, i) => {
+      for (let j = i + 1; j < lines.length && lines[j].indent > l.indent; j++) n[i]++;
+    });
+    return n;
+  }, [lines]);
+  const [openSet, setOpenSet] = useState<Set<number>>(() => new Set());
+  const toggle = (i: number) =>
+    setOpenSet((o) => {
+      const next = new Set(o);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+  const shown = useMemo(() => {
+    const out: number[] = [];
+    let hideBelow = Infinity; // この字下げより深い行は隠す
+    lines.forEach((l, i) => {
+      if (l.indent > hideBelow) return;
+      hideBelow = Infinity;
+      out.push(i);
+      if (kids[i] > 0 && !openSet.has(i)) hideBelow = l.indent;
+    });
+    return out;
+  }, [lines, kids, openSet]);
   const ctx = useContext(OpenCode);
   const open = onSource ?? ctx;
   const folded = flow.collapsed.external ?? 0;
@@ -85,6 +120,14 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
       <div className="chips">
         <Loc file={flow.entry.file} line={flow.entry.line} onOpen={onSource} />
         <span className="pill">つながり {lines.length}</span>
+        <span className="tree-tools">
+          <button className="chip" onClick={() => setOpenSet(new Set(kids.flatMap((k, i) => (k > 0 ? [i] : []))))}>
+            すべて開く
+          </button>
+          <button className="chip" onClick={() => setOpenSet(new Set())}>
+            すべて畳む
+          </button>
+        </span>
         {flow.zoom === 1 && flow.hidden > 0 && <span className="pill">段 1 で隠した {flow.hidden}</span>}
         {(folded > 0 || external) && flow.zoom === 2 && (
           <button className="chip" aria-pressed={external} onClick={() => setExternal(!external)}>
@@ -94,7 +137,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
       </div>
       <p className="small muted">
         上から、呼ばれる順に並べています。字下げは「その上の関数の中で呼ぶ」ことを表します。番号は、同じ関数の中で何番目に呼ぶかです。
-        名前を押すとその関数の定義を、「〜行目で呼ぶ」を押すと呼んでいる場所を開きます。
+        はじめは入口が直接呼ぶものだけを出しています。「▸」を押すと、その関数の中で呼ぶものが開きます。名前を押すとその関数の定義を、右の「〜行目」を押すと呼んでいる場所を開きます。
       </p>
       <div className="flow ctree">
         <div className="ctree-root">
@@ -103,12 +146,25 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
             {flow.entry.name}
           </button>
         </div>
-        {lines.map((l, i) => {
+        {shown.map((i) => {
+          const l = lines[i];
           const caller = l.row.via ?? l.row.src;
           const src = flow.nodes[caller];
           const dst = l.row.dst ? flow.nodes[l.row.dst] : undefined;
           return (
             <div key={i} className={`flow-row ctree-row ${l.row.status}`} style={{ marginLeft: 12 + l.indent * 28 }}>
+              {kids[i] > 0 ? (
+                <button
+                  className="twist"
+                  aria-expanded={openSet.has(i)}
+                  aria-label={`${l.row.dst ? short(l.row.dst) : l.row.raw} の中を${openSet.has(i) ? "畳む" : "開く"}`}
+                  onClick={() => toggle(i)}
+                >
+                  {openSet.has(i) ? "▾" : "▸"} {kids[i]}
+                </button>
+              ) : (
+                <span className="twist-pad" />
+              )}
               <span className="call-no">{l.no}</span>
               <span className={`kind ${l.row.kind}`}>{KIND[l.row.kind] ?? l.row.kind}</span>
               {dst && open ? (
@@ -125,10 +181,14 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
                 </span>
               )}
               {l.row.origin === "llm" && <span className="pill ai">AI の候補</span>}
-              <span className="spacer" />
               {src && (
-                <button className="linklike small muted" onClick={() => open?.(src.file, l.row.line)} title={`${src.file}:${l.row.line}`}>
-                  ← {name(caller)} の {l.row.line} 行目で呼ぶ
+                <button
+                  className="linklike small muted nowrap"
+                  onClick={() => open?.(src.file, l.row.line)}
+                  title={`${name(caller)} の ${l.row.line} 行目で呼ぶ（${src.file}:${l.row.line}）`}
+                  aria-label={`${name(caller)} の ${l.row.line} 行目で呼ぶ`}
+                >
+                  {l.row.line} 行目
                   {l.row.via ? `（経由 ${short(l.row.via)}）` : ""}
                 </button>
               )}

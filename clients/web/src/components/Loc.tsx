@@ -20,3 +20,14 @@ export function Loc({ file, line, onOpen }: { file: string; line: number; onOpen
     </button>
   );
 }
+
+// 入口の見出し：関数の名前を大きく、場所（点の id）を小さく出す（Issue #133）
+export function Title({ entry }: { entry: string }) {
+  return (
+    <div className="read-title">
+      <span className="small muted">入口</span>
+      <h1 className="mono">{entry.split(".").slice(-1)[0]}</h1>
+      <span className="mono small muted">{entry}</span>
+    </div>
+  );
+}

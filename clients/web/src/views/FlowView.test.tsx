@@ -42,7 +42,45 @@ test("流れの木は、呼ぶ元の下に呼ぶ順の番号を付け、名前�
   const open = vi.fn();
   render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} onSource={open} />);
   expect(await screen.findByText("1")).toHaveClass("call-no");
-  expect(screen.getByText(/r の 3 行目で呼ぶ/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /r の 3 行目で呼ぶ/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "crud.c" }));
   expect(open).toHaveBeenCalledWith("a.py", 1);
+});
+
+function deep(): Flow {
+  const r = (src: string, dst: string, line: number) => ({ depth: 1, src, via: null, dst, kind: "calls", status: "resolved", reason: null, raw: null, line, origin: "program", confidence: null });
+  return {
+    entry: node("app.api.r"),
+    zoom: 2,
+    hidden: 0,
+    collapsed: {},
+    rows: [r("app.api.r", "app.svc.a", 3), r("app.svc.a", "app.crud.b", 5), r("app.crud.b", "app.db.c", 7)],
+    nodes: { "app.api.r": node("app.api.r"), "app.svc.a": node("app.svc.a"), "app.crud.b": node("app.crud.b"), "app.db.c": node("app.db.c") },
+  };
+}
+
+test("何が分かるページかを 1 文で言う", async () => {
+  vi.spyOn(api, "flow").mockResolvedValue(deep());
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
+  expect(await screen.findByText(/この入口から、何がどの順で呼ばれるか/)).toBeInTheDocument();
+});
+
+test("木は入口から 1 段だけ開いておき、畳んだところは押すと開く", async () => {
+  vi.spyOn(api, "flow").mockResolvedValue(deep());
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
+  expect(await screen.findByText("svc.a")).toBeInTheDocument();
+  expect(screen.queryByText("crud.b")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /svc\.a の中を開く/ }));
+  expect(screen.getByText("crud.b")).toBeInTheDocument();
+  expect(screen.queryByText("db.c")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "すべて開く" }));
+  expect(screen.getByText("db.c")).toBeInTheDocument();
+});
+
+test("入口を変えるで、一覧に戻る", async () => {
+  vi.spyOn(api, "flow").mockResolvedValue(deep());
+  const clear = vi.fn();
+  render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} onClear={clear} />);
+  await userEvent.click(await screen.findByRole("button", { name: "入口を変える" }));
+  expect(clear).toHaveBeenCalled();
 });

@@ -114,10 +114,17 @@ export function App() {
               zoom={route.zoom}
               onZoom={(zoom) => go({ ...route, zoom })}
               onPick={(entry) => go({ ...route, entry })}
+              onClear={() => go({ ...route, entry: undefined })}
             />
           )}
           {route.view === "io" && (
-            <IoView mapId={route.mapId} entry={route.entry} onPick={(entry) => go({ ...route, entry })} onFlow={flow} />
+            <IoView
+              mapId={route.mapId}
+              entry={route.entry}
+              onPick={(entry) => go({ ...route, entry })}
+              onFlow={flow}
+              onClear={() => go({ ...route, entry: undefined })}
+            />
           )}
           {route.view === "settings" && (
             <SettingsView />
