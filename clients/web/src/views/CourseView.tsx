@@ -1,7 +1,7 @@
 // ロードマップ（Issue #146、ADR 0049、docs/design/course.md）：リポジトリごとの章立ての教科書。
 // 章と歩みはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
 // 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 歩ずつ、コードと説明を並べる。
-import { useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { api, type ChapterHead, type Course, type CourseChapter, type CourseStep } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { Loc } from "../components/Loc";
@@ -265,11 +265,11 @@ function Walk({
   return (
     <>
       <p className="small muted">
-        <Term k="entry" />から、呼ばれる順に 1 ステップずつ並べています。字下げは呼ぶ深さです。ステップを押すと、右にその関数のコードが出ます。
+        <Term k="entry" />から、呼ばれる順に 1 ステップずつ並べています。字下げしたステップは、すぐ上のステップの中で呼ばれる・使われる関数です。ステップを押すと、右にその関数のコードが出ます。
       </p>
       <div className="course-walk">
         <ol className="walk" style={{ width: w }}>
-          {chapter.steps.map((s) => (
+          {chapter.steps.map((s, i) => (
             <li
               key={s.order}
               className={`walk-step ${s.status}${s.order === cur?.order ? " current" : ""}`}
@@ -280,6 +280,9 @@ function Walk({
                 <span className="mono">{name(s.node_id)}</span>
                 {s.kind === "class" && <span className="pill">クラス</span>}
               </button>
+              {s.via && (
+                <div className="small muted walk-via">{viaText(chapter.steps, i, name)}</div>
+              )}
               {s.branch && (
                 <div className="small walk-branch">
                   <span className="muted">呼ぶ条件：</span>
@@ -304,6 +307,31 @@ function Walk({
       </div>
     </>
   );
+}
+
+/** 下げたステップが、どのステップの中にあるか（字下げの意味をその場で言う。Issue #200）。 */
+function viaText(steps: CourseStep[], i: number, name: (id: string) => string): string {
+  const s = steps[i];
+  let parent: CourseStep | undefined;
+  for (let j = i - 1; j >= 0; j--) {
+    if (steps[j].node_id === s.via && steps[j].depth === s.depth - 1) {
+      parent = steps[j];
+      break;
+    }
+  }
+  const who = parent ? `${parent.order} の ${name(parent.node_id)}` : name(s.via ?? "");
+  return s.edge === "calls" || !s.edge ? `${who} から呼ばれる` : `${who} の中で使う`;
+}
+
+const EXIT_WHAT: Record<string, string> = { raise: "例外で出る", yield: "値を渡す", return: "返す" };
+
+/** 分かれ道と出口を、元のコードの行の順に 1 つの一覧にする（Issue #200）。 */
+export function outline(s: CourseStep): { line: number; kind: string; depth: number; what: string; text: string }[] {
+  const rows = [
+    ...(s.blocks ?? []).map((b) => ({ line: b.line, kind: b.kind, depth: b.depth, what: "分かれ道", text: b.label })),
+    ...(s.exits ?? []).map((x) => ({ line: x.line, kind: x.kind, depth: x.depth ?? 0, what: EXIT_WHAT[x.kind] ?? "返す", text: x.text })),
+  ];
+  return rows.sort((a, b) => a.line - b.line || a.depth - b.depth);
 }
 
 function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null) => string; onChapter: (id: string | undefined) => void }) {
@@ -346,23 +374,14 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
           )}
         </div>
       )}
-      {s.blocks && s.blocks.length > 0 && (
-        <ul className="walk-facts small">
-          {s.blocks.map((b) => (
-            <li key={`${b.line}-${b.kind}`} style={{ marginLeft: b.depth * 12 }}>
-              <span className="muted">{b.line} 行 分かれ道</span> <code>{b.label}</code>
-            </li>
-          ))}
-        </ul>
-      )}
-      {s.exits && s.exits.length > 0 && (
-        <ul className="walk-facts small">
-          {s.exits.map((x) => (
-            <li key={`${x.line}-${x.kind}`}>
-              <span className="muted">
-                {x.line} 行 {x.kind === "raise" ? "例外で出る" : x.kind === "yield" ? "値を渡す" : "返す"}
-              </span>{" "}
-              <code>{x.text}</code>
+      {((s.blocks?.length ?? 0) > 0 || (s.exits?.length ?? 0) > 0) && (
+        <ul className="walk-outline small" aria-label="分かれ道と出口">
+          {outline(s).map((r) => (
+            <li key={`${r.line}-${r.kind}`} style={{ "--depth": String(Math.min(r.depth, 8)) } as CSSProperties}>
+              <span className="outline-no muted">{r.line}</span>
+              <span className="outline-body">
+                <span className="muted">{r.what}</span> <code>{r.text}</code>
+              </span>
             </li>
           ))}
         </ul>

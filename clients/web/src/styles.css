@@ -431,8 +431,8 @@ span.mod-file { color: #6b7280; cursor: default; }
 .crumb-def { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .crumb { display: inline-flex; align-items: center; gap: 4px; }
 .crumb .sep { color: #b5b5ae; margin: 0 2px; }
-.crumb.file { color: var(--ink); font-weight: 600; font-family: var(--mono, monospace); background: none; border: 0; padding: 0; }
-.crumb-def { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono, monospace); color: var(--ink2); }
+.crumb.file { color: var(--ink); font-weight: 600; font-family: var(--mono); background: none; border: 0; padding: 0; }
+.crumb-def { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); color: var(--ink2); }
 .crumb-def .sym { font-size: 12px; width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 4px; font-weight: 700; }
 .crumb-def.class .sym { background: #efe6fb; color: #6a3fb5; }
 .crumb-def.function .sym { background: #e6effb; color: #23529e; }
@@ -478,10 +478,16 @@ span.mod-file { color: #6b7280; cursor: default; }
 .walk-head { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; min-height: 0; font-size: 15px; text-align: left; }
 .walk-no { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 999px; background: #eef0f4; font-size: 13px; color: var(--ink2); }
 .walk-step.explain .walk-no { background: var(--accent); color: #fff; }
-.walk-branch code, .walk-facts code { font-size: 13px; }
+.walk-via { margin-top: 1px; }
+.walk-branch code { font-size: 13px; }
 .walk-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .walk-text { margin: 0; line-height: 1.7; font-size: 15px; }
-.walk-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+/* 分かれ道と出口：行番号の列と、字下げしたコードの列。長い行はコードの列の中で折り返す（Issue #200） */
+.walk-outline { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; align-self: stretch; }
+.walk-outline li { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); column-gap: 8px; align-items: baseline; }
+.outline-no { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
+.outline-body { padding-left: calc(var(--depth, 0) * 1.4em); min-width: 0; overflow-wrap: anywhere; }
+.walk-outline code { font-size: 13px; white-space: pre-wrap; }
 .walk-code { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 code.warn { color: #b3261e; }
 /* 教科書の本文（Issue #152） */

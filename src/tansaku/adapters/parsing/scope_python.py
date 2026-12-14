@@ -310,6 +310,10 @@ _BLOCKS = {
     "match_statement": "match",
     "case_clause": "case",
 }
+# 元の文と同じ字下げに書く節（if の elif・else、try の except・finally など）
+_CLAUSES = frozenset(
+    {"elif_clause", "else_clause", "except_clause", "except_group_clause", "finally_clause"}
+)
 _EXITS = {"return_statement": "return", "raise_statement": "raise", "yield": "yield"}
 _LABEL = 80
 
@@ -322,7 +326,11 @@ def _head(n: Node) -> str:
 
 
 def _outline(body: Node | None) -> tuple[list[Block], list[Exit]]:
-    """関数の本文の分かれ道と出口を、上から順に。中の関数・クラス・lambda には入らない。"""
+    """関数の本文の分かれ道と出口を、上から順に。中の関数・クラス・lambda には入らない。
+
+    深さは元のコードの字下げどおり：elif・else・except・finally は元の文と同じ段、
+    case は match より 1 段深い（Issue #200）。
+    """
     blocks: list[Block] = []
     exits: list[Exit] = []
 
@@ -332,12 +340,14 @@ def _outline(body: Node | None) -> tuple[list[Block], list[Exit]]:
                 continue
             kind = _BLOCKS.get(c.type)
             if kind is not None:
-                blocks.append(Block(kind, _line(c), c.end_point[0] + 1, depth, _head(c)))
-                visit(c, depth + 1)
+                # 節は元の文の子として 1 段深く訪ねられるので、1 段戻す
+                at = depth - 1 if c.type in _CLAUSES else depth
+                blocks.append(Block(kind, _line(c), c.end_point[0] + 1, at, _head(c)))
+                visit(c, at + 1)
                 continue
-            exit_kind = _EXITS.get(c.type)
+            exit_kind = _EXITS.get(c.type) if c.is_named else None  # yield は字句にも同じ名前がある
             if exit_kind is not None:
-                exits.append(Exit(exit_kind, _line(c), _head(c)))
+                exits.append(Exit(exit_kind, _line(c), _head(c), depth))
             visit(c, depth)
 
     if body is not None:

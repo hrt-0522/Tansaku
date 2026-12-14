@@ -80,7 +80,7 @@ test("章を押すと開く", async () => {
   expect(onChapter).toHaveBeenCalledWith("f2");
 });
 
-test("機能の章は、歩みを呼ばれる順に、分かれ道・出口・AI の説明と、説明済みへのリンクつきで出す", async () => {
+test("機能の章は、ステップを呼ばれる順に、分かれ道・出口・AI の説明と、説明済みへのリンクつきで出す", async () => {
   const onChapter = vi.fn();
   render(<CourseView mapId="m" chapter="f2" onChapter={onChapter} onOpen={() => {}} />);
   expect(await screen.findByText("注文を受けて保存する流れです。")).toBeInTheDocument();
@@ -95,6 +95,45 @@ test("機能の章は、歩みを呼ばれる順に、分かれ道・出口・AI
   await userEvent.click(screen.getByRole("button", { name: /第 3 章で説明済み/ }));
   expect(onChapter).toHaveBeenCalledWith("f1");
   expect(screen.getByRole("button", { name: /付録：共通の部品/ })).toBeInTheDocument();
+});
+
+test("分かれ道と出口は、元のコードの行の順に 1 つの一覧で、字下げどおりに出す（Issue #200）", async () => {
+  vi.spyOn(api, "chapter").mockResolvedValueOnce({
+    ...f2,
+    steps: [
+      step({
+        blocks: [
+          { kind: "try", line: 302, line_end: 305, depth: 0, label: "try" },
+          { kind: "except", line: 304, line_end: 305, depth: 0, label: "except PickerUnavailable as exc" },
+        ],
+        exits: [
+          { kind: "return", line: 303, text: "return {\"path\": choose_folder(req.start)}", depth: 1 },
+          { kind: "raise", line: 305, text: "raise ApiError(501) from None", depth: 1 },
+        ],
+      }),
+    ],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  const list = await screen.findByRole("list", { name: "分かれ道と出口" });
+  const rows = Array.from(list.querySelectorAll("li"));
+  expect(rows.map((r) => r.querySelector(".outline-no")?.textContent)).toEqual(["302", "303", "304", "305"]);
+  expect(rows.map((r) => r.style.getPropertyValue("--depth"))).toEqual(["0", "1", "0", "1"]);
+  expect(rows[1].textContent).toContain("返す");
+  expect(rows[3].textContent).toContain("例外で出る");
+});
+
+test("下げたステップには、どのステップの中で呼ばれるか・使われるかを書き添える（Issue #200）", async () => {
+  vi.spyOn(api, "chapter").mockResolvedValueOnce({
+    ...f2,
+    steps: [
+      step({ node_id: "app.main.choose" }),
+      step({ order: 2, node_id: "app.main.ChooseRequest", kind: "class", depth: 1, via: "app.main.choose", edge: "depends" }),
+      step({ order: 3, node_id: "app.fs.choose_folder", depth: 1, via: "app.main.choose", edge: "calls" }),
+    ],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  expect(await screen.findByText("1 の choose の中で使う")).toBeInTheDocument();
+  expect(screen.getByText("1 の choose から呼ばれる")).toBeInTheDocument();
 });
 
 test("読み終えた印をサーバーに残し、次の章へ進める", async () => {

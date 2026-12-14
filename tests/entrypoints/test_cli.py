@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tansaku.entrypoints.cli.main import main
+from tansaku.entrypoints.cli.main import main, outline_lines
 
 SAMPLE = str(Path(__file__).parents[1] / "fixtures" / "sample_repo")
 M = "sample_app"
@@ -170,7 +170,7 @@ def test_data_dir_に地図とワークスペースを置く(
     assert (tmp_path / "d" / "workspaces").is_dir()
 
 
-def test_course_は章の一覧と章の歩みを出す(capsys: pytest.CaptureFixture[str]) -> None:
+def test_course_は章の一覧と章のステップを出す(capsys: pytest.CaptureFixture[str]) -> None:
     code, out = run(capsys, "course", SAMPLE, "--json")
     data = json.loads(out)
     assert code == 0
@@ -186,3 +186,23 @@ def test_course_は章の一覧と章の歩みを出す(capsys: pytest.CaptureFi
 def test_course_の無い章は_2(capsys: pytest.CaptureFixture[str]) -> None:
     code, _ = run(capsys, "course", SAMPLE, "--chapter", "nope")
     assert code == 2
+
+
+def test_分かれ道と出口は行の順に字下げどおり() -> None:
+    """Issue #200：try の中の return が except より先に、1 段深く出る。"""
+    step = {
+        "blocks": [
+            {"kind": "try", "line": 302, "line_end": 305, "depth": 0, "label": "try"},
+            {"kind": "except", "line": 304, "line_end": 305, "depth": 0, "label": "except E"},
+        ],
+        "exits": [
+            {"kind": "return", "line": 303, "text": "return x", "depth": 1},
+            {"kind": "raise", "line": 305, "text": "raise Y", "depth": 1},
+        ],
+    }
+    assert outline_lines(step, "  ") == [
+        "     302  try",
+        "     303    ↩ return x",
+        "     304  except E",
+        "     305    ↩ raise Y",
+    ]

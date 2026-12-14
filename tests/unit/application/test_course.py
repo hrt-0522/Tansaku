@@ -286,7 +286,7 @@ def test_ステップに分かれ道と出口の行と_呼び出しの入る分�
     assert head["blocks"] == [
         {"kind": "if", "line": 2, "line_end": 3, "depth": 0, "label": "if log()"}
     ]
-    assert head["exits"] == [{"kind": "return", "line": 4, "text": "return 'ok'"}]
+    assert head["exits"] == [{"kind": "return", "line": 4, "text": "return 'ok'", "depth": 0}]
     # log は health の 2 行目（if の条件）で呼ばれる。呼び出しの行を含む一番内側の分かれ道を付ける
     assert log["branch"] == {"kind": "if", "line": 2, "label": "if log()"}
     assert "blocks" not in log  # 共通の部品のステップは中を出さない
