@@ -221,6 +221,32 @@ class DuckDbGraphStore:
         rows = self.con.execute(f"{_SOURCES} ORDER BY updated_at DESC, id DESC").fetchall()
         return [_source(r) for r in rows]
 
+    def forget(self, record_id: str) -> SourceRecord | None:
+        rec = self.record(record_id)
+        if rec is None:
+            return None
+        self.con.execute("BEGIN")
+        try:
+            self.con.execute("DELETE FROM sources WHERE id = ?", [record_id])
+            self.con.execute("DELETE FROM progress WHERE map_id = ?", [record_id])
+            rest = self.records()
+            if not any(r.key.repo == rec.key.repo for r in rest):
+                rows = self.con.execute(
+                    "SELECT map_id FROM maps WHERE repo = ?", [rec.key.repo]
+                ).fetchall()
+                mids = [str(r[0]) for r in rows]
+            elif not any(r.key == rec.key for r in rest):
+                mids = [map_id(rec.key)]
+            else:
+                mids = []
+            for mid in mids:
+                self._delete(mid)
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+        return rec
+
     def put_progress(self, map_id: str, key: str, value: Any, updated_at: str) -> None:
         self.con.execute(
             "INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?)",

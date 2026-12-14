@@ -108,6 +108,10 @@ class InsightStore(Protocol):
 
     def set_consent(self, repo: str, allow: bool) -> None: ...
 
+    def forget_repo(self, repo: str) -> None:
+        """そのリポジトリの解説（鍵が「repo\\0名前」）と許可を消す（Issue #190）。"""
+        ...
+
 
 class CredentialStore(Protocol):
     """秘密の値（LLM の認証）の置き場（ADR 0034）。既定は OS のキーチェーン。
@@ -174,6 +178,14 @@ class SourceRegistry(Protocol):
 
     def records(self) -> list[SourceRecord]:
         """新しい順。"""
+        ...
+
+    def forget(self, record_id: str) -> SourceRecord | None:
+        """記録と、その学んだ記録と地図を消す（Issue #190）。消した記録を返す。無ければ None。
+
+        同じ鍵の地図を使うほかの記録があれば、その地図は残す。同じリポジトリを使う記録が
+        ほかに無ければ、そのリポジトリの古い中身の地図もすべて消す。
+        """
         ...
 
     def close(self) -> None: ...

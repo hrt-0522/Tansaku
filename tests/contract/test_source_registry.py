@@ -7,8 +7,8 @@ import pytest
 
 from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
 from tansaku.adapters.store.memory import MemoryGraphStore
-from tansaku.application.ports import Origin, SourceRecord, SourceRegistry
-from tansaku.domain.map import MapKey
+from tansaku.application.ports import GraphStore, Origin, SourceRecord, SourceRegistry
+from tansaku.domain.map import CodeMap, MapKey
 
 pytestmark = pytest.mark.contract
 
@@ -76,3 +76,53 @@ def test_DuckDB_は開き直しても残る(tmp_path: Path) -> None:
         assert again.records() == [r]
     finally:
         again.close()
+
+
+# --- 消す（Issue #190）---
+
+
+def _graph(registry: SourceRegistry) -> GraphStore:
+    assert isinstance(registry, (MemoryGraphStore, DuckDbGraphStore))
+    return registry
+
+
+def test_消すと_記録と読んだ記録と地図が消える(registry: SourceRegistry) -> None:
+    r = record("x1", "2026-12-14T03:00:00+09:00")
+    g = _graph(registry)
+    g.save(r.key, CodeMap())
+    registry.remember(r)
+    assert isinstance(registry, (MemoryGraphStore, DuckDbGraphStore))
+    registry.put_progress("x1", "read", {"a": 1}, "t")
+    assert registry.forget("x1") == r
+    assert registry.record("x1") is None
+    assert registry.progress("x1") == {}
+    assert not g.has(r.key)
+
+
+def test_無い記録を消すと_None(registry: SourceRegistry) -> None:
+    assert registry.forget("nope") is None
+
+
+def test_同じリポジトリのほかの記録があれば_その地図は残す(registry: SourceRegistry) -> None:
+    a = record("a", "2026-12-14T01:00:00+09:00", ref="main")
+    b = record("b", "2026-12-14T02:00:00+09:00", ref="v1")
+    g = _graph(registry)
+    g.save(a.key, CodeMap())
+    registry.remember(a)
+    registry.remember(b)
+    registry.forget("a")
+    assert registry.records() == [b]
+    assert g.has(b.key)
+
+
+def test_ほかに使う記録が無ければ_同じリポジトリの古い地図も消す(registry: SourceRegistry) -> None:
+    r = record("x1", "2026-12-14T03:00:00+09:00")
+    old = MapKey(repo=r.key.repo, commit="0" * 64, schema_version=2, adapters=("a",))
+    other = MapKey(repo="git:github.com/b/other", commit="1" * 64, schema_version=2, adapters=())
+    g = _graph(registry)
+    for k in (r.key, old, other):
+        g.save(k, CodeMap())
+    registry.remember(r)
+    registry.forget("x1")
+    assert not g.has(old)
+    assert g.has(other)

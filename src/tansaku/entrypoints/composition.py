@@ -188,6 +188,45 @@ def index_and_remember(
         store.close()
 
 
+def forget_record(data: Path, record_id: str) -> tuple[SourceRecord | None, list[SourceRecord]]:
+    """置き場から記録とその地図・学んだ記録を消す（Issue #190）。（消した記録・残った記録）。"""
+    if not (data / "maps.duckdb").exists():
+        return None, []
+    store = _store(data)
+    try:
+        return store.forget(record_id), store.records()
+    finally:
+        store.close()
+
+
+def remove_workspace(base: Path, root: Path, keep: list[Path]) -> bool:
+    """Tansaku が持つコピー（base の下の 1 つの場所）を消す（Issue #190）。消したら True。
+
+    base の外・base そのもの・リンク・keep のどれかを含む場所は消さない（元のフォルダを守る）。
+    """
+    abs_base = Path(os.path.abspath(base))
+    try:
+        rel = Path(os.path.abspath(root)).relative_to(abs_base)
+    except ValueError:
+        return False
+    if not rel.parts:
+        return False
+    slot_dir = abs_base / rel.parts[0]
+    if slot_dir.is_symlink() or not slot_dir.is_dir():
+        return False
+    if slot_dir.resolve().parent != abs_base.resolve():
+        return False
+    for k in keep:
+        kk = Path(os.path.abspath(k))
+        if kk == slot_dir or slot_dir in kk.parents:
+            return False
+    shutil.rmtree(slot_dir)
+    lock = abs_base / f".{slot_dir.name}.lock"
+    if lock.is_file():
+        lock.unlink()
+    return True
+
+
 def list_records(data: Path | None) -> list[SourceRecord]:
     if data is None or not (data / "maps.duckdb").exists():
         return []

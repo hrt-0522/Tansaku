@@ -36,6 +36,7 @@ from tansaku.application.ports import (
     Origin,
     RepositorySource,
     RepoTooLarge,
+    SourceRecord,
     StoreBusy,
 )
 from tansaku.application.usecases import chat, code, guide, narrator
@@ -48,10 +49,12 @@ from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
 from tansaku.entrypoints.composition import (
+    forget_record,
     index_and_remember,
     list_records,
     load_record,
     open_source,
+    remove_workspace,
     with_store,
     workspaces_dir,
 )
@@ -407,6 +410,47 @@ def create_app(
     @app.get("/api/maps/{map_id}")
     def get_map(map_id: str) -> dict[str, Any]:
         return head(get(map_id))
+
+    @app.delete("/api/maps/{map_id}")
+    def delete_map(map_id: str) -> dict[str, Any]:
+        """読み込んだリポジトリについて Tansaku が持つものを、まとめて消す（Issue #190）。
+
+        一覧の記録・学んだ記録・地図・解説と許可・Tansaku のコピー。元のフォルダや
+        リポジトリには触らない（消すのは置き場の workspaces の下だけ）。
+        """
+        if jobs.running(map_id):
+            raise ApiError(
+                409, "insights_running", "解説を作っている途中です。終わってから消してください"
+            )
+        with lock:
+            loaded = maps.pop(map_id, None)
+        rec: SourceRecord | None = None
+        rest: list[SourceRecord] = []
+        if cache_dir is not None:
+            try:
+                rec, rest = forget_record(cache_dir, map_id)
+            except StoreBusy as exc:
+                if loaded is not None:
+                    with lock:
+                        maps[map_id] = loaded
+                raise ApiError(503, "cache_busy", str(exc)) from None
+        else:
+            for key in memory_progress.progress(map_id):
+                memory_progress.delete_progress(map_id, key)
+        if rec is not None:
+            root, repo = Path(rec.root), rec.key.repo
+        elif loaded is not None:
+            root, repo = loaded.root, loaded.repo
+        else:
+            raise ApiError(404, "map_not_found", f"地図が無い：{map_id}")
+        with lock:
+            others = list(maps.values())
+        keep = [Path(r.root) for r in rest] + [m.root for m in others]
+        remove_workspace(work_dir, root, keep)
+        if not any(r.key.repo == repo for r in rest) and not any(m.repo == repo for m in others):
+            notes.forget_repo(repo)
+        jobs.state.pop(map_id, None)
+        return {"deleted": map_id}
 
     @app.get("/api/maps/{map_id}/entries")
     def get_entries(
