@@ -24,7 +24,7 @@ test("段を選ぶと、その段でサーバーに聞き直す", async () => {
   const zooms: number[] = [];
   const { rerender } = render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={(z) => zooms.push(z)} onPick={() => {}} />);
   expect(await screen.findByText(/外の呼び出し 2 を開く/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /段 1/ }));
+  await userEvent.click(screen.getByRole("button", { name: /レベル 1/ }));
   expect(zooms).toEqual([1]);
   rerender(<FlowView mapId="m" entry="app.api.r" zoom={1} onZoom={() => {}} onPick={() => {}} />);
   expect(await screen.findByText(/経由 api.helper/)).toBeInTheDocument();
@@ -34,7 +34,7 @@ test("段を選ぶと、その段でサーバーに聞き直す", async () => {
 test("段 3 はまだ押せない", async () => {
   vi.spyOn(api, "flow").mockResolvedValue(flow(2));
   render(<FlowView mapId="m" entry="app.api.r" zoom={2} onZoom={() => {}} onPick={() => {}} />);
-  expect(await screen.findByRole("button", { name: /段 3/ })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: /レベル 3/ })).toBeDisabled();
 });
 
 test("流れの木は、呼ぶ元の下に呼ぶ順の番号を付け、名前で定義を開ける", async () => {

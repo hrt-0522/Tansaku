@@ -2,7 +2,7 @@
 
 流れはプログラムが決める（ADR 0044 と同じ作り）：
 1. 本の前半（第 0〜2 章：このプロダクトについて・全体の作り・大事なデータ）を 1 回頼む
-2. 機能の章ごとに 1 回頼む。各歩の文を頼むのは、その章で初めて出る関数（explain）だけ
+2. 機能の章ごとに 1 回頼む。各ステップの文を頼むのは、その章で初めて出る関数（explain）だけ
 3. 頼むときの情報（README・機能・入口・呼ばれる順・分かれ道・出口・外の呼び出し・許可があればソース）は決まった形
 4. 答えの形を JSON Schema で固定し、確かめる（domain.narration）。外れたら問題を添えて 1 回頼み直す
 5. 文は情報の指紋ごとに置き場に残し、同じ中身なら LLM を呼ばずに使い回す
@@ -368,7 +368,7 @@ def _recaps(
     scopes: ScopeReader | None,
     code_map: CodeMap | None,
 ) -> dict[int, str]:
-    """ほかの章で説明した歩に、その章の説明の 1 文目を付ける（歩の番号 → 文）。"""
+    """ほかの章で説明したステップに、その章の説明の 1 文目を付ける（ステップの番号 → 文）。"""
     wanted = [s for s in chapter.steps if s.status == EXPLAINED and s.ref]
     if code_map is None or not wanted:
         return {}

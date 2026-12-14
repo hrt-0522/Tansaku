@@ -8,7 +8,7 @@ export const NAV: { id: ViewId; label: string; sub: string }[] = [
   { id: "arch", label: "アーキテクチャと責務", sub: "層とモジュールの役目" },
   { id: "features", label: "機能一覧", sub: "見たい機能を選ぶ" },
   { id: "entries", label: "エントリーポイント", sub: "このコードの入口をすべて" },
-  { id: "flow", label: "処理フローの追跡", sub: "入口からの流れを段で" },
+  { id: "flow", label: "処理フローの追跡", sub: "入口から呼ばれる順に" },
   { id: "io", label: "入出力と依存関係", sub: "受け取るもの・頼るもの" },
   { id: "roadmap", label: "入口のえらび方", sub: "少ない入口で多くを覆う順" },
 ];

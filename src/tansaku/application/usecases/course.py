@@ -1,13 +1,13 @@
 """案内役のユースケース：ロードマップの教科書（章立て。Issue #139・ADR 0049）。
 
 「このロードマップをたどれば、コードの一挙手一投足が分かる」ための骨組みを、地図から決まった手順で作る。
-LLM は使わない（各歩の説明の文と機能の名前は、後で裏のエージェントが書き、印を付ける）。
+LLM は使わない（各ステップの説明の文と機能の名前は、後で裏のエージェントが書き、印を付ける）。
 
 章の並び（docs/design/course.md）：
 - intro：これは何か（機能の一覧）
 - architecture：全体の作り（層とモジュール）
 - data：大事なデータ（多くの章で使われるクラス）
-- f1, f2, …：機能ごとの章。入口から呼ばれる順に 1 歩ずつ（ウォークスルー）。小さい流れから
+- f1, f2, …：機能ごとの章。入口から呼ばれる順に 1 ステップずつ（ウォークスルー）。小さい流れから
 - shared：付録 共通の部品
 - gaps：付録 たどれないところ
 
@@ -31,7 +31,7 @@ from tansaku.languages.python.scope import Block, FunctionScope
 
 DATA_LIMIT = 7
 
-# 歩みの状態
+# ステップの状態
 EXPLAIN = "explain"  # この章で説明する
 EXPLAINED = "explained"  # 前の章で説明済み（ref の章）。中は開かない
 SHARED = "shared"  # 共通の部品（付録で説明）。中は開かない
@@ -68,7 +68,7 @@ class Step:
 
 @dataclass(frozen=True)
 class Item:
-    """歩みでない章の項目（機能・層・クラス・共通の部品・結べない呼び出し）。"""
+    """ステップでない章の項目（機能・層・クラス・共通の部品・結べない呼び出し）。"""
 
     order: int
     node_id: str
@@ -90,7 +90,7 @@ class Chapter:
     steps: list[Step] = field(default_factory=list)
     items: list[Item] = field(default_factory=list)
     metrics: dict[str, int] = field(default_factory=dict)
-    # 機能の章：この章で読む入口（DB の移行は版ごとに 2 つ）
+    # 機能の章：この章で読む入口（DB の移行はバージョンごとに 2 つ）
     entries: list[str] = field(default_factory=list)
 
 
@@ -124,7 +124,7 @@ LATER_FRAMEWORKS = frozenset({"alembic"})
 
 def _entry_title(ep: EntryPoint, node_id: str) -> str:
     if ep.framework in LATER_FRAMEWORKS and ep.kind == "migration":
-        return f"{ep.kind} {node_id.split('.')[-2]}"  # 版の名前（upgrade と downgrade を 1 章に）
+        return f"{ep.kind} {node_id.split('.')[-2]}"  # バージョンの名前（upgrade と downgrade を 1 章に）
     if ep.method or ep.path:
         return " ".join(x for x in (ep.method, ep.path) if x)
     return f"{ep.kind} {'.'.join(node_id.split('.')[-2:])}"
@@ -240,7 +240,7 @@ def course(code_map: CodeMap) -> Course:
         by_feature,
         key=lambda p: (
             framework.get(p) in LATER_FRAMEWORKS,
-            # 移行の中では、移行を流す仕組み（env）を先に読む。版の章はそのあと
+            # 移行の中では、移行を流す仕組み（env）を先に読む。バージョンの章はそのあと
             cand.by_node[by_feature[p][0]].kind == "migration",
             len(cand.reaches[by_feature[p][0]]),
             p,
@@ -255,10 +255,10 @@ def course(code_map: CodeMap) -> Course:
     for pid in part_order:
         chapter_ids: list[str] = []
         same: list[str] = []
-        version_of: dict[str, int] = {}  # DB の移行の版（モジュール）→ その章の位置
+        version_of: dict[str, int] = {}  # DB の移行のバージョン（モジュール）→ その章の位置
         entries = by_feature[pid]
         if framework.get(pid) in LATER_FRAMEWORKS:
-            # 版ごとに upgrade を先に、downgrade を続けて 1 章にする
+            # バージョンごとに upgrade を先に、downgrade を続けて 1 章にする
             entries = sorted(
                 entries, key=lambda n: (n.rsplit(".", 1)[0], n.rsplit(".", 1)[-1] != "upgrade")
             )
@@ -485,11 +485,11 @@ def _innermost(blocks: list[Block], line: int) -> Block | None:
 def chapter_outline(
     chapter: Chapter, read: Callable[[str], str], reader: ScopeReader
 ) -> list[dict[str, Any]]:
-    """章の歩みに、関数の中の分かれ道と出口の行（Issue #144）を添えて返す。
+    """章のステップに、関数の中の分かれ道と出口の行（Issue #144）を添えて返す。
 
-    - この章で説明する関数の歩み：blocks（分かれ道）・exits（return・raise・yield）
-    - 呼ばれた歩み：branch（呼ぶ側の、呼び出しの行を含む一番内側の分かれ道。無ければ None）
-    ソースが読めない・関数が見つからないときは、その歩みに blocks を付けない。
+    - この章で説明する関数のステップ：blocks（分かれ道）・exits（return・raise・yield）
+    - 呼ばれたステップ：branch（呼ぶ側の、呼び出しの行を含む一番内側の分かれ道。無ければ None）
+    ソースが読めない・関数が見つからないときは、そのステップに blocks を付けない。
     """
     texts: dict[str, str | None] = {}
     scopes: dict[str, FunctionScope] = {}

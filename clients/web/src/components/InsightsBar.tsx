@@ -148,7 +148,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
         <div className="insights-row">
           <span className="spinner" aria-hidden="true" />
           <span>
-            AI がこのリポジトリの解説を作っています（{done} / {total}）。数分かかります。できたところから段に出ます。
+            AI がこのリポジトリの解説を作っています（{done} / {total}）。数分かかります。できたところから画面に出ます。
           </span>
           <progress max={total || 1} value={done} />
         </div>

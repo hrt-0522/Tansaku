@@ -285,7 +285,7 @@ def _module_of(node_id: str, by_id: dict[str, Any]) -> str:
 
 
 def module_digests(code_map: CodeMap, extras: dict[str, str]) -> dict[str, str]:
-    """モジュールの指紋：中の点・出るつながり・extra（頼み方の版・ソースの指紋など）から決まる。
+    """モジュールの指紋：中の点・出るつながり・extra（頼み方のバージョン・ソースの指紋など）から決まる。
 
     extras のモジュールだけを、地図を 1 回なめて出す。
     """
