@@ -238,3 +238,29 @@ def test_できた章の数を数える(code_map: CodeMap) -> None:
     }
     # ソースを送らない形で作ったものとは別に数える
     assert uc.written(code_map, store, repo=REPO, read=None, scopes=scopes)["done"] == 0
+
+
+def test_DB_の移行の章は_まとめた入口を両方渡す(code_map: CodeMap) -> None:
+    from dataclasses import replace
+
+    from tansaku.domain.map import EntryPoint, Node, NodeKind
+
+    def fn(i: str) -> Node:
+        return Node(id=i, kind=NodeKind.FUNCTION, name=i.split(".")[-1], path="m/v1.py")
+
+    m = replace(
+        code_map,
+        nodes=[*code_map.nodes, fn("m.v1.upgrade"), fn("m.v1.downgrade")],
+        entry_points=[
+            *code_map.entry_points,
+            EntryPoint("m.v1.upgrade", "alembic", "migration"),
+            EntryPoint("m.v1.downgrade", "alembic", "migration"),
+        ],
+    )
+    c = course(m)
+    ch = next(x for x in c.chapters if x.title == "migration v1")
+    pack = uc.chapter_pack(ch, None, None)
+    assert pack["entries"] == ["m.v1.upgrade", "m.v1.downgrade"]
+    book = uc.book_pack(m, c, None, {})
+    ids = {e["id"] for e in book["entries"]}
+    assert {"m.v1.upgrade", "m.v1.downgrade"} <= ids

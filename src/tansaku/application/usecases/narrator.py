@@ -107,6 +107,7 @@ def chapter_pack(
         "feature": part_name,
         "chapter": chapter.title,
         "entry": chapter.entry,
+        "entries": list(chapter.entries),
         "asked": asked,
         "asked_omitted": max(0, sum(1 for r in rows if r["status"] == EXPLAIN) - len(asked)),
         "steps": steps,
@@ -118,7 +119,7 @@ def book_pack(
 ) -> dict[str, Any]:
     """本の前半を頼むときの情報。"""
     by_id = {n.id: n for n in code_map.nodes}
-    entry_part = {ch.entry: ch.part for ch in c.chapters if ch.entry}
+    entry_part = {e: ch.part for ch in c.chapters for e in ch.entries}
     for part in c.parts:
         for same in part.same_shape:
             entry_part[same] = part.id
@@ -359,7 +360,7 @@ def attach(
             return view
         ai: dict[str, Any] = {k: saved.get(k) for k in _BOOK_PARTS[chapter.kind]}
         if "use_cases" in ai:
-            by_entry = {ch.entry: ch.id for ch in c.chapters if ch.entry}
+            by_entry = {e: ch.id for ch in c.chapters for e in ch.entries}
             same = {e: p.chapters[0] for p in c.parts for e in p.same_shape if p.chapters}
             ai["use_cases"] = [
                 {**u, "chapter": by_entry.get(u["entry"]) or same.get(u["entry"])}

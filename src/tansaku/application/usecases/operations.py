@@ -233,6 +233,7 @@ def _chapter_head(ch: Any) -> dict[str, Any]:
         "title": ch.title,
         "part": ch.part,
         "entry": ch.entry,
+        "entries": list(ch.entries),
         "steps": len(ch.steps),
         "metrics": ch.metrics,
     }

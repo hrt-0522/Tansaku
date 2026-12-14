@@ -185,7 +185,37 @@ def test_DB_の移行は製品の機能より後ろ() -> None:
     c = course(m)
     last = [ch for ch in c.chapters if ch.kind == "feature"][-1]
     assert last.entry == "app.migrations.v1.upgrade"
-    assert last.title == "migration v1.upgrade"
+    assert last.title == "migration v1"
+
+
+def test_DB_の移行は_版ごとに_upgrade_と_downgrade_を1章にまとめる() -> None:
+    m = sample()
+    m.nodes += [mod("app.migrations"), mod("app.migrations.v1"), mod("app.migrations.v2")]
+    for v in ("v1", "v2"):
+        for f in ("upgrade", "downgrade"):
+            m.nodes.append(fn(f"app.migrations.{v}.{f}"))
+            m.entry_points.append(EntryPoint(f"app.migrations.{v}.{f}", "alembic", "migration"))
+    m.nodes.append(fn("app.migrations.v1.helper"))
+    m.nodes.append(fn("app.migrations.env.run", line=1))
+    m.entry_points.append(EntryPoint("app.migrations.env.run", "alembic", "env"))
+    m.edges.append(call("app.migrations.v1.downgrade", "app.migrations.v1.helper", 5))
+    c = course(m)
+    mig = [ch for ch in c.chapters if ch.kind == "feature" and ch.title.startswith("migration")]
+    assert [ch.title for ch in mig] == ["migration v1", "migration v2"]
+    # 移行を流す仕組み（env）を、版の章より先に読む
+    env = next(ch for ch in c.chapters if ch.entry == "app.migrations.env.run")
+    assert env.order < mig[0].order
+    v1 = mig[0]
+    assert v1.entries == ["app.migrations.v1.upgrade", "app.migrations.v1.downgrade"]
+    assert [(s.order, s.node_id, s.depth) for s in v1.steps] == [
+        (1, "app.migrations.v1.upgrade", 0),
+        (2, "app.migrations.v1.downgrade", 0),
+        (3, "app.migrations.v1.helper", 1),
+    ]
+    assert c.explained == c.reachable
+    assert all(
+        ch.entries == [ch.entry] for ch in c.chapters if ch.kind == "feature" and ch not in mig
+    )
 
 
 def test_ぐるりと戻る呼び出しは_戻るとして止める() -> None:

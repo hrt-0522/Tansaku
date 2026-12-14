@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from tansaku.application.ports import ScopeReader
@@ -89,6 +89,8 @@ class Chapter:
     steps: list[Step] = field(default_factory=list)
     items: list[Item] = field(default_factory=list)
     metrics: dict[str, int] = field(default_factory=dict)
+    # 機能の章：この章で読む入口（DB の移行は版ごとに 2 つ）
+    entries: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,8 @@ LATER_FRAMEWORKS = frozenset({"alembic"})
 
 
 def _entry_title(ep: EntryPoint, node_id: str) -> str:
+    if ep.framework in LATER_FRAMEWORKS and ep.kind == "migration":
+        return f"{ep.kind} {node_id.split('.')[-2]}"  # 版の名前（upgrade と downgrade を 1 章に）
     if ep.method or ep.path:
         return " ".join(x for x in (ep.method, ep.path) if x)
     return f"{ep.kind} {'.'.join(node_id.split('.')[-2:])}"
@@ -234,6 +238,8 @@ def course(code_map: CodeMap) -> Course:
         by_feature,
         key=lambda p: (
             framework.get(p) in LATER_FRAMEWORKS,
+            # 移行の中では、移行を流す仕組み（env）を先に読む。版の章はそのあと
+            cand.by_node[by_feature[p][0]].kind == "migration",
             len(cand.reaches[by_feature[p][0]]),
             p,
         ),
@@ -247,7 +253,37 @@ def course(code_map: CodeMap) -> Course:
     for pid in part_order:
         chapter_ids: list[str] = []
         same: list[str] = []
-        for nid in by_feature[pid]:
+        version_of: dict[str, int] = {}  # DB の移行の版（モジュール）→ その章の位置
+        entries = by_feature[pid]
+        if framework.get(pid) in LATER_FRAMEWORKS:
+            # 版ごとに upgrade を先に、downgrade を続けて 1 章にする
+            entries = sorted(
+                entries, key=lambda n: (n.rsplit(".", 1)[0], n.rsplit(".", 1)[-1] != "upgrade")
+            )
+        for nid in entries:
+            ep = cand.by_node[nid]
+            migration = ep.framework in LATER_FRAMEWORKS and ep.kind == "migration"
+            version = nid.rsplit(".", 1)[0] if migration else None
+            if version is not None and version in version_of:
+                at = version_of[version]
+                ch = feature_chapters[at]
+                more = walker.walk(nid, ch.id, explained_in, shared)
+                more = [replace(s, order=s.order + len(ch.steps)) for s in more]
+                added = sum(
+                    1
+                    for s in more
+                    if s.status == EXPLAIN and by_id[s.node_id].kind is NodeKind.FUNCTION
+                )
+                feature_chapters[at] = replace(
+                    ch,
+                    steps=ch.steps + more,
+                    entries=[*ch.entries, nid],
+                    metrics={
+                        "new": ch.metrics["new"] + added,
+                        "reach": ch.metrics["reach"] + len(cand.reaches[nid]),
+                    },
+                )
+                continue
             cid = f"f{len(feature_chapters) + 1}"
             before = set(explained_in)
             steps = walker.walk(nid, cid, explained_in, shared)
@@ -261,7 +297,8 @@ def course(code_map: CodeMap) -> Course:
                     del explained_in[k]
                 same.append(nid)
                 continue
-            ep = cand.by_node[nid]
+            if version is not None:
+                version_of[version] = len(feature_chapters)
             feature_chapters.append(
                 Chapter(
                     cid,
@@ -272,6 +309,7 @@ def course(code_map: CodeMap) -> Course:
                     nid,
                     steps,
                     metrics={"new": len(new), "reach": len(cand.reaches[nid])},
+                    entries=[nid],
                 )
             )
             chapter_ids.append(cid)
