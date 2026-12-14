@@ -1,0 +1,10 @@
+[package]
+name = "engine-link"
+version = "0.0.1"
+edition = "2021"
+description = "Tansaku Desktop と Engine のつなぎ方（ADR 0056）。Tauri に頼らない"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
