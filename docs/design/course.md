@@ -32,7 +32,7 @@ meta:
 | 大事なデータ | `data` | 多くの章で使われるクラス | 使われる章の数の多い順に 7 つ。残りは `omitted` |
 | 機能ごとの章 | `f1`, `f2`, … | 入口からのウォークスルー（3 節） | 4 節 |
 | 付録：共通の部品 | `shared` | 多くから呼ばれる末端の関数と、出てくる章 | ロードマップの段 4 の選び方から、中から別の関数へ届くものを除く |
-| 付録：地図で追えないところ | `gaps` | 結べない呼び出し（どの章のどの歩みか）・どの入口からも届かない関数の数 | 全部 |
+| 付録：たどれないところ | `gaps` | 結べない呼び出し（どの章のどの歩みか）・どの入口からも届かない関数の数 | 全部 |
 
 ## 3. ウォークスルー（機能ごとの章）
 
@@ -93,7 +93,7 @@ meta:
 
 - `steps[]`：`order`・`node_id`・`kind`・`depth`（入口が 0）・`via`（呼ぶ側）・`call_line`（呼ぶ側の行）・`file`・`line`・`line_end`・`status`・`ref`・`outside[]`（`raw`・`status`・`line`・`target`・`reason`）。章を 1 つ引くときは `blocks[]`（`kind`・`line`・`line_end`・`depth`・`label`）・`exits[]`（`kind`・`line`・`text`）・`branch`（`kind`・`line`・`label`）も付く（3 節）
 - `items[]`：`order`・`node_id`・`label`・`file`・`line`・`metrics`・`members`（機能の章・層のモジュール・クラスを使う章・部品が出てくる章・結べない理由）
-- `metrics`：機能の章 `new`・`reach`、全体の作り `violations`、データ `omitted`、地図で追えないところ `unresolved`・`unreachable`
+- `metrics`：機能の章 `new`・`reach`、全体の作り `violations`、データ `omitted`、たどれないところ `unresolved`・`unreachable`
 
 ## 7. プログラムと LLM の分担
 

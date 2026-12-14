@@ -19,7 +19,7 @@ const course: Course = {
     { id: "f1", order: 3, kind: "feature", title: "GET /health", part: "fastapi:app.main", entry: "app.main.health", steps: 1, metrics: { new: 1, reach: 1 } },
     { id: "f2", order: 4, kind: "feature", title: "POST /orders", part: "fastapi:app.main", entry: "app.main.create", steps: 3, metrics: { new: 2, reach: 3 } },
     { id: "shared", order: 5, kind: "shared", title: "付録：共通の部品", part: null, entry: null, steps: 0, metrics: {} },
-    { id: "gaps", order: 6, kind: "gaps", title: "付録：地図で追えないところ", part: null, entry: null, steps: 0, metrics: { unresolved: 0, unreachable: 3 } },
+    { id: "gaps", order: 6, kind: "gaps", title: "付録：たどれないところ", part: null, entry: null, steps: 0, metrics: { unresolved: 0, unreachable: 3 } },
   ],
 };
 
