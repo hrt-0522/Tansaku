@@ -375,3 +375,13 @@ def test_章が足りなければ_済ではなく途中まで(code_map: CodeMap)
 def test_許可を決める前は_章の数を出さない(code_map: CodeMap) -> None:
     view = uc.view(code_map, MemoryInsightStore(), repo=REPO, read=_read)
     assert view["chapters"] is None
+
+
+def test_章の内訳の説明は_使い回し・書き直し・初めてと理由を言う() -> None:
+    """Issue #204。実装の言葉（指紋・キャッシュ）は出さない。"""
+    note = uc.plan_note({"reused": 30, "rewrite": 12, "new": 4})
+    assert note == (
+        "前の説明をそのまま使う章 30・書き直す章 12（コードか、その見せ方が変わったため）・初めて書く章 4"
+    )
+    assert uc.plan_note({"reused": 46, "rewrite": 0, "new": 0}) == "前の説明をそのまま使う章 46"
+    assert uc.plan_note({"reused": 0, "rewrite": 0, "new": 5}) == "初めて書く章 5"

@@ -93,6 +93,9 @@ class MemoryInsightStore:
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
         self._items[(kind, key)] = (digest, copy.deepcopy(payload))
 
+    def has(self, kind: str, key: str) -> bool:
+        return (kind, key) in self._items
+
     def consent(self, repo: str) -> bool | None:
         return self._consent.get(repo)
 

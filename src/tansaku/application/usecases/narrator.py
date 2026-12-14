@@ -332,6 +332,7 @@ async def narrate(
     scopes: ScopeReader | None,
     feature_names: dict[str, str] | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
+    on_plan: Callable[[dict[str, int]], None] | None = None,
 ) -> dict[str, int]:
     """本の前半と機能の章の文を作って残す。read が None ならソースの本文は送らない。"""
     c = course(code_map)
@@ -341,6 +342,11 @@ async def narrate(
     total = len(chapters) + 1
 
     stats = {"asked": 0, "reused": 0, "retried": 0}
+    plan = {"reused": 0, "rewrite": 0, "new": 0}  # 頼む前の内訳（Issue #204）
+
+    def planned(kind: str, key: str) -> None:
+        plan["rewrite" if store.has(kind, key) else "new"] += 1
+
     finished = 0
     gate = asyncio.Semaphore(CONCURRENCY)
 
@@ -372,8 +378,10 @@ async def narrate(
     digest = _digest(book, read is not None)
     if store.get("book", _key(repo, "book"), digest) is not None:
         stats["reused"] += 1
+        plan["reused"] += 1
         done()
     else:
+        planned("book", _key(repo, "book"))
         entries = {e["id"] for e in book["entries"]}
         classes = {x["id"] for x in book["classes"]}
         book_known = known_for(book, known)
@@ -397,8 +405,10 @@ async def narrate(
         key = _key(repo, f"chapter:{ch.entry}")
         if store.get("chapter", key, digest) is not None:
             stats["reused"] += 1
+            plan["reused"] += 1
             done()
         elif pack["asked"]:
+            planned("chapter", key)
             want = pack["asked"]
             k = known_for(pack, known)
             jobs.append(
@@ -416,6 +426,8 @@ async def narrate(
             )
         else:
             done()
+    if on_plan is not None:
+        on_plan(dict(plan))
     # 同時に CONCURRENCY まで頼む。1 つが落ちても、ほかの章は作り終えて残す。落ちたものは最後に知らせる
     results = await asyncio.gather(*jobs, return_exceptions=True)
     for r in results:

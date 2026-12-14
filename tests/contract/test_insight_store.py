@@ -62,3 +62,12 @@ def test_リポジトリを忘れると_その解説と許可だけ消える(mak
     assert s.get("module", "git:ab\0m1", "d") == {"v": 3}
     assert s.consent("git:a") is None
     assert s.consent("git:ab") is True
+
+
+def test_前に残したものがあるかを_指紋を問わず答える(make: Factory, tmp_path: Path) -> None:
+    """書き直しか、初めて書くかを見分ける（Issue #204）。"""
+    s = make(tmp_path)
+    assert s.has("chapter", "r\0a") is False
+    s.put("chapter", "r\0a", "old", {"v": 1})
+    assert make(tmp_path).has("chapter", "r\0a") is True
+    assert s.has("module", "r\0a") is False
