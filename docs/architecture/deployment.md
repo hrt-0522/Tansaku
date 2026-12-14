@@ -15,11 +15,14 @@ meta:
 | サーバー | Mac の中のプロセス。`localhost` だけで待つ | ― |
 | CLI | Mac のターミナル | サーバーの API を呼ぶ |
 | MCP のサーバー | MCP のクライアント（Claude Code など）が起こすプロセス（stdio） | サーバーの API を呼ぶ |
-| Web の画面 | ブラウザ。画面のファイルはサーバーが配る | サーバーの API を呼ぶ |
+| Desktop | Mac のアプリ（Tauri）。開くとサーバー（Engine）を子として起こし、画面を自分の窓に出す（[ADR 0056](../adr/0056-desktop-and-engine.md)） | サーバーの API を呼ぶ |
+| Web の画面 | Desktop の窓か、ブラウザ。画面のファイルはサーバーが配る | サーバーの API を呼ぶ |
 | 地図 | データの置き場（既定はリポジトリの `data/`）の DuckDB のファイル 1 つ。地図と開いた地図の一覧を持つ（[ADR 0043](../adr/0043-data-dir-in-duckdb.md)） | サーバーだけが読み書きする |
 | LLM | Anthropic。サーバーが Agent SDK で呼ぶ。本人のサブスクリプションの利用枠 | サーバー → Anthropic |
 
 - 取り込んだリポジトリのワークスペースも、同じデータの置き場の `workspaces/` に置く
+- サーバーは、Desktop が起こす Engine（`tansaku engine`。空いている番号と起動ごとの合い言葉）か、開発用の `tansaku serve`（8765）。Desktop が使えるようになったら、launchd の常駐サーバー（8780、[ADR 0039](../adr/0039-macos-launchagent.md)）は外す
+- 動いている Engine は、データの置き場の `engine.json` で見つける。同じ置き場で Engine は 1 つだけ（[入口ごと：Desktop](../design/clients/desktop.md)）
 - サーバーが動いていなければ、CLI と MCP が起こす（起こし方は運用の手順で決める）
 
 ## 段 B：配る段

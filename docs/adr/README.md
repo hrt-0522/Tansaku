@@ -79,6 +79,7 @@ Application Creator の ADR と同じ形にする。
 | [0053](0053-delete-repository.md) | 読み込んだリポジトリは、Tansaku が持つものをまとめて消せる | 決めた | 2026-12-14 |
 | [0054](0054-insight-views.md) | AI の解説は JSON を正本にし、表の形で読むビューを DuckDB に足す | 決めた | 2026-12-14 |
 | [0055](0055-remember-reads.md) | 章を開くたびに同じものを作り直さず、地図ごと・ファイルの更新ごとに覚える | 決めた | 2026-12-14 |
+| [0056](0056-desktop-and-engine.md) | アプリ（Tansaku Desktop）と裏のサーバー（Tansaku Engine）に分け、アプリが Engine を起こす | 決めた | 2026-12-14 |
 | [0057](0057-chapter-checks.md) | 章の終わりの確認の問題は、コードの事実からプログラムが作り、答え合わせもする | 決めた | 2026-12-14 |
 
 ## 企画とスパイクの判断との対応
