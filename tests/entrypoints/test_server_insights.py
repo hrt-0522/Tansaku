@@ -38,6 +38,11 @@ class FakeArchitect:
         if self.fail:
             raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
         task = json.loads(prompt.split(TASK_MARK, 1)[1])
+        if task["kind"] == "chapter":
+            return {
+                "summary": "入口から順に進む流れです。",
+                "steps": [{"step": n, "text": "この歩みの働きです。"} for n in task["asked"]],
+            }
         if task["kind"] == "modules":
             return {
                 "modules": [
@@ -53,7 +58,10 @@ class FakeArchitect:
             }
         return {
             "overview": {"purpose": "目的です。", "how_to_read": "読み方です。", "start_at": []},
-            "features": [],
+            "features": [
+                {"feature": f["id"], "name": "注文の受付機能", "summary": "まとめた入口です。"}
+                for f in task["features"]
+            ],
         }
 
 
@@ -159,7 +167,24 @@ def test_作った手順を_済で返す(
         "modules",
         "verify",
         "overview",
+        "chapters",
         "save",
     ]
     assert all(s["status"] == "done" for s in body["steps"])
     assert "地図の情報だけ" in body["steps"][0]["note"]
+
+
+def test_教科書の章に説明と_機能の名前が付く(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    c.put(f"/api/maps/{mid}/insights/consent", json={"allow": True})
+    _wait(c)
+    body = c.get(f"/api/maps/{mid}/course").json()
+    named = [p for p in body["parts"] if p["named_by"] == "llm"]
+    assert named and all(p["name"].endswith("機能") for p in named)
+    first = next(ch for ch in body["chapters"] if ch["kind"] == "feature")
+    chapter = c.get(f"/api/maps/{mid}/course/{first['id']}").json()
+    assert chapter["narration"]["origin"] == "llm"
+    assert chapter["steps"][0]["text"]["text"] == "この歩みの働きです。"

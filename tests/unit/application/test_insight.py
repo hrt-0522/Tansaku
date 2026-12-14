@@ -55,6 +55,11 @@ class FakeArchitect:
         if self.fail:
             raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
         task = json.loads(prompt.split(uc.TASK_MARK, 1)[1])
+        if task["kind"] == "chapter":
+            return {
+                "summary": "入口から順に進む流れです。",
+                "steps": [{"step": n, "text": "この歩みの働きです。"} for n in task["asked"]],
+            }
         if task["kind"] == "modules":
             out = []
             for m in task["modules"]:
@@ -244,13 +249,13 @@ def test_手順を順に記録し_最後はすべて済(code_map: CodeMap) -> No
     seen: list[list[dict[str, Any]]] = []
     view = _build(code_map, FakeArchitect(), store, on_steps=seen.append)
     ids = [s["id"] for s in uc.step_list()]
-    assert ids == ["consent", "plan", "modules", "verify", "overview", "save"]
-    assert [s["status"] for s in seen[-1]] == ["done"] * 6
-    assert [s["status"] for s in view["steps"]] == ["done"] * 6
+    assert ids == ["consent", "plan", "modules", "verify", "overview", "chapters", "save"]
+    assert [s["status"] for s in seen[-1]] == ["done"] * 7
+    assert [s["status"] for s in view["steps"]] == ["done"] * 7
     # 途中で、解説の手順が実行中になり、そのとき前の手順は済、後ろは待ち
     mid = next(s for s in seen if s[2]["status"] == "running")
     assert [s["status"] for s in mid[:2]] == ["done", "done"]
-    assert [s["status"] for s in mid[4:]] == ["waiting", "waiting"]
+    assert [s["status"] for s in mid[4:]] == ["waiting", "waiting", "waiting"]
     planned, _ = uc.plan(code_map)
     mods = seen[-1][2]
     assert mods["done"] == mods["total"] == len(planned)
@@ -290,4 +295,4 @@ def test_落ちたら_その手順を失敗にする(code_map: CodeMap) -> None:
 def test_作る前の_view_の手順はすべて待ち(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     view = uc.view(code_map, store, repo=REPO, read=_read)
-    assert [s["status"] for s in view["steps"]] == ["waiting"] * 6
+    assert [s["status"] for s in view["steps"]] == ["waiting"] * 7

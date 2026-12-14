@@ -129,7 +129,7 @@ def test_全体像と機能の名前を照らす(code_map: CodeMap) -> None:
             "start_at": ["sample_app.main", "sample_app.ghost"],
         },
         "features": [
-            {"feature": "f1", "name": "注文", "summary": "注文を作る"},
+            {"feature": "f1", "name": "注文の受付機能", "summary": "注文を作る"},
             {"feature": "nope", "name": "なし", "summary": "無い機能"},
         ],
     }
@@ -139,6 +139,20 @@ def test_全体像と機能の名前を照らす(code_map: CodeMap) -> None:
     assert [f.feature for f in got.features] == ["f1"]
     assert got.dropped == 2
     assert insight.overview_json(got.overview)["origin"] == "llm"
+
+
+def test_機能の名前は_機能で終える(code_map: CodeMap) -> None:
+    raw = {
+        "overview": {
+            "purpose": "注文を扱う API です。",
+            "how_to_read": "受け口から読みます。",
+            "start_at": [],
+        },
+        "features": [{"feature": "f1", "name": "orders", "summary": "注文を作る"}],
+    }
+    got = insight.check_overview(raw, code_map, ["f1"], final=False)
+    assert got.features == []
+    assert any("機能" in p for p in got.problems)
 
 
 def test_モジュールの指紋は_中身が同じなら同じで_変われば変わる(code_map: CodeMap) -> None:
