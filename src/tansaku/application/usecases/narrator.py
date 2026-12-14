@@ -421,7 +421,8 @@ async def narrate(
         key = _key(repo, f"chapter:{ch.entry}")
         kept = store.get("chapter", key, digest)
         if kept is not None:
-            if "title" not in kept:  # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
+            # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
+            if "title" not in kept:
                 _labeler(pack)(kept)
                 store.put("chapter", key, digest, kept)
             stats["reused"] += 1
