@@ -14,6 +14,7 @@ from typing import Any
 from tansaku.application.ports import ScopeReader
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
+from tansaku.application.usecases.checks import chapter_checks
 from tansaku.application.usecases.course import chapter_outline, course
 from tansaku.application.usecases.inout import entry_io
 from tansaku.application.usecases.roadmap import NO_LIMITS, is_aside_module, roadmap
@@ -266,6 +267,7 @@ def course_chapter_view(
     ch = next((x for x in c.chapters if x.id == chapter_id), None)
     if ch is None:
         raise KeyError(chapter_id)
+    outlined = read is not None and reader is not None
     steps = (
         chapter_outline(ch, read, reader)
         if read is not None and reader is not None
@@ -275,4 +277,6 @@ def course_chapter_view(
         **_chapter_head(ch),
         "steps": steps,
         "items": [asdict(i) for i in ch.items],
+        # 章の終わりの確認の問題。正解の番号も返す（画面は選ぶまで隠す。Issue #224）
+        "checks": chapter_checks(ch, c, steps if outlined else None),
     }

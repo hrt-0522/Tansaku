@@ -116,6 +116,14 @@ def test_教科書の章の一覧と章(client: TestClient, map_id: str) -> None
     assert chapter["entry"] == first["entry"]
     assert chapter["steps"][0]["node_id"] == first["entry"]
     assert "blocks" in chapter["steps"][0] and "exits" in chapter["steps"][0]
+    # 章の終わりの確認の問題（Issue #224）。答えの番号も返し、画面が選ぶまで隠す
+    assert isinstance(chapter["checks"], list)
+    for c in (x for ch in body["chapters"] if ch["kind"] == "feature" for x in [ch]):
+        got = client.get(f"/api/maps/{map_id}/course/{c['id']}").json()["checks"]
+        for q in got:
+            assert {"id", "kind", "prompt", "choices", "answer", "multi", "step", "explain"} <= set(
+                q
+            )
 
 
 def test_教科書の無い章は_404(client: TestClient, map_id: str) -> None:

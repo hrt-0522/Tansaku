@@ -292,7 +292,7 @@ export type ChapterHead = {
   title: string;
   part: string | null;
   entry: string | null;
-  entries?: string[]; // この章で読む入口（DB の移行は版ごとに upgrade と downgrade）
+  entries?: string[]; // この章で読む入口（DB の移行はバージョンごとに upgrade と downgrade）
   steps: number;
   metrics: Record<string, number>;
 };
@@ -305,10 +305,22 @@ export type Course = {
   parts: CoursePart[];
   chapters: ChapterHead[];
 };
+// 章の終わりの確認の問題（Issue #224）。answer は正解の choices の番号（画面は選ぶまで隠す）
+export type CourseCheck = {
+  id: string;
+  kind: "impact" | "uses" | "branch" | "exit" | "order";
+  prompt: string;
+  choices: string[];
+  answer: number[];
+  multi: boolean;
+  step: number;
+  explain: string;
+};
 export type CourseChapter = Omit<ChapterHead, "steps"> & {
   steps: CourseStep[];
   items: CourseItem[];
   ai?: ChapterAi;
+  checks?: CourseCheck[];
 };
 
 export class ApiError extends Error {
