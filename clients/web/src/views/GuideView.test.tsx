@@ -117,3 +117,9 @@ test("段の説明と右の材料の間の幅を変えられる", async () => {
   await screen.findByTitle("app/services/");
   expect(screen.getByRole("separator", { name: "段の説明の幅" })).toBeInTheDocument();
 });
+
+test("問題モードの説明に、もう無い画面の名前（ガイド）を使わない（Issue #170）", async () => {
+  render(<GuideView mapId="m" quiz onOpen={() => {}} />);
+  expect(await screen.findByRole("heading", { name: "問題モード" })).toBeInTheDocument();
+  expect(screen.queryByText(/ガイドと同じ/)).not.toBeInTheDocument();
+});
