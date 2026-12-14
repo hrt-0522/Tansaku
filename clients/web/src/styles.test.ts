@@ -65,3 +65,10 @@ test("分かれ道と出口の行は、語の途中で折り返さない（Issue
   expect(rule(".outline-body")).toMatch(/overflow-wrap: break-word/);
   expect(rule(".outline-body")).not.toMatch(/anywhere/);
 });
+
+test("教科書の章では、ステップとコードの箱だけ最大幅をやめて窓の右端まで使う（Issue #245）", () => {
+  expect(rule(".course-page")).toMatch(/max-width: none/);
+  // 文章は読みやすい幅のまま
+  expect(rule(".course-page > *")).toMatch(/max-width: 1100px/);
+  expect(rule(".course-page > .course-walk-box")).toMatch(/max-width: none/);
+});
