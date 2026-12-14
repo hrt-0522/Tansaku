@@ -31,12 +31,33 @@ def _quote(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _script(start: str | None) -> list[str]:
-    choose = f"set p to choose folder with prompt {_quote(PROMPT)}"
+def _choose(start: str | None) -> str:
+    line = f"set p to choose folder with prompt {_quote(PROMPT)}"
     if start:
-        choose += f" default location (POSIX file {_quote(os.path.expanduser(start))})"
-    # activate で osascript を前に出し、窓がブラウザの後ろに隠れないようにする
-    return ["osascript", "-e", "activate", "-e", choose, "-e", "POSIX path of p"]
+        line += f" default location (POSIX file {_quote(os.path.expanduser(start))})"
+    return line
+
+
+def _finder_script(start: str | None) -> list[str]:
+    # Finder に窓を出させる。osascript 自身の activate は約 2 秒かかるが、Finder は 0.2 秒ほど（Issue #127）
+    return [
+        "osascript",
+        "-e",
+        'tell application "Finder"',
+        "-e",
+        "activate",
+        "-e",
+        _choose(start),
+        "-e",
+        "end tell",
+        "-e",
+        "POSIX path of p",
+    ]
+
+
+def _plain_script(start: str | None) -> list[str]:
+    # Finder を動かす許可が無いときの出し方。activate で osascript を前に出し、窓が後ろに隠れないようにする
+    return ["osascript", "-e", "activate", "-e", _choose(start), "-e", "POSIX path of p"]
 
 
 def mac_choose_folder(
@@ -45,16 +66,17 @@ def mac_choose_folder(
     """Finder の選択の窓を出し、選んだフォルダを返す。やめたら None。"""
     if (system or platform.system()) != "Darwin":
         raise PickerUnavailable("この機械（Mac 以外）では、フォルダの選択の窓を出せません")
-    tries = [start, None] if start else [None]
-    for s in tries:
-        try:
-            done = run(_script(s))
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise PickerUnavailable("フォルダの選択の窓を出せませんでした") from exc
-        if done.returncode == 0:
-            path = done.stdout.strip()
-            return path.rstrip("/") or "/"
-        if CANCELED in done.stderr:
-            return None
-        # 始める場所が無いなどで失敗したときは、始める場所なしでもう一度出す
+    starts = [start, None] if start else [None]
+    for s in starts:
+        for script in (_finder_script, _plain_script):
+            try:
+                done = run(script(s))
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise PickerUnavailable("フォルダの選択の窓を出せませんでした") from exc
+            if done.returncode == 0:
+                path = done.stdout.strip()
+                return path.rstrip("/") or "/"
+            if CANCELED in done.stderr:
+                return None
+            # Finder を動かす許可が無い・始める場所が無いなどで失敗したら、次の出し方で出す
     raise PickerUnavailable("フォルダの選択の窓を出せませんでした（画面の中で選んでください）")

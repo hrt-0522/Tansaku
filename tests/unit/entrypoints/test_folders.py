@@ -47,3 +47,29 @@ def test_始める場所の引用符は逃がす() -> None:
     run, calls = run_returning(0, "/a/")
     folders.mac_choose_folder('/tmp/a"b', run=run, system="Darwin")
     assert '\\"' in " ".join(calls[0])
+
+
+def test_窓は_Finder_に出させる() -> None:
+    # Issue #127：osascript 自身の activate は約 2 秒かかる。Finder に出させると 0.2 秒ほど
+    run, calls = run_returning(0, "/a/")
+    folders.mac_choose_folder(None, run=run, system="Darwin")
+    script = " ".join(calls[0])
+    assert 'tell application "Finder"' in script
+    assert script.count("activate") == 1
+
+
+def test_Finder_を動かす許可が無ければ_今までの出し方でもう一度() -> None:
+    answers = [
+        subprocess.CompletedProcess(
+            [], 1, "", "Not authorized to send Apple events to Finder. (-1743)"
+        ),
+        subprocess.CompletedProcess([], 0, "/b/\n", ""),
+    ]
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return answers.pop(0)
+
+    assert folders.mac_choose_folder(None, run=run, system="Darwin") == "/b"
+    assert 'tell application "Finder"' not in " ".join(calls[1])
