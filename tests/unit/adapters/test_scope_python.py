@@ -153,3 +153,21 @@ def test_elif_と_else_は_if_の中の分かれ道() -> None:
         ("else", 6, 1),
     ]
     assert [x.kind for x in s.exits] == ["return", "raise", "return"]
+
+
+def test_多くのスレッドから同時に読んでも落ちない() -> None:
+    """同時に来た要求で構文解析器を取り合わない（Issue #180）。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    reader = TreeSitterScopeReader()
+    body = "\n".join(f"    x{i} = {i}" for i in range(1500))
+    text = f"def f():\n{body}\n    return x0\n"
+    end = text.count("\n")
+
+    def one(_: int) -> int:
+        got = reader.inside(text, 1, end)
+        assert got is not None
+        return len(got.exits)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert list(pool.map(one, range(32))) == [1] * 32
