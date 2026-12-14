@@ -557,8 +557,13 @@ def view(
     status: str | None = None,
     error: str | None = None,
     steps: list[dict[str, Any]] | None = None,
+    scopes: ScopeReader | None = None,
 ) -> dict[str, Any]:
-    """今ある解説。中身が変わったモジュールの古い解説は出さない。"""
+    """今ある解説。中身が変わったモジュールの古い解説は出さない。
+
+    全体像はあっても教科書の章の文が足りなければ、状態は partial（途中まで）にする。
+    作っているあいだ（running）は数えない（毎回すべての章を見るのは重い）。
+    """
     consent = store.consent(repo)
     planned, omitted = plan(code_map, max_modules)
     modules: dict[str, Any] = {}
@@ -583,6 +588,13 @@ def view(
     total = len(planned) + 1
     if status is None:
         status = "done" if consent is not None and overview is not None else "idle"
+    chapters = None
+    if consent is not None and status != "running":
+        chapters = narrator.written(
+            code_map, store, repo=repo, read=_reader(store, repo, read), scopes=scopes
+        )
+        if status == "done" and chapters["done"] < chapters["total"]:
+            status = "partial"
     if steps is None:
         steps = step_list("done" if status == "done" else "waiting")
     return {
@@ -590,6 +602,7 @@ def view(
         "status": status,
         "steps": steps,
         "progress": {"done": done, "total": total},
+        "chapters": chapters,
         "error": error,
         "overview": overview,
         "modules": modules,

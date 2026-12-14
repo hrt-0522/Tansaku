@@ -296,6 +296,33 @@ async def narrate(
     return {"chapters": len(chapters), "asked": asked, "reused": reused, "retried": retried}
 
 
+def written(
+    code_map: CodeMap,
+    store: InsightStore,
+    *,
+    repo: str,
+    read: Reader | None,
+    scopes: ScopeReader | None = None,
+) -> dict[str, int]:
+    """今の中身に合う文が残っている数（本の前半 1 と機能の章）。頼むものが無い章はできた数に入れる。"""
+    c = course(code_map)
+    chapters = [ch for ch in c.chapters if ch.kind == "feature"]
+    done = 0
+    book = book_pack(code_map, c, read, {})
+    if store.get("book", _key(repo, "book"), _digest(book, read is not None)) is not None:
+        done += 1
+    for ch in chapters:
+        assert ch.entry is not None
+        pack = chapter_pack(ch, read, scopes)
+        if not pack["asked"]:
+            done += 1
+            continue
+        key = _key(repo, f"chapter:{ch.entry}")
+        if store.get("chapter", key, _digest(pack, read is not None)) is not None:
+            done += 1
+    return {"done": done, "total": len(chapters) + 1}
+
+
 _BOOK_PARTS = {
     "intro": ("product", "use_cases", "glossary", "stack"),
     "architecture": ("design",),

@@ -599,6 +599,7 @@ def create_app(
             status=st["status"] if st else None,
             error=st["error"] if st else None,
             steps=st["steps"] if st else None,
+            scopes=scopes,
         )
         if st and st["status"] == "running" and st["total"]:
             v["progress"] = {"done": st["done"], "total": st["total"]}

@@ -204,9 +204,11 @@ export type InsightStep = {
 };
 export type Insights = {
   consent: boolean | null;
-  status: "idle" | "running" | "done" | "failed";
+  status: "idle" | "running" | "done" | "partial" | "failed";
   steps?: InsightStep[];
   progress: { done: number; total: number };
+  // 教科書の章の文がいくつできているか（本の前半を 1 と数える）。許可を決める前と作っている間は null
+  chapters?: { done: number; total: number } | null;
   error: string | null;
   overview: { purpose: string; how_to_read: string; start_at: string[]; unverified: string[]; origin: "llm" } | null;
   modules: Record<string, ModuleInsight>;

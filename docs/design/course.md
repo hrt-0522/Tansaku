@@ -141,6 +141,8 @@ LLM が無くても、章・歩み・コードの場所・地図の事実まで�
 
 `GET /api/maps/{id}/course/{chapter}` の章に `ai`（AI の印 `origin: "llm"` と、確かめられなかった名前 `unverified`）。機能の章は `ai: {intro, prerequisites, flow, pitfalls, questions}` と各歩の `ai: {what, why, tip}`。第 0 章は `ai: {product, use_cases（chapter つき）, glossary, stack}`、第 1 章は `ai: {design}`、第 2 章は `ai: {data}`。`GET /api/maps/{id}/course` の機能（部）には、設計読み役の名前（「〜機能」）があれば入る。
 
+途中で止まったとき（サーバーが起き直したときなど）は、作った章の文は残る。`GET /api/maps/{id}/insights` の `chapters: {done, total}` が、今の中身に合う文がいくつ残っているかを数える（本の前半を 1、機能の章を 1 つずつ。頼む関数が無い章はできたものとする）。全体像はあるのに足りなければ、状態は `partial`（途中まで）になり、画面の帯に「続きを作る」が出る。続きは、できた章を使い回して足りない章だけを頼む（Issue #177）。
+
 ## 9. まだ無いもの
 
 - 章の終わりの確認問題と、5 つの「言えること」の達成の印

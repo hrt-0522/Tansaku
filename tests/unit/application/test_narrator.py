@@ -195,3 +195,46 @@ def test_同じ中身なら使い回し_LLM_を呼ばない(code_map: CodeMap) -
     again = FakeNarrator()
     got = _narrate(code_map, again, store)
     assert again.runs == [] and got["reused"] == got["chapters"] + 1
+
+
+def test_できた章の数を数える(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    scopes = TreeSitterScopeReader()
+    feats = [ch for ch in course(code_map).chapters if ch.kind == "feature"]
+    total = len(feats) + 1  # 本の前半と機能の章
+    assert uc.written(code_map, store, repo=REPO, read=_read, scopes=scopes) == {
+        "done": 0,
+        "total": total,
+    }
+
+    class Stop(Exception):
+        pass
+
+    def stop_after_two(i: int, n: int) -> None:
+        if i == 2:  # 本の前半と 1 章を作ったところで止まる（サーバーが起き直したのと同じ）
+            raise Stop
+
+    with pytest.raises(Stop):
+        asyncio.run(
+            uc.narrate(
+                code_map,
+                FakeNarrator(),
+                store,
+                {},
+                repo=REPO,
+                read=_read,
+                scopes=scopes,
+                on_chapter=stop_after_two,
+            )
+        )
+    assert uc.written(code_map, store, repo=REPO, read=_read, scopes=scopes) == {
+        "done": 2,
+        "total": total,
+    }
+    _narrate(code_map, FakeNarrator(), store)
+    assert uc.written(code_map, store, repo=REPO, read=_read, scopes=scopes) == {
+        "done": total,
+        "total": total,
+    }
+    # ソースを送らない形で作ったものとは別に数える
+    assert uc.written(code_map, store, repo=REPO, read=None, scopes=scopes)["done"] == 0

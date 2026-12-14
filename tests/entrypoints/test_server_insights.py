@@ -153,6 +153,7 @@ def test_許可すると裏で作り_次に開いたときは自動で使い回�
     body2 = c2.get(f"/api/maps/{mid2}/insights").json()
     assert body2["consent"] is True
     assert body2["status"] == "done"
+    assert body2["chapters"]["done"] == body2["chapters"]["total"]  # 章の文も全部ある
     assert body2["modules"] == body["modules"]
     assert model.calls == calls
 
