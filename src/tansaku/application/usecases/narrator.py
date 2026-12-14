@@ -321,6 +321,18 @@ async def _ask(
     return got, retried
 
 
+def _labeler(pack: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
+    """残す章の解説に、章の題と各ステップの関数を添える（表として読むため。Issue #208）。"""
+    ids = {item["step"]: item["id"] for item in pack["steps"]}
+
+    def label(payload: dict[str, Any]) -> None:
+        payload["title"] = pack["chapter"]
+        for st in payload.get("steps", []):
+            st["node_id"] = ids.get(st.get("step"))
+
+    return label
+
+
 async def narrate(
     code_map: CodeMap,
     model: AgentModel,
@@ -364,13 +376,17 @@ async def narrate(
         task: dict[str, Any],
         schema: dict[str, Any],
         check: Callable[[Any, bool], N.Checked],
+        label: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         async with gate:
             got, again = await _ask(model, env, rules, task, schema, check)
         stats["retried"] += again
         stats["asked"] += 1
         if got.value is not None:
-            store.put(kind, key, digest, N.to_json(got))  # 置き場へは await の外で 1 つずつ書く
+            payload = N.to_json(got)
+            if label is not None:
+                label(payload)
+            store.put(kind, key, digest, payload)  # 置き場へは await の外で 1 つずつ書く
         done()
 
     jobs: list[Coroutine[Any, Any, None]] = []
@@ -403,7 +419,12 @@ async def narrate(
         pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""), course_=c)
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
-        if store.get("chapter", key, digest) is not None:
+        kept = store.get("chapter", key, digest)
+        if kept is not None:
+            # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
+            if "title" not in kept:
+                _labeler(pack)(kept)
+                store.put("chapter", key, digest, kept)
             stats["reused"] += 1
             plan["reused"] += 1
             done()
@@ -422,6 +443,7 @@ async def narrate(
                     lambda raw, final, want=want, k=k: N.check_chapter(  # type: ignore[misc]
                         raw, want, k, final=final
                     ),
+                    _labeler(pack),
                 )
             )
         else:

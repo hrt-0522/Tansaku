@@ -23,13 +23,92 @@ CREATE TABLE IF NOT EXISTS insights (
 CREATE TABLE IF NOT EXISTS source_consent (repo VARCHAR PRIMARY KEY, allow BOOLEAN);
 """
 
+_VIEWS = """
+-- AI の解説を表の形で読むビュー（Issue #208・ADR 0054）。正本は insights.payload の JSON。
+CREATE OR REPLACE VIEW insight_chapters AS
+SELECT split_part(key, chr(0), 1) AS repo,
+       replace(split_part(key, chr(0), 2), 'chapter:', '') AS entry,
+       payload->>'$.title' AS title, payload->>'$.intro' AS intro, payload->>'$.access' AS access,
+       payload->>'$.flow' AS flow,
+       CAST(coalesce(json_array_length(payload, '$.unverified'), 0) AS INTEGER) AS unverified,
+       payload->>'$.origin' AS origin
+FROM insights WHERE kind = 'chapter';
+CREATE OR REPLACE VIEW insight_chapter_steps AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo,
+           replace(split_part(key, chr(0), 2), 'chapter:', '') AS entry,
+           json_extract(payload, '$.steps[*]') AS items
+    FROM insights WHERE kind = 'chapter'
+), y AS (SELECT repo, entry, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, entry, n, CAST(j->>'$.step' AS INTEGER) AS step, j->>'$.node_id' AS node_id,
+       j->>'$.summary' AS summary, j->>'$.what' AS what, j->>'$.why' AS why, j->>'$.tip' AS tip
+FROM y;
+CREATE OR REPLACE VIEW insight_chapter_terms AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, replace(split_part(key, chr(0), 2), 'chapter:', '') AS entry, json_extract(payload, '$.prerequisites[*]') AS items
+    FROM insights WHERE kind = 'chapter'
+), y AS (SELECT repo, entry, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, entry, n, j->>'$.term' AS term, j->>'$.explain' AS explain FROM y;
+CREATE OR REPLACE VIEW insight_chapter_pitfalls AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, replace(split_part(key, chr(0), 2), 'chapter:', '') AS entry, json_extract_string(payload, '$.pitfalls[*]') AS items
+    FROM insights WHERE kind = 'chapter'
+), y AS (SELECT repo, entry, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, entry, n, j AS text FROM y;
+CREATE OR REPLACE VIEW insight_chapter_questions AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, replace(split_part(key, chr(0), 2), 'chapter:', '') AS entry, json_extract(payload, '$.questions[*]') AS items
+    FROM insights WHERE kind = 'chapter'
+), y AS (SELECT repo, entry, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, entry, n, j->>'$.q' AS q, j->>'$.a' AS a FROM y;
+CREATE OR REPLACE VIEW insight_book AS
+SELECT split_part(key, chr(0), 1) AS repo,
+       payload->>'$.product.purpose' AS purpose, payload->>'$.product.problem' AS problem,
+       payload->>'$.product.users' AS users, payload->>'$.design.idea' AS idea,
+       payload->>'$.design.journey' AS journey, payload->>'$.design.where_to_add' AS where_to_add
+FROM insights WHERE kind = 'book';
+CREATE OR REPLACE VIEW insight_use_cases AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, json_extract(payload, '$.use_cases[*]') AS items
+    FROM insights WHERE kind = 'book'
+), y AS (SELECT repo, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, n, j->>'$.title' AS title, j->>'$.story' AS story, j->>'$.entry' AS entry FROM y;
+CREATE OR REPLACE VIEW insight_glossary AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, json_extract(payload, '$.glossary[*]') AS items
+    FROM insights WHERE kind = 'book'
+), y AS (SELECT repo, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, n, j->>'$.term' AS term, j->>'$.meaning' AS meaning FROM y;
+CREATE OR REPLACE VIEW insight_stack AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, json_extract(payload, '$.stack[*]') AS items
+    FROM insights WHERE kind = 'book'
+), y AS (SELECT repo, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, n, j->>'$.name' AS name, j->>'$.role' AS role FROM y;
+CREATE OR REPLACE VIEW insight_data AS
+WITH x AS (
+    SELECT split_part(key, chr(0), 1) AS repo, json_extract(payload, '$.data[*]') AS items
+    FROM insights WHERE kind = 'book'
+), y AS (SELECT repo, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
+SELECT repo, n, j->>'$.class' AS "class", j->>'$.represents' AS represents, j->>'$.fields' AS fields, j->>'$.lifecycle' AS lifecycle FROM y;
+CREATE OR REPLACE VIEW insight_modules AS
+SELECT split_part(key, chr(0), 1) AS repo, payload->>'$.insight.module' AS module,
+       payload->>'$.insight.role' AS role, payload->>'$.insight.detail' AS detail,
+       payload->>'$.insight.layer' AS layer
+FROM insights WHERE kind = 'module';
+CREATE OR REPLACE VIEW insight_overview AS
+SELECT split_part(key, chr(0), 1) AS repo, payload->>'$.overview.purpose' AS purpose,
+       payload->>'$.overview.how_to_read' AS how_to_read
+FROM insights WHERE kind = 'overview';
+"""
+
 
 class DuckDbInsightStore:
     def __init__(self, path: Path | str, *, wait_seconds: float = WAIT_SECONDS) -> None:
         self.path = str(path)
         self.wait_seconds = wait_seconds
-        with self._open():
-            pass
+        with self._open() as con:
+            con.execute(_VIEWS)  # 表の形で読むビューは、開くたびでなく最初に 1 回だけ作り直す
 
     @contextmanager
     def _open(self) -> Iterator[duckdb.DuckDBPyConnection]:
