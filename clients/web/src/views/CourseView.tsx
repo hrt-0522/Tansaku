@@ -221,16 +221,13 @@ function ChapterPage({ mapId, course, id, read, onRead, onChapter, onOpen }: Pag
       <Status s={ch}>
         {(c) => (
           <>
-            {c.narration?.summary && (
-              <AiNote title="この章の流れ" unverified={c.narration.summary_unverified}>
-                <p>{c.narration.summary}</p>
-              </AiNote>
-            )}
+            <AiTop chapter={c} onChapter={onChapter} />
             {c.kind === "feature" ? (
               <Walk mapId={mapId} chapter={c} no={no} onChapter={onChapter} />
             ) : (
               <Items chapter={c} course={course} no={no} onChapter={onChapter} onOpen={onOpen} />
             )}
+            <AiBottom chapter={c} />
           </>
         )}
       </Status>
@@ -325,13 +322,22 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
   if (s.status === "repeat") return <p className="small muted">前の歩みに戻る呼び出しです。</p>;
   return (
     <div className="walk-body">
-      {s.text && (
-        <p className="walk-text">
-          <span className="pill ai">AI</span> {s.text.text}
-          {s.text.unverified.length > 0 && (
-            <span className="small ai-unverified"> 確かめられなかった名前：{s.text.unverified.join("、")}</span>
+      {s.ai && (
+        <div className="walk-ai">
+          <p className="walk-text">
+            <span className="pill ai">AI</span> {s.ai.what}
+          </p>
+          {s.ai.why && (
+            <p className="walk-text">
+              <strong className="small">なぜこう書くか</strong> {s.ai.why}
+            </p>
           )}
-        </p>
+          {s.ai.tip && (
+            <p className="walk-tip small">
+              <strong>初めての人へ</strong> {s.ai.tip}
+            </p>
+          )}
+        </div>
       )}
       {s.blocks && s.blocks.length > 0 && (
         <ul className="walk-facts small">
@@ -471,5 +477,169 @@ function Items({
       ))}
       {chapter.items.length === 0 && <li className="small muted">ありません。</li>}
     </ul>
+  );
+}
+
+// AI が書いた本文（章の頭）。機能の章は「はじめに」と「先に知っておくこと」、第 0〜2 章は本文そのもの
+function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id: string | undefined) => void }) {
+  const ai = chapter.ai;
+  if (!ai) return null;
+  const u = ai.unverified;
+  if (chapter.kind === "feature")
+    return (
+      <>
+        {ai.intro && (
+          <AiNote title="はじめに" unverified={u}>
+            <p className="book">{ai.intro}</p>
+          </AiNote>
+        )}
+        {ai.prerequisites && ai.prerequisites.length > 0 && (
+          <section className="read-sec">
+            <h2>先に知っておくこと</h2>
+            <dl className="book-terms">
+              {ai.prerequisites.map((p) => (
+                <div key={p.term}>
+                  <dt>{p.term}</dt>
+                  <dd>{p.explain}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+      </>
+    );
+  if (chapter.kind === "intro")
+    return (
+      <>
+        {ai.product && (
+          <AiNote title="このプロダクトについて" unverified={u}>
+            <h3>目的</h3>
+            <p className="book">{ai.product.purpose}</p>
+            <h3>解決する課題</h3>
+            <p className="book">{ai.product.problem}</p>
+            <h3>使う人</h3>
+            <p className="book">{ai.product.users}</p>
+          </AiNote>
+        )}
+        {ai.use_cases && ai.use_cases.length > 0 && (
+          <section className="read-sec">
+            <h2>主な使い方</h2>
+            <ol className="book-cases">
+              {ai.use_cases.map((c) => (
+                <li key={c.title}>
+                  <strong>{c.title}</strong>
+                  <p className="book">{c.story}</p>
+                  {c.chapter && (
+                    <button className="linklike small" onClick={() => onChapter(c.chapter ?? undefined)}>
+                      この使い方の章を読む
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {ai.glossary && ai.glossary.length > 0 && (
+          <section className="read-sec">
+            <h2>用語集</h2>
+            <dl className="book-terms">
+              {ai.glossary.map((g) => (
+                <div key={g.term}>
+                  <dt>{g.term}</dt>
+                  <dd>{g.meaning}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+        {ai.stack && ai.stack.length > 0 && (
+          <section className="read-sec">
+            <h2>使っている技術</h2>
+            <dl className="book-terms">
+              {ai.stack.map((t) => (
+                <div key={t.name}>
+                  <dt>{t.name}</dt>
+                  <dd>{t.role}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+        <h2>機能の一覧</h2>
+      </>
+    );
+  if (chapter.kind === "architecture" && ai.design)
+    return (
+      <AiNote title="設計の考え方" unverified={u}>
+        <p className="book">{ai.design.idea}</p>
+        <h3>1 つのリクエストの旅</h3>
+        <p className="book">{ai.design.journey}</p>
+        <h3>新しい機能を足すときは</h3>
+        <p className="book">{ai.design.where_to_add}</p>
+        {ai.design.cautions.length > 0 && (
+          <>
+            <h3>気を付ける所</h3>
+            <ul>
+              {ai.design.cautions.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </AiNote>
+    );
+  if (chapter.kind === "data" && ai.data)
+    return (
+      <section className="read-sec">
+        {ai.data.map((d) => (
+          <AiNote key={d.class} title={d.class.split(".").slice(-1)[0]} unverified={[]}>
+            <p className="small mono muted">{d.class}</p>
+            <h3>何を表すか</h3>
+            <p className="book">{d.represents}</p>
+            <h3>主な項目</h3>
+            <p className="book">{d.fields}</p>
+            <h3>作られ方と保存のされ方</h3>
+            <p className="book">{d.lifecycle}</p>
+          </AiNote>
+        ))}
+        <h2>そのほかのクラス</h2>
+      </section>
+    );
+  return null;
+}
+
+// 章の終わり（機能の章）：データの流れ・つまずきやすい所・自分で確かめる問い
+function AiBottom({ chapter }: { chapter: CourseChapter }) {
+  const ai = chapter.ai;
+  if (!ai || chapter.kind !== "feature") return null;
+  return (
+    <>
+      {ai.flow && (
+        <AiNote title="データの流れのまとめ" unverified={[]}>
+          <p className="book">{ai.flow}</p>
+        </AiNote>
+      )}
+      {ai.pitfalls && ai.pitfalls.length > 0 && (
+        <section className="read-sec">
+          <h2>つまずきやすい所</h2>
+          <ul>
+            {ai.pitfalls.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {ai.questions && ai.questions.length > 0 && (
+        <section className="read-sec">
+          <h2>自分で確かめる</h2>
+          {ai.questions.map((q) => (
+            <details key={q.q} className="book-q">
+              <summary>{q.q}</summary>
+              <p>{q.a}</p>
+            </details>
+          ))}
+        </section>
+      )}
+    </>
   );
 }

@@ -1,95 +1,246 @@
-"""教科書の各歩の説明（Narrator の出力）と、それを地図と照らす決まり（Issue #145・ADR 0049）。
+"""教科書の AI の文（語り役 Narrator の出力）と、それを確かめる決まり（Issue #145・#152・ADR 0049）。
 
-ADR 0044 の照らし方と同じ：形・長さ・日本語をプログラムが確かめ、文の中の `名前` は地図にあるものだけ。
-外れたら 1 回だけ頼み直し、最後の回は印（unverified）を付けて残す。どの説明にも AI の印を付けて出す。
+読む人：プログラミングを始めて半年ほどの人が、既存のプロジェクトに入って 1〜2 時間でリポジトリをつかむ。
+だから AI には、呼び出しの言いかえではなく、目的・理由・データの流れ・つまずく所を、技術書の文で厚く書かせる。
+
+確かめること（ADR 0044 と同じ考え方。外れたら 1 回だけ頼み直し、最後の回は印を付けて残す）：
+- 形（決めた項目と並び）・長さ・日本語か
+- 文の中の `名前` が本当にあるか（地図の点・ファイル・外の名前）
+- 読む人に関係ない作りの話（地図・照合 など）と、口語を書いていないか
+- 使い方の入口・データのクラス・説明する歩みの番号が、頼んだものの中にあるか
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from tansaku.domain.insight import _text, unknown_terms
+from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-1"  # 頼み方を変えたら上げる。上げると作り直す
-MAX_STEP_TEXT = 240
-MAX_CHAPTER_SUMMARY = 300
+NARRATOR_VERSION = "narrator-2"  # 頼み方を変えたら上げる。上げると作り直す
+
+# 作りの話（読む人に関係ない）と、口語。どちらも書かせない
+IMPLEMENTATION_WORDS = (
+    "地図",
+    "照合",
+    "照らし",
+    "材料",
+    "ウォークスルー",
+    "歩み",
+    "プログラムが決め",
+    "解析で",
+)
+COLLOQUIAL = re.compile(r"じゃん|だよね|だよな|っぽい|みたいな|かなと思|なんだ。|だね。|よね。")
 
 
 @dataclass(frozen=True)
-class StepText:
-    step: int
-    text: str
-    unverified: tuple[str, ...] = ()
+class Text:
+    limit: int
+    required: bool = True
+    ja: bool = True  # 用語や道具の名前（JWT・FastAPI）は日本語でなくてよい
+
+
+@dataclass(frozen=True)
+class OneOf:
+    """頼んだものの中のどれか（歩みの番号・入口・クラスの id）。choices の名前で渡す。"""
+
+    choices: str
+
+
+@dataclass(frozen=True)
+class Obj:
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class List:
+    item: Any
+    max_items: int
+    min_items: int = 0
+
+
+CHAPTER_SPEC = Obj(
+    {
+        "intro": Text(700),
+        "prerequisites": List(Obj({"term": Text(40, ja=False), "explain": Text(400)}), 5),
+        "steps": List(
+            Obj(
+                {
+                    "step": OneOf("steps"),
+                    "what": Text(500),
+                    "why": Text(400, required=False),
+                    "tip": Text(400, required=False),
+                }
+            ),
+            60,
+        ),
+        "flow": Text(900),
+        "pitfalls": List(Text(300), 5),
+        "questions": List(Obj({"q": Text(200), "a": Text(500)}), 3),
+    }
+)
+
+BOOK_SPEC = Obj(
+    {
+        "product": Obj({"purpose": Text(900), "problem": Text(700), "users": Text(500)}),
+        "use_cases": List(
+            Obj({"title": Text(40), "story": Text(500), "entry": OneOf("entries")}), 6, 1
+        ),
+        "glossary": List(Obj({"term": Text(40, ja=False), "meaning": Text(300)}), 15),
+        "stack": List(Obj({"name": Text(60, ja=False), "role": Text(300)}), 10),
+        "design": Obj(
+            {
+                "idea": Text(900),
+                "journey": Text(1400),
+                "where_to_add": Text(900),
+                "cautions": List(Text(300), 5),
+            }
+        ),
+        "data": List(
+            Obj(
+                {
+                    "class": OneOf("classes"),
+                    "represents": Text(400),
+                    "fields": Text(600),
+                    "lifecycle": Text(600),
+                }
+            ),
+            10,
+        ),
+    }
+)
 
 
 @dataclass
-class CheckedChapter:
-    summary: str | None = None
-    summary_unverified: tuple[str, ...] = ()
-    steps: list[StepText] = field(default_factory=list)
+class Checked:
+    value: dict[str, Any] | None = None
     problems: list[str] = field(default_factory=list)
+    unverified: list[str] = field(default_factory=list)
 
 
-def check_chapter(
-    raw: Any, asked: Sequence[int], known: set[str], *, final: bool
-) -> CheckedChapter:
-    """章のまとめと各歩の説明を照らす。asked は説明を頼んだ歩みの番号。"""
-    got = CheckedChapter()
-    if not isinstance(raw, dict) or not isinstance(raw.get("steps"), list):
-        got.problems.append("答えの形が違う：summary と steps の並びが要る")
-        return got
-    problems: list[str] = []
-    summary = _text(raw, "summary", MAX_CHAPTER_SUMMARY, "summary", problems)
-    if summary is not None:
-        unknown = unknown_terms(summary, known)
-        if unknown and not final:
-            problems.append(f"summary：地図に無い名前を書いている：{'・'.join(unknown)}")
-            summary = None
-        else:
-            got.summary_unverified = tuple(unknown)
-    got.summary = summary
-    seen: set[int] = set()
-    texts: list[StepText] = []
-    for item in raw["steps"]:
-        if not isinstance(item, dict):
-            problems.append("答えの形が違う：steps の中身は object")
-            continue
-        n = item.get("step")
-        if not isinstance(n, int) or n not in asked:
-            problems.append(f"頼んでいない歩み：{n}")
-            continue
-        if n in seen:
-            problems.append(f"同じ歩みが 2 回ある：{n}")
-            continue
-        seen.add(n)
-        mine: list[str] = []
-        text = _text(item, "text", MAX_STEP_TEXT, f"歩み {n}", mine)
-        if text is None:
-            problems += mine
-            continue
-        unknown = unknown_terms(text, known)
-        if unknown and not final:
-            problems.append(f"歩み {n}：地図に無い名前を書いている：{'・'.join(unknown)}")
-            continue
-        texts.append(StepText(n, text, tuple(unknown)))
-    for n in asked:
-        if n not in seen:
-            problems.append(f"答えの無い歩み：{n}")
-    got.problems = problems
-    # 問題がある回は、最後の回でなければ全部を頼み直す（揃った章にするため）
-    got.steps = sorted(texts, key=lambda t: t.step) if (final or not problems) else []
+class _Checker:
+    def __init__(self, known: set[str], choices: dict[str, set[Any]]) -> None:
+        self.known = known
+        self.choices = choices
+        self.problems: list[str] = []
+        self.unverified: list[str] = []
+        self.soft: list[str] = []  # 最後の回なら印を付けて残す問題
+
+    def text(self, raw: Any, spec: Text, where: str) -> str | None:
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            if spec.required:
+                self.problems.append(f"{where} が空")
+            return None if raw is None else ""
+        if not isinstance(raw, str):
+            self.problems.append(f"{where} は文字で書く")
+            return None
+        v: str = raw.strip()
+        if len(v) > spec.limit:
+            self.problems.append(f"{where} が長すぎる（{len(v)} 字。{spec.limit} 字まで）")
+            return None
+        if spec.ja and not _JA.search(v):
+            self.problems.append(f"{where} は日本語で書く")
+            return None
+        for name in unknown_terms(v, self.known):
+            if name not in self.unverified:
+                self.unverified.append(name)
+                self.soft.append(f"{where}：本当には無い名前を書いている：{name}")
+        for w in IMPLEMENTATION_WORDS:
+            if w in v:
+                self.soft.append(f"{where}：読む人に関係ない作りの話（{w}）を書いている")
+        if COLLOQUIAL.search(v):
+            self.soft.append(f"{where}：口語を使っている。です・ます調の書き言葉にする")
+        return v
+
+    def check(self, v: Any, spec: Any, where: str) -> Any:
+        if isinstance(spec, Text):
+            return self.text(v, spec, where)
+        if isinstance(spec, OneOf):
+            if v not in self.choices.get(spec.choices, set()):
+                self.problems.append(f"{where}：頼んだものに無い値 {v}")
+                return None
+            return str(v) if isinstance(v, str) else v
+        if isinstance(spec, Obj):
+            if not isinstance(v, dict):
+                self.problems.append(f"{where} の形が違う（object が要る）")
+                return None
+            out = {}
+            for k, sub in spec.fields.items():
+                got = self.check(v.get(k), sub, f"{where}.{k}" if where else k)
+                if got is None and not (isinstance(sub, Text) and not sub.required):
+                    return None
+                out[k] = got if got is not None else ""
+            return out
+        if isinstance(spec, List):
+            if not isinstance(v, list):
+                self.problems.append(f"{where} は並びで書く")
+                return None
+            if len(v) < spec.min_items:
+                self.problems.append(f"{where} は {spec.min_items} つ以上書く")
+            items = []
+            for i, item in enumerate(v[: spec.max_items], start=1):
+                got = self.check(item, spec.item, f"{where}[{i}]")
+                if got is not None:
+                    items.append(got)
+            return items
+        raise TypeError(spec)
+
+
+def _check(
+    raw: Any, spec: Obj, known: set[str], choices: dict[str, set[Any]], *, final: bool
+) -> Checked:
+    c = _Checker(known, choices)
+    value = c.check(raw, spec, "")
+    problems = c.problems + ([] if final else c.soft)
+    if problems and not final:
+        return Checked(None, problems, c.unverified)
+    return Checked(value, problems, c.unverified)
+
+
+def check_chapter(raw: Any, asked: Sequence[int], known: set[str], *, final: bool) -> Checked:
+    """機能の章の文。asked は説明を頼んだ歩みの番号。どれにも 1 つずつ答える。"""
+    got = _check(raw, CHAPTER_SPEC, known, {"steps": set(asked)}, final=final)
+    items = raw.get("steps") if isinstance(raw, dict) else None
+    seen = [s.get("step") for s in items if isinstance(s, dict)] if isinstance(items, list) else []
+    missing = [n for n in asked if n not in seen]
+    dup = sorted({n for n in seen if isinstance(n, int) and seen.count(n) > 1})
+    extra = [f"答えの無い歩み：{n}" for n in missing] + [f"同じ歩みが 2 回ある：{n}" for n in dup]
+    if extra and not final:
+        return Checked(None, got.problems + extra, got.unverified)
+    got.problems += extra
+    if got.value is not None:
+        got.value["steps"] = sorted(
+            {s["step"]: s for s in got.value["steps"]}.values(), key=lambda s: s["step"]
+        )
     return got
 
 
-def chapter_json(c: CheckedChapter) -> dict[str, Any]:
-    return {
-        "summary": c.summary,
-        "summary_unverified": list(c.summary_unverified),
-        "steps": {
-            str(t.step): {"text": t.text, "unverified": list(t.unverified), "origin": "llm"}
-            for t in c.steps
-        },
-        "origin": "llm",
-    }
+def check_book(
+    raw: Any, entries: set[str], classes: set[str], known: set[str], *, final: bool
+) -> Checked:
+    """第 0〜2 章（このプロダクトについて・全体の作り・大事なデータ）の文。"""
+    return _check(raw, BOOK_SPEC, known, {"entries": entries, "classes": classes}, final=final)
+
+
+def to_json(c: Checked) -> dict[str, Any]:
+    return {**(c.value or {}), "unverified": list(c.unverified), "origin": "llm"}
+
+
+def schema(spec: Any) -> dict[str, Any]:
+    """答えの形（JSON Schema）。確かめる決まりと同じものから作る。"""
+    if isinstance(spec, Text):
+        return {"type": "string", "maxLength": spec.limit}
+    if isinstance(spec, OneOf):
+        return {"type": "integer"} if spec.choices == "steps" else {"type": "string"}
+    if isinstance(spec, Obj):
+        return {
+            "type": "object",
+            "properties": {k: schema(v) for k, v in spec.fields.items()},
+            "required": list(spec.fields),
+            "additionalProperties": False,
+        }
+    if isinstance(spec, List):
+        return {"type": "array", "items": schema(spec.item), "maxItems": spec.max_items}
+    raise TypeError(spec)

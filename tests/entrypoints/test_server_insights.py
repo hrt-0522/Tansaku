@@ -40,8 +40,39 @@ class FakeArchitect:
         task = json.loads(prompt.split(TASK_MARK, 1)[1])
         if task["kind"] == "chapter":
             return {
-                "summary": "入口から順に進む流れです。",
-                "steps": [{"step": n, "text": "この歩みの働きです。"} for n in task["asked"]],
+                "intro": "注文を受け付ける機能です。",
+                "prerequisites": [],
+                "steps": [
+                    {"step": n, "what": "この関数の働きです。", "why": "", "tip": ""}
+                    for n in task["asked"]
+                ],
+                "flow": "入力が保存され、結果が返ります。",
+                "pitfalls": [],
+                "questions": [],
+            }
+        if task["kind"] == "book":
+            return {
+                "product": {
+                    "purpose": "注文を扱う API です。",
+                    "problem": "手作業を減らします。",
+                    "users": "店が使います。",
+                },
+                "use_cases": [
+                    {
+                        "title": "注文する",
+                        "story": "品物を注文します。",
+                        "entry": task["entries"][0]["id"],
+                    }
+                ],
+                "glossary": [],
+                "stack": [],
+                "design": {
+                    "idea": "層に分けています。",
+                    "journey": "入口から保存へ進みます。",
+                    "where_to_add": "入口に足します。",
+                    "cautions": [],
+                },
+                "data": [],
             }
         if task["kind"] == "modules":
             return {
@@ -186,5 +217,9 @@ def test_教科書の章に説明と_機能の名前が付く(
     assert named and all(p["name"].endswith("機能") for p in named)
     first = next(ch for ch in body["chapters"] if ch["kind"] == "feature")
     chapter = c.get(f"/api/maps/{mid}/course/{first['id']}").json()
-    assert chapter["narration"]["origin"] == "llm"
-    assert chapter["steps"][0]["text"]["text"] == "この歩みの働きです。"
+    assert chapter["ai"]["origin"] == "llm"
+    assert chapter["ai"]["intro"] == "注文を受け付ける機能です。"
+    assert chapter["steps"][0]["ai"]["what"] == "この関数の働きです。"
+    intro = c.get(f"/api/maps/{mid}/course/intro").json()
+    assert intro["ai"]["product"]["purpose"] == "注文を扱う API です。"
+    assert intro["ai"]["use_cases"][0]["chapter"]
