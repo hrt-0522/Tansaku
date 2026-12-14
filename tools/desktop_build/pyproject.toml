@@ -1,0 +1,25 @@
+[project]
+name = "desktop-build"
+version = "0.1.0"
+description = "Tansaku Desktop の .app を作る（画面を作る → Engine をまとめる → Tauri で包む。ADR 0056）"
+requires-python = ">=3.13"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[project.scripts]
+desktop-build = "desktop_build.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

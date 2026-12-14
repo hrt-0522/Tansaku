@@ -62,3 +62,32 @@ uv run --project tools/macos_service tansaku-service uninstall
 ```
 
 クローンとログは残る。要らなければ `~/.local/share/tansaku` と `~/Library/Logs/Tansaku` を消す。
+
+## 6. Tansaku Desktop に移る（ADR 0056）
+
+Desktop を開くと、Engine が裏で起きる。常駐サーバーは要らなくなる。
+
+1. 開発用のクローンで .app を作る（[入口ごと：Desktop](../design/clients/desktop.md)）
+
+   ```sh
+   uv run --project tools/desktop_build desktop-build build     # 画面・Engine・.app を作り、Engine が答えるかを確かめる
+   uv run --project tools/desktop_build desktop-build install   # /Applications/Tansaku.app に入れる
+   ```
+
+2. 常駐サーバーを外す（[5. 外す](#5-外す)）。同じデータを 2 つの Tansaku で開くと書けないため
+3. データを Desktop の置き場に写す（1 回だけ。Desktop の置き場が空のときに）
+
+   ```sh
+   mkdir -p ~/Library/Application\ Support/Tansaku
+   cp -R data/maps.duckdb data/workspaces ~/Library/Application\ Support/Tansaku/
+   ```
+
+   ワークスペースの場所は `maps.duckdb` の記録に入っている。写したあと、前の場所を消すと、そのリポジトリは開いたときに読み込み直す
+
+4. `/Applications/Tansaku.app` を開く。LLM の認証（キーチェーン）は前のものをそのまま使う
+
+| 困りごと | すること |
+|---|---|
+| 「ほかの Tansaku が同じデータを使っています」 | 常駐サーバーか、`tansaku engine` を手で立てたものが残っている。`cat ~/Library/Application\ Support/Tansaku/engine.json` の `pid` を止める |
+| 「準備が終わりませんでした」 | ターミナルから `/Applications/Tansaku.app/Contents/MacOS/tansaku-desktop` を開き、Engine の出す誤りを見る |
+| 開けない（開発元を確かめられない） | 自分で作った .app はその場の署名なので、ほかの Mac には配れない（Issue #229） |

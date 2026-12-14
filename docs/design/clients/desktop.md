@@ -92,8 +92,13 @@ TANSAKU_ENGINE=$PWD/../../../.venv/bin/tansaku cargo tauri dev   # まとめず�
 ## 8. 作り方と入れ方（本人の Mac）
 
 ```sh
-uv run --project tools/desktop_build desktop-build   # clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app
+uv run --project tools/desktop_build desktop-build build     # clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app
+uv run --project tools/desktop_build desktop-build install   # /Applications に入れる
+uv run --project tools/desktop_build desktop-build check     # まとめた Engine が起き、合い言葉で答えるかだけ
 ```
+
+- `build` の順番：画面を作る → Engine を PyInstaller でフォルダの形にまとめる（`build/desktop/`）→ `src-tauri/engine/` に置き換える → アイコンが無ければ作る → まとめた Engine を一時の置き場で起こして確かめる → Tauri で `.app` を作る。順番は `tools/desktop_build/tests/` で確かめる
+- まとめた Engine は大きい（Linux で試して 700 MB ほど。Agent SDK が持つ `claude` が 300 MB、pyarrow が 300 MB）。小さくするのはあとで
 
 - 要るもの：Rust（rustup）、Node 22、uv、Xcode のコマンドラインツール
 - できた `Tansaku.app` を `/Applications` に入れる。今の常駐サーバーからの移り方は [運用の手順](../../operations/runbook.md)
