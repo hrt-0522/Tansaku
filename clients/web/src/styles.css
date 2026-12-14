@@ -358,3 +358,13 @@ span.mod-file { color: #6b7280; cursor: default; }
 .ai-note-head { display: flex; gap: 8px; align-items: center; }
 .ai-unverified { color: var(--ai); }
 .feature-ai { margin-top: 4px; }
+
+/* フォルダを選ぶ（Issue #123） */
+.start-form .row { display: flex; gap: 8px; align-items: center; }
+.start-form .grow { flex: 1; min-width: 0; }
+.picker { max-height: 420px; resize: vertical; }
+.picker-head { display: flex; gap: 10px; align-items: center; }
+.picker-list { overflow: auto; flex: 1; min-height: 120px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.picker-item { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 6px; }
+.picker-item:hover { background: var(--soft); }
+.picker .row { display: flex; gap: 12px; align-items: center; }
