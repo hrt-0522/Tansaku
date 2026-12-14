@@ -95,7 +95,11 @@ TANSAKU_ENGINE=$PWD/../../../.venv/bin/tansaku cargo tauri dev   # まとめず�
 uv run --project tools/desktop_build desktop-build build     # clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app
 uv run --project tools/desktop_build desktop-build install   # /Applications に入れる
 uv run --project tools/desktop_build desktop-build check     # まとめた Engine が起き、合い言葉で答えるかだけ
+uv run --project tools/desktop_build desktop-build scan      # .app に秘密の値が入っていないかだけ
 ```
+
+- 秘密の値は .app に入れない。LLM の認証（setup token・API キー）と Git の鍵は、使う人の Mac のキーチェーンにだけ残す（ADR 0034）。地図・ワークスペース・`engine.json` も、データの置き場にあり .app の外
+- それでも混ざらないように、`build` の最後と `install` の前に、.app の中のファイルを全部読んで確かめる（Issue #247）。探すのは、Anthropic のキー・setup token、GitHub のトークン、AWS のアクセスキー、秘密鍵の形と、入ってはいけないファイル（`.env`・`engine.json`・`maps.duckdb`・`workspaces`・`.netrc`・ssh の鍵・`.claude` など）。見つけたら止め、場所と種類だけを出す（値は出さない）
 
 - `build` の順番：画面を作る → Engine を PyInstaller でフォルダの形にまとめる（`build/desktop/`）→ `src-tauri/engine/` に置き換える → アイコンが無ければ作る → まとめた Engine を一時の置き場で起こして確かめる → Tauri で `.app` を作る。順番は `tools/desktop_build/tests/` で確かめる
 - まとめた Engine は大きい（Linux で試して 700 MB ほど。Agent SDK が持つ `claude` が 300 MB、pyarrow が 300 MB）。小さくするのはあとで
