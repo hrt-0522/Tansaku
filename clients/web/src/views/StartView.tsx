@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type MapHead } from "../api";
+import { api, ApiError, type MapHead } from "../api";
 import { Status, useAsync } from "../useAsync";
 import { FolderPicker } from "../components/FolderPicker";
 
@@ -7,6 +7,23 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const isUrl = (t: string) => /^[a-z]+:\/\/|^git@/.test(t);
+  // Mac では Finder の選択の窓を出す（Issue #125）。出せない機械では、画面の中のフォルダブラウザを開く
+  const choose = async () => {
+    const start = path.trim() && !isUrl(path.trim()) ? path.trim() : undefined;
+    setChoosing(true);
+    setError(undefined);
+    try {
+      const got = await api.chooseFolder(start);
+      if (got.path) setPath(got.path);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "picker_unavailable") setPicking(true);
+      else setError((err as Error).message);
+    } finally {
+      setChoosing(false);
+    }
+  };
   const [error, setError] = useState<string>();
   const maps = useAsync(() => api.listMaps(), []);
   const submit = async (e: React.FormEvent) => {
@@ -38,13 +55,18 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
             placeholder="https://github.com/owner/repo.git または ~/src/my-app"
             disabled={busy}
           />
-          <button type="button" className="secondary" onClick={() => setPicking(true)} disabled={busy}>
+          <button type="button" className="secondary" onClick={choose} disabled={busy || choosing}>
             フォルダを選ぶ
           </button>
         </div>
+        {choosing && (
+          <p className="notice small" role="status">
+            Finder の窓でフォルダを選んでください（窓が見えないときは、Dock や他の窓の後ろを見てください）。
+          </p>
+        )}
         {picking && (
           <FolderPicker
-            start={path.trim() && !/^[a-z]+:\/\/|^git@/.test(path.trim()) ? path.trim() : undefined}
+            start={path.trim() && !isUrl(path.trim()) ? path.trim() : undefined}
             onPick={(p) => {
               setPath(p);
               setPicking(false);

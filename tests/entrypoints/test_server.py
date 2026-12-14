@@ -611,3 +611,52 @@ def test_フォルダの指定が無ければホームを返し_無い場所や_
     bad = client.get("/api/fs/dirs", params={"path": str(f)})
     assert bad.status_code == 400
     assert bad.json()["error"]["code"] == "not_a_directory"
+
+
+class FakeChooser:
+    def __init__(self, answer: str | None = None, available: bool = True) -> None:
+        self.answer = answer
+        self.available = available
+        self.started: list[str | None] = []
+
+    def __call__(self, start: str | None) -> str | None:
+        from tansaku.entrypoints.server.folders import PickerUnavailable
+
+        if not self.available:
+            raise PickerUnavailable("この機械ではフォルダの選択の窓を出せません")
+        self.started.append(start)
+        return self.answer
+
+
+def test_フォルダの選択の窓で選んだ場所を返す(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    # Issue #125：Mac では Finder の選択の窓を出す
+    pick = FakeChooser(answer="/Users/u/src/app")
+    c = TestClient(
+        create_app(
+            cache_dir=tmp_path, credentials=secrets, chat_model=fake_chat, folder_chooser=pick
+        )
+    )
+    res = c.post("/api/fs/choose", json={"start": "~/src"})
+    assert res.status_code == 200
+    assert res.json() == {"path": "/Users/u/src/app"}
+    assert pick.started == ["~/src"]
+    pick.answer = None
+    assert c.post("/api/fs/choose", json={}).json() == {"path": None}
+
+
+def test_窓を出せない機械では_picker_unavailable(
+    tmp_path: Path, secrets: MemoryCredentialStore, fake_chat: FakeChat
+) -> None:
+    c = TestClient(
+        create_app(
+            cache_dir=tmp_path,
+            credentials=secrets,
+            chat_model=fake_chat,
+            folder_chooser=FakeChooser(available=False),
+        )
+    )
+    res = c.post("/api/fs/choose", json={})
+    assert res.status_code == 501
+    assert res.json()["error"]["code"] == "picker_unavailable"

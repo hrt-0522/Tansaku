@@ -219,6 +219,8 @@ export const api = {
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
   listMaps: () => call<Page<MapHead>>("/api/maps"),
+  chooseFolder: (start?: string) =>
+    call<{ path: string | null }>("/api/fs/choose", { method: "POST", body: JSON.stringify({ start: start ?? null }) }),
   dirs: (path?: string) => call<DirList>(`/api/fs/dirs${q({ path })}`),
   map: (id: string) => call<MapHead>(`/api/maps/${id}`),
   entries: (id: string, p: { framework?: string; offset?: number; limit?: number } = {}) =>
