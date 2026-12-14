@@ -24,7 +24,7 @@ export function EntriesView({ head, onFlow }: { head: MapHead; onFlow: (entry: s
     <>
       <div className="view-head">
         <h1>エントリーポイント</h1>
-        <p className="muted">フレームワークのアダプターが機械的に見つけた入口です。LLM は使っていません。</p>
+        <p className="muted">このコードで、外から最初に呼ばれる関数の一覧です。読みたい機能の入口を選ぶと、そこからの流れを追えます。</p>
         <TermList keys={["entry", "reach"]} />
       </div>
       <div className="chips" role="group" aria-label="フレームワーク">

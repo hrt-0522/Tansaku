@@ -56,7 +56,7 @@ export function SettingsView() {
   return (
     <>
       <div className="view-head">
-        <h1>設定：LLM の認証</h1>
+        <h1>設定：Claude とつなぐ</h1>
         <p className="muted">
           Tansaku 用に発行したものを入れます。手元の Claude のログインは使いません。値は OS のキーチェーンに残し、画面には末尾 4 文字だけ出します。
         </p>
@@ -66,7 +66,7 @@ export function SettingsView() {
           <h2>今の認証</h2>
         </div>
         {status === undefined && !error && <p className="small muted">読んでいます…</p>}
-        {status && !status.configured && <p>まだ入っていません。入れるまで、チャットなど LLM を使うものは動きません。</p>}
+        {status && !status.configured && <p>まだ入っていません。入れるまで、チャットや AI の解説は使えません。</p>}
         {status?.configured && status.kind && (
           <div className="row">
             <span className="mono">

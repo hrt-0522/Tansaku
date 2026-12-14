@@ -55,7 +55,7 @@ export function ArchView({ mapId }: { mapId: string }) {
             <div className="view-head">
               <h1>アーキテクチャと責務</h1>
               <p className="muted">
-                モジュールを、入口と名前の決まりで層に分けました（プログラム）。上の層が下の層を使うのがふつうの向きです。図の赤い矢印は、層を飛び越すつながりか、逆向きのつながりです（{bad.length} 本）。矢印を押すと、そのつながりを作っている呼び出しの例と、コードの場所が出ます。
+                モジュールを、入口と名前から層に分けました。上の層が下の層を使うのがふつうの向きです。図の赤い矢印は、層を飛び越すつながりか、逆向きのつながりです（{bad.length} 本）。矢印を押すと、そのつながりを作っている呼び出しの例と、コードの場所が出ます。
               </p>
             </div>
             <div className="arch" style={{ gridTemplateColumns: `min(${graphW}px, 70%) 6px minmax(0, 1fr)` }}>
@@ -135,7 +135,7 @@ export function ArchView({ mapId }: { mapId: string }) {
                       <h3>{ly.title}</h3>
                       <span className="small muted">{ly.modules.length} モジュール</span>
                       {ly.id !== "unclassified" && (
-                        <span className={`pill ${ly.by === "llm" ? "ai" : "prog"}`}>{ly.by === "llm" ? "AI が分けた" : "決まりで分けた"}</span>
+                        <span className={`pill ${ly.by === "llm" ? "ai" : "prog"}`}>{ly.by === "llm" ? "AI が分けた" : "名前で分けた"}</span>
                       )}
                     </div>
                     <p className="small">{ly.role}</p>

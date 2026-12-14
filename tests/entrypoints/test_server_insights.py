@@ -162,4 +162,4 @@ def test_作った手順を_済で返す(
         "save",
     ]
     assert all(s["status"] == "done" for s in body["steps"])
-    assert "地図の情報だけ" in body["steps"][0]["note"]
+    assert "名前とつながりだけ" in body["steps"][0]["note"]
