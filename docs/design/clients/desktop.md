@@ -1,0 +1,87 @@
+---
+title: 入口ごと：Desktop
+kicker: TANSAKU · Desktop
+lead: Mac のアプリ（Tansaku Desktop）。開くと裏で Engine を起こし、Web と同じ画面を自分の窓に出す。ここは作りと、Engine とのつなぎ方。
+numbered: true
+meta:
+  - [型, 詳細設計（入口ごと）]
+  - [関係する文書, '[ADR 0056](../../adr/0056-desktop-and-engine.md)・[Web](web.md)・[API](../api.md)・[配置](../../architecture/deployment.md)']
+  - [コード, '`clients/desktop/`（アプリ）・`src/tansaku/entrypoints/engine/`（Engine の起動口）・`tools/desktop_build/`（まとめる道具）']
+---
+
+## 1. 全体
+
+```text
+Tansaku.app
+├─ Desktop（Tauri、Rust）            … 窓・メニュー・フォルダを選ぶ窓
+│    └─ 子のプロセスとして起こす
+└─ Resources/engine/tansaku-engine   … Engine（PyInstaller でまとめた Python）
+       ├─ API（/api/…）
+       └─ 画面のファイル（clients/web を作ったもの）
+```
+
+使う人がすることは、アプリを開くことだけ。番号やサーバーを意識しない。
+
+## 2. 起動の順番
+
+| 順 | Desktop | Engine |
+|---|---|---|
+| 1 | データの置き場の `engine.json` を読む。動いている Engine が合い言葉で `/api/health` に答えれば 5 へ | ― |
+| 2 | `tansaku-engine engine --data-dir <置き場>` を子として起こす。標準入力はつないだままにする | 置き場に動いている Engine があれば、理由を出して止まる |
+| 3 | ― | 127.0.0.1 の空いている番号を取り、合い言葉を作り、`engine.json` を書く |
+| 4 | 標準出力の `{"event": "ready", "port": …, "token": …}` を待つ（30 秒で打ち切り、誤りの窓を出す） | 待ち始めたら、その 1 行を出す |
+| 5 | 窓に `http://127.0.0.1:<番号>/session?token=<合い言葉>` を開く | クッキーを渡し、`/` へ送る |
+| 6 | 終えるとき、自分で起こした Engine に止まるよう伝え、5 秒待って止まらなければ切る | 止まるとき `engine.json` を消す。標準入力が閉じても止まる |
+
+- 起動を待つ間は、窓に「準備しています」とだけ出す。実装の話（Engine・番号）は画面に書かない（画面の言葉の決まり）
+- Engine が途中で落ちたら、窓に「止まりました。もう一度開きます」を出し、ボタンで 2 から起こし直す
+
+## 3. engine.json
+
+置き場（[データの形](../data.md)）の根に置く。本人だけが読める（0600）。
+
+```json
+{"pid": 12345, "port": 51234, "token": "…", "version": "0.0.1", "started_at": "2026-12-14T18:00:00Z"}
+```
+
+- 書いた Engine が止まると消える。落ちて残っていても、`pid` が動いていないか、`/api/health` に答えなければ、使わずに上書きする
+- CLI・MCP も、これを読んで同じ Engine を使う（あとで。今の CLI は自分の中で地図を作る）
+
+## 4. 合い言葉（トークン）
+
+| 呼ぶもの | 渡し方 |
+|---|---|
+| Desktop の窓 | 最初に `/session?token=…` を開き、クッキー `tansaku_session`（HttpOnly・SameSite=Strict・Path=/）を受け取る |
+| CLI・MCP・VS Code の拡張 | `Authorization: Bearer <token>` |
+
+- `tansaku engine` のときだけ要る。開発用の `tansaku serve` では要らない
+- `/session` と画面のファイルは合い言葉なしで出す（画面のファイルに秘密は無い）。`/api/health` は合い言葉が要る（Desktop が「自分の Engine か」を確かめるのに使う）
+- `Host` が `127.0.0.1:<番号>` か `localhost:<番号>` でなければ 421 で断る
+
+## 5. OS の機能
+
+| 機能 | アプリの中 | ブラウザ |
+|---|---|---|
+| フォルダを選ぶ | Tauri の dialog プラグインで、アプリの選択の窓を出す（`window.__TAURI__.dialog.open({directory: true})`） | 今の形（`POST /api/fs/choose`。出せなければ画面の中のフォルダブラウザ） |
+
+- 画面は `window.__TAURI__` があるかで見分ける。画面に Tauri の npm のパッケージは入れない（`withGlobalTauri` で足りる）
+- Tauri の許可（capabilities）は、`http://127.0.0.1:*` の窓に `dialog:allow-open` だけを渡す。シェルを動かす許可は画面に渡さない
+
+## 6. 作り（コード）
+
+| 場所 | すること |
+|---|---|
+| `clients/desktop/src-tauri/` | Tauri のアプリ。起動・窓・終わるときの片付け |
+| `clients/desktop/engine-link/` | Engine とのつなぎ方（`engine.json` の読み方・使えるかの決め方・ready の行の読み方）。Tauri に頼らない Rust の箱で、CI の Linux で単体テストを回す |
+| `src/tansaku/entrypoints/engine/` | Engine の起動口（番号を取る・合い言葉・`engine.json`・標準入力を見張る・Host の検査） |
+| `tools/desktop_build/` | 画面を作る → Engine を PyInstaller でまとめる → Tauri で `.app` を作る、の順番を 1 つにした道具 |
+
+## 7. 作り方と入れ方（本人の Mac）
+
+```sh
+uv run --project tools/desktop_build desktop-build   # clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app
+```
+
+- 要るもの：Rust（rustup）、Node 22、uv、Xcode のコマンドラインツール
+- できた `Tansaku.app` を `/Applications` に入れる。今の常駐サーバーからの移り方は [運用の手順](../../operations/runbook.md)
+- 署名は今はその場の署名（ad-hoc）。ほかの人に配る前に Developer ID と公証にする（Issue #229）
