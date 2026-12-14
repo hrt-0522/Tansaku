@@ -20,3 +20,20 @@ test("カードの中の長い名前やパスは折り返す", () => {
 test("表の箱も大きさを変える取っ手を付けない", () => {
   expect(rule(".table-box")).not.toMatch(/resize:/);
 });
+
+test("本文とコードの書体を同梱し、それを先頭に指定する（Issue #154）", async () => {
+  const root = rule(":root");
+  expect(root).toMatch(/font-family: "Noto Sans JP Variable"/);
+  expect(root).toMatch(/--mono: "JetBrains Mono Variable"/);
+  const main = (await import("./main.tsx?raw")).default as string;
+  expect(main).toMatch(/@fontsource-variable\/noto-sans-jp/);
+  expect(main).toMatch(/@fontsource-variable\/jetbrains-mono/);
+});
+
+test("文字は 12px より小さくせず、本文は 15px・行間 1.75 にする（Issue #154）", () => {
+  const sizes = [...css.matchAll(/font-size: ([0-9.]+)px/g)].map((m) => Number(m[1]));
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+  const root = rule(":root");
+  expect(root).toMatch(/font-size: 15px/);
+  expect(root).toMatch(/line-height: 1.75/);
+});
