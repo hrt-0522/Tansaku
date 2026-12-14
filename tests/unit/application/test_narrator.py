@@ -146,7 +146,7 @@ def test_ソースを送らないときは本文を入れない(code_map: CodeMa
     assert "readme" not in model.runs[0]["task"]
 
 
-def test_文は章と各歩に_AI_の印つきで付く(code_map: CodeMap) -> None:
+def test_文は章と各ステップに_AI_の印つきで付く(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     store.set_consent(REPO, True)
     _narrate(code_map, FakeNarrator(), store)
@@ -268,7 +268,7 @@ def test_DB_の移行の章は_まとめた入口を両方渡す(code_map: CodeM
     assert {"m.v1.upgrade", "m.v1.downgrade"} <= ids
 
 
-def test_ほかの章で説明した歩にも_ソースと出口を添えて頼む(code_map: CodeMap) -> None:
+def test_ほかの章で説明したステップにも_ソースと出口を添えて頼む(code_map: CodeMap) -> None:
     c = course(code_map)
     ch = next(x for x in c.chapters if x.kind == "feature" and x.title.startswith("main"))
     pack = uc.chapter_pack(ch, _read, TreeSitterScopeReader())
@@ -290,7 +290,7 @@ def test_入口に直接付いた依存を_guards_として渡す(code_map: Code
     assert uc.chapter_pack(health, _read, TreeSitterScopeReader())["guards"] == []
 
 
-def test_ほかの章で説明した歩には_その章の説明の1文目を付ける(code_map: CodeMap) -> None:
+def test_ほかの章で説明したステップには_その章の説明の1文目を付ける(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     store.set_consent(REPO, True)
     _narrate(code_map, FakeNarrator(), store)
@@ -308,3 +308,20 @@ def test_ほかの章で説明した歩には_その章の説明の1文目を付
     step = next(s for s in out["steps"] if s["status"] == "explained")
     assert step["ref"] == items.id
     assert step["ai"] == {"recap": "2 番目の関数が働きます。"}
+
+
+def test_頼み方の文に_歩_版_を使わない() -> None:
+    """無理な和語を AI に見せない。見せると AI の文にも出る（Issue #187）。"""
+    from tansaku.application.usecases import architect_prompt, narrator_prompt
+
+    texts = [
+        narrator_prompt.SYSTEM,
+        narrator_prompt.STYLE,
+        narrator_prompt.CHAPTER_RULES,
+        narrator_prompt.BOOK_RULES,
+        narrator_prompt.EXAMPLE_STEP,
+        architect_prompt.SYSTEM,
+    ]
+    for t in texts:
+        for w in ("歩", "版"):
+            assert w not in t.replace("歩」", "").replace("版」", ""), (w, t[:40])

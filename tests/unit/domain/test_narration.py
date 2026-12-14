@@ -44,18 +44,20 @@ def test_機能の章は_はじめに_前提_各歩_流れ_つまずき_問い�
     assert N.to_json(got)["origin"] == "llm"
 
 
-def test_答えの無い歩み_頼んでいない歩み_長すぎ_日本語でないは頼み直す() -> None:
+def test_答えの無いステップ_頼んでいないステップ_長すぎ_日本語でないは頼み直す() -> None:
     raw = chapter(
         steps=[
             {"step": 1, "what": "x" * 600, "why": "", "tip": ""},
-            {"step": 9, "what": "知らない歩みです。", "why": "", "tip": ""},
+            {"step": 9, "what": "知らないステップです。", "why": "", "tip": ""},
             {"step": 3, "what": "only english", "why": "", "tip": ""},
         ]
     )
     got = N.check_chapter(raw, [1, 2, 3], set(), final=False)
     text = "\n".join(got.problems)
     assert got.value is None
-    assert "長すぎる" in text and "9" in text and "日本語" in text and "答えの無い歩み：2" in text
+    assert (
+        "長すぎる" in text and "9" in text and "日本語" in text and "答えの無いステップ：2" in text
+    )
 
 
 def test_無い名前_作りの話_口語は頼み直し_最後の回は印を付けて残す() -> None:
@@ -140,3 +142,25 @@ def test_誰が使えるかが無い章は頼み直す() -> None:
     got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
     assert got.value is None
     assert any("access" in p for p in got.problems)
+
+
+def test_無理な和語_歩_版_は頼み直す() -> None:
+    """ステップ・バージョンをそのまま書く（Issue #187）。"""
+    for text in ("3 歩目で保存します。", "この歩みは保存します。", "移行の版ごとに表を変えます。"):
+        got = N.check_chapter(chapter(flow=text), [1, 2], {"create_order"}, final=False)
+        assert got.value is None, text
+        assert any("ステップ" in p or "バージョン" in p for p in got.problems), text
+    ok = N.check_chapter(
+        chapter(flow="3 つ目のステップで保存します。バージョンごとに表を変えます。"),
+        [1, 2],
+        {"create_order"},
+        final=False,
+    )
+    assert ok.problems == []
+
+
+def test_頼み直すときの問題の文も_ステップと書く() -> None:
+    raw = chapter(steps=[{"step": 1, "what": "受け取ります。", "why": "", "tip": ""}])
+    got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
+    assert any("ステップ" in p and "2" in p for p in got.problems)
+    assert not any("歩" in p for p in got.problems)
