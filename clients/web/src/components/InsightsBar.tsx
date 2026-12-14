@@ -108,20 +108,16 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
     if (skipped) return null;
     return (
       <div className="insights-bar ask" role="region" aria-label="AI の解説">
-        <p>
+        <p className="ask-q">
           <strong>このリポジトリ向けの解説を、Claude に作らせますか？</strong>
-          作ると、段ごとに「このリポジトリでは」の説明が足されます（AI が書いた印つき）。一度決めると、次からは開くたびに裏で作ります。
+          <span className="small muted">章ごとに「このリポジトリでは」の説明が付きます（AI が書いた印つき）。</span>
         </p>
-        <ul className="small">
-          <li>コードの中身も読ませる：説明がくわしくなります。ソースが Claude（Anthropic）に送られます。</li>
-          <li>名前とつながりだけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
-        </ul>
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, false))}>
             名前とつながりだけで作る
           </button>
           <button className="secondary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, true))}>
-            コードの中身も Claude に読ませて作る
+            中身も読ませて作る
           </button>
           <button
             className="linklike small"
@@ -133,6 +129,14 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
             今は決めない
           </button>
         </div>
+        <details className="ask-more small">
+          <summary>送るものの違い</summary>
+          <ul>
+            <li>名前とつながりだけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
+            <li>コードの中身も読ませる：説明がくわしくなります。ソースが Claude（Anthropic）に送られます。</li>
+            <li>一度決めると、次からは開くたびに裏で作ります。</li>
+          </ul>
+        </details>
         {err && <p className="error small">{err}</p>}
       </div>
     );
