@@ -53,6 +53,22 @@ test("Finder の窓でやめたら、入力欄はそのまま", async () => {
   expect(screen.getByLabelText(/リポジトリの URL/)).toHaveValue("~/x");
 });
 
+test("アプリの中では、アプリの選択の窓で選び、サーバーの窓は使わない", async () => {
+  vi.spyOn(api, "listMaps").mockResolvedValue({ total: 0, offset: 0, limit: null, items: [] });
+  const server = vi.spyOn(api, "chooseFolder");
+  const open = vi.fn().mockResolvedValue("/Users/u/src/app");
+  (window as { __TAURI__?: unknown }).__TAURI__ = { dialog: { open } };
+  try {
+    render(<StartView onOpen={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "フォルダを選ぶ" }));
+    expect(await screen.findByDisplayValue("/Users/u/src/app")).toBeInTheDocument();
+    expect(open).toHaveBeenCalled();
+    expect(server).not.toHaveBeenCalled();
+  } finally {
+    delete (window as { __TAURI__?: unknown }).__TAURI__;
+  }
+});
+
 // --- 読み込んだリポジトリ（Issue #190・#221）---
 
 const head = (id: string, name: string) => ({

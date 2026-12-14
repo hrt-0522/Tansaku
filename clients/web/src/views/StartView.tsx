@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type MapHead } from "../api";
 import { Status, useAsync } from "../useAsync";
 import { FolderPicker } from "../components/FolderPicker";
+import { nativeFolderPicker } from "../nativeDialog";
 
 // 一覧の行のボタンで開く先。無ければ全体の画面（Issue #221）
 export type OpenTarget = { view: "guide"; chapter?: string };
@@ -12,13 +13,15 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead, to?: OpenTarget) =>
   const [picking, setPicking] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const isUrl = (t: string) => /^[a-z]+:\/\/|^git@/.test(t);
-  // Mac では Finder の選択の窓を出す（Issue #125）。出せない機械では、画面の中のフォルダブラウザを開く
+  // アプリの中ではアプリの選択の窓、Mac のブラウザでは Finder の選択の窓を出す（Issue #125）。出せない機械では、画面の中のフォルダブラウザを開く
   const choose = async () => {
     const start = path.trim() && !isUrl(path.trim()) ? path.trim() : undefined;
     setChoosing(true);
     setError(undefined);
     try {
-      const got = await api.chooseFolder(start);
+      // アプリの中ではアプリの選択の窓（ADR 0056）。ブラウザではサーバーに頼む
+      const native = nativeFolderPicker();
+      const got = native ? { path: await native(start) } : await api.chooseFolder(start);
       if (got.path) setPath(got.path);
     } catch (err) {
       if (err instanceof ApiError && err.code === "picker_unavailable") setPicking(true);
