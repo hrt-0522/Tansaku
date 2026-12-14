@@ -135,13 +135,15 @@ LLM が無くても、章・ステップ・コードの場所・地図の事実�
 
 - 本の前半（第 0〜2 章）を 1 回、機能の章ごとに 1 回頼む。同時に 4 つまで頼む（`CONCURRENCY`。1 章 1.5 分ほどかかるため。Issue #191）。1 つが落ちても、ほかの章は作り終えて残し、落ちたことは最後に知らせる。各ステップの文を頼むのは、その章で初めて出る関数だけ（40 まで）
 - 頼むときの情報：README・機能・入口・層・クラス（許可があれば本文）・共通の部品、機能の章は呼ばれる順・呼ぶ条件・分かれ道・出口・外の呼び出し（許可があれば関数の本文 60 行まで）。ほかの章で説明した関数にも出口と本文（30 行まで、1 章で 12 個まで）を添え、その働き（例：パスワードをハッシュにして保存する）を流れに書かせる。入口に直接付いた依存（ステップの `edge` が `depends` で深さ 1）を `guards` として渡し、使える人（`access`）を必ず書かせる（Issue #182）
+- 共通の部品は、初めて出てくる機能の章で、ほかの関数と同じく説明を頼む（付録の扱いは変えない）。各ステップには、何をして何を返すかの 1 文（`summary`、80 字まで）も書かせる（Issue #194）
+- 名前の確かめでは、地図の名前に加えて、その頼みで渡したソースと README にそのまま出てくる名前（項目名・設定名など）も、本当にある名前とみなす。頼むときの項目の名前（guards・asked・explained_in）を文に書いたら頼み直す
 - 答えの形と確かめる決まりは 1 つの定め（`domain/narration.py` の `CHAPTER_SPEC`・`BOOK_SPEC`）から作る。確かめること：形・長さ・日本語か・本当にある名前か・作りの話や口語が無いか・使い方の入口とデータのクラスとステップの番号が頼んだものの中か。外れたら問題を添えて 1 回頼み直し、最後の回は名前に印を付けて残す
 - バージョン（`NARRATOR_VERSION`）と情報の指紋が同じなら LLM を呼ばない。機能の名前が変わっても使い回す
 - コード：`application/usecases/narrator.py`・頼み方 `narrator_prompt.py`
 
 ### 8.4 出し方
 
-`GET /api/maps/{id}/course/{chapter}` の章に `ai`（AI の印 `origin: "llm"` と、確かめられなかった名前 `unverified`）。機能の章は `ai: {intro, access, prerequisites, flow, pitfalls, questions}` と各ステップの `ai: {what, why, tip}`。ほかの章で説明したステップには、その章の説明の 1 文目を `ai: {recap}` として付ける（画面は「第 N 章で説明済み」のリンクと並べて出す）。第 0 章は `ai: {product, use_cases（chapter つき）, glossary, stack}`、第 1 章は `ai: {design}`、第 2 章は `ai: {data}`。`GET /api/maps/{id}/course` の機能（部）には、設計読み役の名前（「〜機能」）があれば入る。
+`GET /api/maps/{id}/course/{chapter}` の章に `ai`（AI の印 `origin: "llm"` と、確かめられなかった名前 `unverified`）。機能の章は `ai: {intro, access, prerequisites, flow, pitfalls, questions}` と各ステップの `ai: {what, why, tip}`。ほかの章で説明したステップ（共通の部品は、初めて出てきた章）には、その章の要点（`summary`）を `ai: {recap}` として付ける（画面は「第 N 章で説明済み」のリンクと並べて出す）。第 0 章は `ai: {product, use_cases（chapter つき）, glossary, stack}`、第 1 章は `ai: {design}`、第 2 章は `ai: {data}`。`GET /api/maps/{id}/course` の機能（部）には、設計読み役の名前（「〜機能」）があれば入る。
 
 途中で止まったとき（サーバーが起き直したときなど）は、作った章の文は残る。`GET /api/maps/{id}/insights` の `chapters: {done, total}` が、今の中身に合う文がいくつ残っているかを数える（本の前半を 1、機能の章を 1 つずつ。頼む関数が無い章はできたものとする）。全体像はあるのに足りなければ、状態は `partial`（途中まで）になり、画面の帯に「続きを作る」が出る。続きは、できた章を使い回して足りない章だけを頼む（Issue #177）。
 

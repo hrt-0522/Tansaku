@@ -38,6 +38,7 @@ def chapter_answer(task: dict[str, Any], bad: bool) -> dict[str, Any]:
         "steps": [
             {
                 "step": n,
+                "summary": f"{n} 番目の関数の要点です。",
                 "what": "`ghost` を呼びます。" if bad else f"{n} 番目の関数が働きます。",
                 "why": "入口を薄く保つためです。",
                 "tip": "",
@@ -127,7 +128,12 @@ def test_本の前半を1回_機能の章ごとに1回_この章で説明する�
     assert model.runs[0]["task"]["kind"] == "book"
     assert len(chapter_runs(model)) == len(feats) == got["chapters"]
     task = chapter_runs(model)[1]["task"]  # POST /orders
-    assert task["asked"] == [s.order for s in feats[1].steps if s.status == "explain"]
+    # この章で初めて出る関数と、この章で初めて出る共通の部品（`log`）
+    assert task["asked"] == [
+        s.order
+        for s in feats[1].steps
+        if s.status == "explain" or s.node_id == "sample_app.util.log"
+    ]
     step1 = task["steps"][0]
     assert step1["source"].startswith("17|")
     assert step1["exits"] == ["return svc.place(payload)"]
@@ -157,7 +163,9 @@ def test_文は章と各ステップに_AI_の印つきで付く(code_map: CodeM
         "kind": "feature",
         "steps": [{"order": s.order, "status": s.status} for s in ch.steps],
     }
-    out = uc.attach(view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
+    out = uc.attach(
+        view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader(), code_map=code_map
+    )
     assert out["ai"]["intro"] == "注文を受け付けると、保存した結果が返ります。"
     assert out["ai"]["access"] == "ログインしていなくても使えます。"
     assert out["ai"]["origin"] == "llm"
@@ -166,7 +174,8 @@ def test_文は章と各ステップに_AI_の印つきで付く(code_map: CodeM
         "why": "入口を薄く保つためです。",
         "tip": "",
     }
-    assert "ai" not in next(s for s in out["steps"] if s["status"] == "shared")
+    # 共通の部品も、初めて出てくるこの章で説明する
+    assert next(s for s in out["steps"] if s["status"] == "shared")["ai"]["what"]
     intro = next(x for x in c.chapters if x.kind == "intro")
     head = uc.attach(
         {"id": "intro", "kind": "intro", "steps": []},
@@ -307,7 +316,7 @@ def test_ほかの章で説明したステップには_その章の説明の1文
     )
     step = next(s for s in out["steps"] if s["status"] == "explained")
     assert step["ref"] == items.id
-    assert step["ai"] == {"recap": "2 番目の関数が働きます。"}
+    assert step["ai"] == {"recap": "2 番目の関数の要点です。"}  # 何をするかの 1 文
 
 
 def test_頼み方の文に_歩_版_を使わない() -> None:
@@ -377,3 +386,40 @@ def test_章の文は同時に4つまで頼み_知らせは終わった順に数
     total = len([ch for ch in course(m).chapters if ch.kind == "feature"]) + 1
     assert 2 <= model.most <= uc.CONCURRENCY == 4
     assert seen == [(i, total) for i in range(1, total + 1)]
+
+
+def test_渡したソースにそのまま出てくる名前は_本当にある名前とみなす(code_map: CodeMap) -> None:
+    c = course(code_map)
+    ch = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
+    pack = uc.chapter_pack(ch, _read, TreeSitterScopeReader())
+    known = uc.known_for(pack, {"sample_app.main.create_order"})
+    assert "sample_app.main.create_order" in known
+    assert "payload" in known  # 引数の名前。地図の点ではないが、ソースにある
+    assert "ghost" not in known
+    assert "payload" not in uc.known_for(uc.chapter_pack(ch, None, None), set())
+
+
+def test_共通の部品は_初めて出てくる章でだけ説明を頼み_後の章では要点を出す(
+    code_map: CodeMap,
+) -> None:
+    c = course(code_map)
+    orders = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
+    items = next(x for x in c.chapters if x.kind == "feature" and x.title.startswith("GET /items"))
+    log_in = lambda ch: next(s for s in ch.steps if s.node_id == "sample_app.util.log")
+    first = uc.chapter_pack(orders, _read, TreeSitterScopeReader(), course_=c)
+    later = uc.chapter_pack(items, _read, TreeSitterScopeReader(), course_=c)
+    assert log_in(orders).order in first["asked"]
+    assert log_in(items).order not in later["asked"]
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _narrate(code_map, FakeNarrator(), store)
+    view = {
+        "id": items.id,
+        "kind": "feature",
+        "steps": [{"order": s.order, "status": s.status, "ref": s.ref} for s in items.steps],
+    }
+    out = uc.attach(
+        view, items, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader(), code_map=code_map
+    )
+    step = next(s for s in out["steps"] if s["order"] == log_in(items).order)
+    assert step["ai"] == {"recap": f"{log_in(orders).order} 番目の関数の要点です。"}

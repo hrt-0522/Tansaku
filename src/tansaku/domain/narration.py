@@ -19,12 +19,15 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-4"  # 頼み方を変えたら上げる。上げると作り直す
+NARRATOR_VERSION = "narrator-5"  # 頼み方を変えたら上げる。上げると作り直す
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
     "地図",
     "照合",
+    "guards",
+    "explained_in",
+    "asked",
     "照らし",
     "材料",
     "ウォークスルー",
@@ -71,6 +74,7 @@ CHAPTER_SPEC = Obj(
             Obj(
                 {
                     "step": OneOf("steps"),
+                    "summary": Text(80),
                     "what": Text(500),
                     "why": Text(400, required=False),
                     "tip": Text(400, required=False),
