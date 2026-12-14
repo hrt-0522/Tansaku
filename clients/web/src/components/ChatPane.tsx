@@ -7,7 +7,7 @@ type Msg = { role: "user"; text: string } | { role: "assistant"; text: string; a
 
 const HISTORY = 6;
 
-type Props = { mapId: string; label: string; context: ChatContext; onSettings: () => void; onClose?: () => void };
+type Props = { mapId: string; label: string; context: ChatContext; onSettings?: () => void; onClose?: () => void };
 
 export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -63,9 +63,11 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
         {noAuth && (
           <div className="notice">
             <p className="small">まだ Claude とつながっていません。設定で、Claude の setup token か API キーを入れると話せます。</p>
-            <button className="secondary" onClick={onSettings}>
-              設定を開く
-            </button>
+            {onSettings && (
+              <button className="secondary" onClick={onSettings}>
+                設定を開く
+              </button>
+            )}
           </div>
         )}
         {msgs.length === 0 && !noAuth && (
@@ -97,13 +99,13 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
   );
 }
 
-function Bubble({ m, onSettings }: { m: Msg; onSettings: () => void }) {
+function Bubble({ m, onSettings }: { m: Msg; onSettings?: () => void }) {
   if (m.role === "user") return <div className="msg user">{m.text}</div>;
   if (m.role === "error")
     return (
       <div className="msg error-msg">
         <p className="small">{m.text}</p>
-        {m.code === "no_credential" && (
+        {m.code === "no_credential" && onSettings && (
           <button className="secondary" onClick={onSettings}>
             設定で認証を入れる
           </button>
