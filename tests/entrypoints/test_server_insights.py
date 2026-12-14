@@ -223,3 +223,21 @@ def test_教科書の章に説明と_機能の名前が付く(
     intro = c.get(f"/api/maps/{mid}/course/intro").json()
     assert intro["ai"]["product"]["purpose"] == "注文を扱う API です。"
     assert intro["ai"]["use_cases"][0]["chapter"]
+
+
+def test_解説を作っているあいだは_health_が_busy_を返す(tmp_path: Path) -> None:
+    import asyncio
+    import threading
+
+    c = TestClient(create_app(cache_dir=tmp_path))
+    jobs = c.app.state.insight_jobs  # type: ignore[attr-defined]
+    gate = threading.Event()
+
+    async def work(progress: Any, steps: Any) -> None:
+        await asyncio.to_thread(gate.wait, 5)
+
+    jobs.start("m1", work)
+    assert c.get("/api/health").json() == {"status": "ok", "busy": True}
+    gate.set()
+    jobs.wait()
+    assert c.get("/api/health").json() == {"status": "ok", "busy": False}

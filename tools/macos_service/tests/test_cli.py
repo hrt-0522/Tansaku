@@ -1,5 +1,6 @@
 import plistlib
 from pathlib import Path
+from typing import Self
 
 from tansaku_service.agents import SERVER_LABEL, UPDATE_LABEL, Layout
 from tansaku_service.cli import install, uninstall
@@ -100,3 +101,36 @@ def test_install_gives_up_after_a_few_bootstrap_failures(tmp_path: Path) -> None
     run = FlakyBootstrap(fails=100)
     with pytest.raises(Failed):
         install(layout, "x", run, wait=lambda _: True, sleep=lambda _: None)
+
+
+class _Resp:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self) -> "Self":
+        return self
+
+    def __exit__(self, *a: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def test_server_busy_reads_health() -> None:
+    from tansaku_service.cli import server_busy
+
+    assert server_busy(8780, lambda url, timeout: _Resp(b'{"status":"ok","busy":true}')) is True
+    assert server_busy(8780, lambda url, timeout: _Resp(b'{"status":"ok","busy":false}')) is False
+    # 前の版のサーバー（busy が無い）は、走っていないとみなす
+    assert server_busy(8780, lambda url, timeout: _Resp(b'{"status":"ok"}')) is False
+
+
+def test_server_busy_is_false_when_server_does_not_answer() -> None:
+    from tansaku_service.cli import server_busy
+
+    def down(url: str, timeout: float) -> _Resp:
+        raise OSError("refused")
+
+    assert server_busy(8780, down) is False
+    assert server_busy(8780, lambda url, timeout: _Resp(b"not json")) is False

@@ -50,7 +50,7 @@ def map_id(client: TestClient) -> str:
 
 
 def test_health(client: TestClient) -> None:
-    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/health").json() == {"status": "ok", "busy": False}
 
 
 def test_地図を作ると_id_と数が返る(client: TestClient) -> None:
@@ -172,7 +172,7 @@ def test_画面のファイルを配る(tmp_path: Path) -> None:
     (web / "index.html").write_text("<!doctype html><title>t</title>", encoding="utf-8")
     c = TestClient(create_app(cache_dir=tmp_path, static_dir=web))
     assert "<title>t</title>" in c.get("/").text
-    assert c.get("/api/health").json() == {"status": "ok"}
+    assert c.get("/api/health").json() == {"status": "ok", "busy": False}
 
 
 KEY = "sk-ant-" + "api03-" + "k" * 40 + "ABCD"

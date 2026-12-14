@@ -44,6 +44,11 @@ class Layout:
             data_dir=data_dir,
         )
 
+    @property
+    def busy_file(self) -> Path:
+        """解説づくりで更新を待ち始めた時刻（ADR 0052）。"""
+        return self.state_file.with_name("update-waiting-since")
+
     def plist_path(self, label: str) -> Path:
         return self.agents_dir / f"{label}.plist"
 

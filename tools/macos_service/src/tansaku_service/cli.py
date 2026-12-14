@@ -9,6 +9,7 @@ tansaku-service update  # 更新の LaunchAgent が数分おきに呼ぶ
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import plistlib
 import shutil
@@ -18,6 +19,7 @@ import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from tansaku_service.agents import (
     SERVER_LABEL,
@@ -37,6 +39,15 @@ def healthy(port: int) -> bool:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
             return bool(r.status == 200)
     except OSError:
+        return False
+
+
+def server_busy(port: int, opener: Callable[..., Any] = urllib.request.urlopen) -> bool:
+    """サーバーが解説を作っているか。答えない・前の版で分からないときは False。"""
+    try:
+        with opener(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
+            return bool(json.loads(r.read()).get("busy", False))
+    except (OSError, ValueError, AttributeError):
         return False
 
 
@@ -170,8 +181,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             return status(layout)
         stamp = datetime.now().isoformat(timespec="seconds")
-        if update(layout):
+        if update(layout, busy=lambda: server_busy(layout.port)):
             print(f"{stamp} 取り込んで起き直させた：{deployed_sha(layout)}", flush=True)
+        elif layout.busy_file.exists():
+            print(f"{stamp} 解説を作っているので、更新を次の回に回した", flush=True)
         return 0
     except Failed as exc:
         print(f"落ちた：{exc}", file=sys.stderr)

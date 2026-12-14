@@ -66,3 +66,33 @@ def test_failed_build_keeps_running_server_and_retries_next_time(tmp_path: Path)
         update(layout, run)
     assert not any("kickstart" in c for c in run.calls)
     assert not layout.state_file.exists()
+
+
+def test_update_waits_while_server_is_busy(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    run = FakeRunner(remote="ccc")
+    assert update(layout, run, busy=lambda: True, now=lambda: 1000.0) is False
+    assert run.calls == []  # 取り込みもしない（動いているクローンを書き換えない）
+    assert layout.busy_file.read_text().strip() == "1000.0"
+    # まだ 60 分たっていなければ、次の回も待つ
+    assert update(layout, run, busy=lambda: True, now=lambda: 1000.0 + 59 * 60) is False
+    assert run.calls == []
+
+
+def test_update_goes_ahead_after_waiting_too_long(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    layout.busy_file.parent.mkdir(parents=True, exist_ok=True)
+    layout.busy_file.write_text("1000.0\n")
+    run = FakeRunner(remote="ccc")
+    assert update(layout, run, busy=lambda: True, now=lambda: 1000.0 + 61 * 60) is True
+    assert any("kickstart" in c for c in run.calls)
+    assert not layout.busy_file.exists()
+
+
+def test_update_forgets_waiting_once_server_is_free(tmp_path: Path) -> None:
+    layout = lay(tmp_path)
+    layout.busy_file.parent.mkdir(parents=True, exist_ok=True)
+    layout.busy_file.write_text("1000.0\n")
+    run = FakeRunner(remote="ccc")
+    assert update(layout, run, busy=lambda: False, now=lambda: 1100.0) is True
+    assert not layout.busy_file.exists()

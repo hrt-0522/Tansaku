@@ -155,6 +155,10 @@ class InsightJobs:
         t = self.threads.get(map_id)
         return t is not None and t.is_alive()
 
+    def busy(self) -> bool:
+        """どれかの地図で、解説を作る仕事が走っているか（常駐の更新はこの間待つ）。"""
+        return any(t.is_alive() for t in list(self.threads.values()))
+
     def start(self, map_id: str, work: Any) -> None:
         with self.lock:
             if self.running(map_id):
@@ -283,8 +287,9 @@ def create_app(
         }
 
     @app.get("/api/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    def health() -> dict[str, Any]:
+        """生きているか。busy は解説を作る仕事が走っているか（ADR 0039 の更新が待つ）。"""
+        return {"status": "ok", "busy": jobs.busy()}
 
     choose_folder = folder_chooser or mac_choose_folder
 
