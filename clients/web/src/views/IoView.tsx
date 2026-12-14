@@ -91,7 +91,7 @@ function IoBodyView({ io }: { io: Io }) {
         <h2>
           ② 通るモジュール <span className="small muted">{io.modules.length}</span>
         </h2>
-        <p className="small muted">この入口から届く関数が入っているモジュールを、層の順（受け口 → 処理 → モデル → 基盤）に並べました。「届く点」は、そのモジュールの中で届く関数の数です。</p>
+        <p className="small muted">この入口から届く関数が入っているモジュールを、層の順（受け口 → 処理 → モデル → 基盤）に並べました。数は、そのモジュールの中で、この入口から届く関数の数です。</p>
         {byLayer.map((g) => (
           <div key={g.ly}>
             <h3>
@@ -102,7 +102,7 @@ function IoBodyView({ io }: { io: Io }) {
                 <li key={m.module}>
                   <span className="mono grow">{m.module}</span>
                   <span className="small muted nowrap">
-                    <Term k="reach">届く</Term>点 {m.functions}
+                    <Term k="reach">届く</Term>関数 {m.functions}
                   </span>
                   {m.file && <Loc file={m.file} line={1} />}
                 </li>

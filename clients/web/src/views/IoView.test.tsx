@@ -32,6 +32,7 @@ test("受け取るもの・頼るモジュール・外のライブラリを出�
   expect(screen.getByText("Depends()")).toBeInTheDocument();
   expect(screen.getAllByText("結べない")[0]).toBeInTheDocument();
   expect(screen.getByText("app.crud")).toBeInTheDocument();
+  expect(screen.queryByText(/届く点/)).not.toBeInTheDocument();
   expect(screen.getByText("処理")).toBeInTheDocument();
   expect(screen.getByText("sqlmodel")).toBeInTheDocument();
   expect(screen.getByText(/結べないつながり 1/)).toBeInTheDocument();

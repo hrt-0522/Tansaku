@@ -163,3 +163,22 @@ test("ファイルの木は、入れ子の階層ごとに線の入ったリス�
   expect(cur).toHaveAttribute("aria-current", "true");
   expect(cur.closest("ul")).toHaveClass("nested");
 });
+
+test("呼ぶ先は「行の番号｜名前」にそろえ、外のライブラリは小さな印だけ付ける（Issue #165）", async () => {
+  vi.spyOn(api, "links").mockResolvedValue({
+    node: { id: "app.main.run", kind: "function", name: "run", file: "app/main.py", line: 1, line_end: 2, module: "app.main" },
+    callers: [],
+    callees: [
+      { line: 2, src: "app.main.run", raw: "place", dst: "app.svc.place", status: "resolved", reason: null, kind: "calls", target: null, origin: "program", dst_file: "app/svc.py", dst_line: 5 },
+      { line: 3, src: "app.main.run", raw: "len", dst: null, status: "external", reason: null, kind: "calls", target: "builtins.len", origin: "program", dst_file: null, dst_line: null },
+    ],
+  } as never);
+  render(<CodeView mapId="m" file="app/main.py" line={2} onGo={() => {}} />);
+  const side = await screen.findByRole("complementary", { name: "この関数" });
+  const rows = await within(side).findAllByRole("listitem");
+  const callees = rows.filter((r) => r.classList.contains("ref-row"));
+  expect(callees).toHaveLength(2);
+  expect(callees[0].firstElementChild).toHaveTextContent("2");
+  expect(within(callees[1]).getByTitle("外のライブラリ（builtins.len）")).toHaveTextContent("外");
+  expect(within(side).queryByText("外のライブラリ")).not.toBeInTheDocument();
+});
