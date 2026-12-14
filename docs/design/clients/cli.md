@@ -17,6 +17,7 @@ uv run tansaku entries <フォルダ>                 # 入口の一覧
 uv run tansaku flow <フォルダ> <入口の点の id>     # 入口からの流れ（--depth で深さの上限）
 uv run tansaku unreachable <フォルダ>             # どの入口からも届かない関数と手がかり
 uv run tansaku serve                              # サーバー（API と Web の画面）を 127.0.0.1:8765 で立てる
+uv run tansaku engine --data-dir <置き場>          # Desktop・CLI・MCP が使う Engine を、空いている番号と合い言葉で立てる（ADR 0056）
 uv run tansaku roadmap <フォルダ>                 # 読み方のロードマップ（何から・どの順で・どの粒度で）
 uv run tansaku course <フォルダ> [--chapter f1]   # ロードマップの教科書（章の一覧か、1 章の歩み）
 ```

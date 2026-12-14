@@ -21,6 +21,20 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 - 地図は CLI と同じ置き場（`--data-dir`・`TANSAKU_DATA_DIR`・リポジトリの `data/`）の DuckDB に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)・[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）
 - 作った画面のファイルが `entrypoints/server/web/` にあれば、`/` で配る（[ADR 0033](../adr/0033-web-client-tech.md)）
 
+### Engine として立てる（ADR 0056）
+
+```sh
+uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子として起こす
+```
+
+- 127.0.0.1 の空いている番号を取り、待ち始めたら標準出力に 1 行の JSON `{"event": "ready", "port": …, "token": …, "version": …}` を出す
+- 置き場に `engine.json`（pid・番号・合い言葉・版。本人だけが読める 0600）を書き、止まるときに消す。動いている Engine の札があれば `{"event": "already_running", …}` を出して `3` で終わる
+- `/api` は起動ごとの合い言葉が要る：`Authorization: Bearer <token>` か、クッキー `tansaku_session`。無ければ 401（`unauthorized`）
+- `GET /session?token=<token>`：合い言葉をクッキー（HttpOnly・SameSite=Strict）にして `/` へ 303 で送る。Desktop の窓が最初に開く
+- `Host` が `127.0.0.1:<番号>`・`localhost:<番号>` でなければ 421（`wrong_host`）
+- `--watch-stdin` なら、標準入力が閉じたら止まる（Desktop が終わった・落ちた）
+- `tansaku serve` には合い言葉も Host の検査も無い（開発用）
+
 ## 2. 操作
 
 | 操作 | すること | 中で呼ぶもの |
@@ -97,6 +111,8 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `dir_not_found` | 404 | フォルダが無い（`/api/fs/dirs`） |
 | `not_a_directory` | 400 | フォルダではない（`/api/fs/dirs`） |
 | `dir_unreadable` | 403 | フォルダを読めない（`/api/fs/dirs`） |
+| `unauthorized` | 401 | Engine（`tansaku engine`）で、合い言葉が無いか違う |
+| `wrong_host` | 421 | Engine で、`Host` が 127.0.0.1・localhost の待っている番号でない |
 | `picker_unavailable` | 501 | この機械ではフォルダの選択の窓を出せない（Mac 以外など）。画面は自分の中のフォルダブラウザを使う |
 
 ## 4. まだ無いもの

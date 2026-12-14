@@ -199,6 +199,21 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _engine(args: argparse.Namespace) -> int:
+    """Desktop が子として起こす Engine（ADR 0056）。番号は空いているものを取る。"""
+    from tansaku.entrypoints.engine import run as engine_run
+
+    static = Path(__file__).parents[1] / "server" / "web"
+    return engine_run.run_engine(
+        data_dir(args.data_dir),
+        static,
+        stdout=sys.stdout,
+        stdin=sys.stdin,
+        watch_stdin=args.watch_stdin,
+        port=args.port,
+    )
+
+
 def _token(host: str) -> str | None:
     """非公開のリポジトリの鍵：画面で入れたもの（OS のキーチェーン）。無ければ None。"""
     from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
@@ -347,9 +362,26 @@ def main(argv: list[str] | None = None) -> int:
         help="データの置き場（既定：TANSAKU_DATA_DIR か、リポジトリの data/）",
     )
     serve.add_argument("--no-cache", action="store_true", help="地図を残さず毎回作る")
+    engine = sub.add_parser(
+        "engine", help="Desktop・CLI・MCP が使う Engine を立てる（空いている番号と合い言葉）"
+    )
+    engine.add_argument("--port", type=int, default=0, help="既定：空いている番号")
+    engine.add_argument(
+        "--data-dir",
+        dest="data_dir",
+        default=None,
+        help="データの置き場（既定：TANSAKU_DATA_DIR か、リポジトリの data/）",
+    )
+    engine.add_argument(
+        "--watch-stdin",
+        action="store_true",
+        help="標準入力が閉じたら止まる（Desktop から起こすとき）",
+    )
     args = parser.parse_args(argv)
     if args.command == "serve":
         return _serve(args)
+    if args.command == "engine":
+        return _engine(args)
     return _with_map(args, lambda m, root: _run(args, m, root))
 
 
