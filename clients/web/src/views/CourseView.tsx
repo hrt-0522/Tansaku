@@ -2,7 +2,7 @@
 // 章とステップはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
 // 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 ステップずつ、コードと説明を並べる。
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { api, type ChapterHead, type Course, type CourseChapter, type CourseStep } from "../api";
+import { api, type ChapterHead, type Course, type CourseChapter, type CourseCheck, type CourseStep } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { Loc } from "../components/Loc";
 import { rich } from "../components/Prose";
@@ -229,6 +229,7 @@ function ChapterPage({ mapId, course, id, read, onRead, onChapter, onOpen }: Pag
               <Items chapter={c} course={course} no={no} onChapter={onChapter} onOpen={onOpen} />
             )}
             <AiBottom chapter={c} />
+            {c.checks && c.checks.length > 0 && <Checks key={c.id} checks={c.checks} />}
           </>
         )}
       </Status>
@@ -762,5 +763,124 @@ function AiBottom({ chapter }: { chapter: CourseChapter }) {
         </section>
       )}
     </>
+  );
+}
+
+// 章の終わりの確認の問題（Issue #224）。選んで答え合わせをするまで、正解は出さない
+function Checks({ checks }: { checks: CourseCheck[] }) {
+  const [done, setDone] = useState<Record<string, boolean>>({});
+  const answered = Object.keys(done).length;
+  const right = Object.values(done).filter(Boolean).length;
+  return (
+    <section className="read-sec checks">
+      <h2>理解を確かめる</h2>
+      <p className="checks-lead">
+        <span>{checks.length} 問</span>
+        {answered > 0 && <span className="checks-score">{`${answered} 問中 ${right} 問正解`}</span>}
+      </p>
+      {checks.map((q, i) => (
+        <Check
+          key={q.id}
+          no={i + 1}
+          q={q}
+          onResult={(ok) =>
+            setDone((d) => {
+              const next = { ...d };
+              if (ok === null) delete next[q.id];
+              else next[q.id] = ok;
+              return next;
+            })
+          }
+        />
+      ))}
+    </section>
+  );
+}
+
+const CODE_CHOICES = new Set(["uses", "branch", "exit", "order"]);
+
+function Check({ no, q, onResult }: { no: number; q: CourseCheck; onResult: (ok: boolean | null) => void }) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const [checked, setChecked] = useState(false);
+  const correct = new Set(q.answer);
+  const ok = picked.length === correct.size && picked.every((i) => correct.has(i));
+  const pick = (i: number) => {
+    if (checked) return;
+    setPicked((p) => (q.multi ? (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]) : [i]));
+  };
+  const show = () => {
+    const el = document.querySelector<HTMLElement>(`li[data-order="${q.step}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // 動き終わってから選ぶ（読み進めると選び直す仕組みに上書きされないように）
+    window.setTimeout(() => el?.querySelector<HTMLButtonElement>(".walk-head")?.click(), 700);
+  };
+  const label = q.prompt.replace(/`/g, "");
+  return (
+    <fieldset className={`quiz-q${checked ? (ok ? " ok" : " ng") : ""}`} aria-label={label}>
+      <legend>
+        <span className="check-no">問 {no}</span>
+        {rich(q.prompt)}
+      </legend>
+      <ul className="check-choices">
+        {q.choices.map((c, i) => {
+          const mark = checked ? (correct.has(i) ? " right" : picked.includes(i) ? " wrong" : "") : "";
+          return (
+            <li key={c} className={`check-choice${mark}`}>
+              <label>
+                <input
+                  type={q.multi ? "checkbox" : "radio"}
+                  name={q.id}
+                  checked={picked.includes(i)}
+                  disabled={checked}
+                  onChange={() => pick(i)}
+                />
+                {CODE_CHOICES.has(q.kind) ? <code className="ic">{c}</code> : <span>{c}</span>}
+                {mark === " right" && <span className="check-tag">正解</span>}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {checked ? (
+        <div className="check-result">
+          <p className="check-verdict">{ok ? "正解です。" : "正解は次のとおりです。"}</p>
+          {!ok && (
+            <ul className="check-answers">
+              {q.answer.map((i) => (
+                <li key={i}>{CODE_CHOICES.has(q.kind) ? <code className="ic">{q.choices[i]}</code> : q.choices[i]}</li>
+              ))}
+            </ul>
+          )}
+          <p>{rich(q.explain)}</p>
+          <div className="check-actions">
+            <button onClick={show}>{`ステップ ${q.step} を見る`}</button>
+            <button
+              className="linklike"
+              onClick={() => {
+                setPicked([]);
+                setChecked(false);
+                onResult(null);
+              }}
+            >
+              やり直す
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="check-actions">
+          <button
+            className="primary"
+            disabled={picked.length === 0}
+            onClick={() => {
+              setChecked(true);
+              onResult(ok);
+            }}
+          >
+            答え合わせ
+          </button>
+          {q.multi && <span className="check-hint">当てはまるものを全部選びます</span>}
+        </div>
+      )}
+    </fieldset>
   );
 }

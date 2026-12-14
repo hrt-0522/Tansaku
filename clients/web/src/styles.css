@@ -561,6 +561,29 @@ code.warn { color: #b3261e; }
 .book-cases { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; }
 .book-q { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .book-q summary { cursor: pointer; }
+/* 章の終わりの確認の問題（Issue #224） */
+.checks-lead { display: flex; gap: 12px; align-items: baseline; color: var(--muted, #555); }
+.checks-score { color: var(--ok); font-weight: 600; }
+.quiz-q { display: block; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 14px; margin: 0 0 14px; }
+.quiz-q > * { width: 100%; box-sizing: border-box; }
+.quiz-q.ok { border-color: var(--ok); }
+.quiz-q.ng { border-color: #c2410c; }
+.quiz-q legend { padding: 0 6px; font-weight: 600; line-height: 1.7; }
+.check-no { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 999px; background: var(--accent-bg); color: var(--accent-ink); font-size: 13px; }
+.check-choices { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 6px; }
+.check-choice label { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.check-choice label:hover { border-color: var(--accent); }
+.check-choice input { margin-top: 5px; flex: none; }
+.check-choice.right label { border-color: var(--ok); background: var(--ok-bg); }
+.check-choice.wrong label { border-color: #c2410c; background: #fdf0e9; }
+.check-tag { margin-left: auto; flex: none; color: var(--ok); font-size: 13px; font-weight: 600; }
+.check-result { border-top: 1px dashed var(--line); padding-top: 8px; }
+.check-verdict { font-weight: 700; margin: 0 0 4px; }
+.quiz-q.ok .check-verdict { color: var(--ok); }
+.quiz-q.ng .check-verdict { color: #c2410c; }
+.check-answers { margin: 0 0 6px; }
+.check-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.check-hint { color: var(--muted, #555); font-size: 13px; }
 .walk-ai { display: flex; flex-direction: column; gap: 4px; }
 .walk-tip { margin: 0; background: #fff8e6; border-radius: 6px; padding: 4px 8px; line-height: 1.7; }
 
