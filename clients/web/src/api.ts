@@ -233,12 +233,14 @@ export type ChatAnswer = {
 
 
 // ロードマップの教科書（Issue #139・#144・#145、docs/design/course.md）
-export type StepAi = { what: string; why: string; tip: string };
+// 説明する歩は what・why・tip。ほかの章で説明した歩は、その章の説明の 1 文目（recap）だけ
+export type StepAi = { what?: string; why?: string; tip?: string; recap?: string };
 export type ChapterAi = {
   unverified: string[];
   origin: "llm";
   // 機能の章
   intro?: string;
+  access?: string; // 誰が使えるか
   prerequisites?: { term: string; explain: string }[];
   flow?: string;
   pitfalls?: string[];

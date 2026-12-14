@@ -309,9 +309,16 @@ function Walk({
 function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null) => string; onChapter: (id: string | undefined) => void }) {
   if (s.status === "explained")
     return (
-      <button className="linklike small" onClick={() => onChapter(s.ref ?? undefined)}>
-        {no(s.ref)}で説明済み
-      </button>
+      <div className="walk-recap">
+        {s.ai?.recap && (
+          <p className="walk-text">
+            <span className="pill ai">AI</span> {s.ai.recap}
+          </p>
+        )}
+        <button className="linklike small" onClick={() => onChapter(s.ref ?? undefined)}>
+          {no(s.ref)}で説明済み
+        </button>
+      </div>
     );
   if (s.status === "shared")
     return (
@@ -491,6 +498,12 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
         {ai.intro && (
           <AiNote title="はじめに" unverified={u}>
             <p className="book">{ai.intro}</p>
+            {ai.access && (
+              <>
+                <h3>使える人</h3>
+                <p className="book">{ai.access}</p>
+              </>
+            )}
           </AiNote>
         )}
         {ai.prerequisites && ai.prerequisites.length > 0 && (

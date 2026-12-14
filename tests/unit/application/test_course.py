@@ -1,5 +1,7 @@
 """ロードマップの教科書（章立て）：地図からプログラムが章と歩みを決める（Issue #139・ADR 0049）。"""
 
+from pathlib import Path
+
 from tansaku.application.usecases.course import course
 from tansaku.domain.map import (
     CodeMap,
@@ -288,3 +290,14 @@ def test_歩みに分かれ道と出口の行と_呼び出しの入る分かれ�
     # log は health の 2 行目（if の条件）で呼ばれる。呼び出しの行を含む一番内側の分かれ道を付ける
     assert log["branch"] == {"kind": "if", "line": 2, "label": "if log()"}
     assert "blocks" not in log  # 共通の部品の歩みは中を出さない
+
+
+def test_各歩は呼ばれ方_呼び出しか依存か_を持つ() -> None:
+    from tansaku.entrypoints.composition import index
+
+    c = course(index(Path(__file__).parents[2] / "fixtures" / "sample_repo"))
+    ch = next(x for x in c.chapters if x.title == "POST /orders")
+    edge = {s.node_id: s.edge for s in ch.steps}
+    assert edge["sample_app.main.create_order"] is None  # 入口
+    assert edge["sample_app.db.get_db"] == "depends"
+    assert edge["sample_app.services.orders.OrderService.place"] == "calls"

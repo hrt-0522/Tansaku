@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 import tree_sitter_python
@@ -441,11 +442,20 @@ def _class(node: Node) -> ClassScope:
 
 
 class TreeSitterScopeReader:
+    """構文解析器はスレッドごとに持つ。1 つを同時に使うと落ちる（Issue #180）。"""
+
     def __init__(self) -> None:
-        self._parser = Parser(_LANG)
+        self._local = threading.local()
+
+    def _parser(self) -> Parser:
+        p: Parser | None = getattr(self._local, "parser", None)
+        if p is None:
+            p = Parser(_LANG)
+            self._local.parser = p
+        return p
 
     def inside(self, text: str, line_start: int, line_end: int) -> Scope | None:
-        tree = self._parser.parse(text.encode())
+        tree = self._parser().parse(text.encode())
         node = _find(tree.root_node, line_start, line_end)
         if node is None:
             return None

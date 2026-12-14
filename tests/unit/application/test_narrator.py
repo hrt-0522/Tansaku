@@ -31,6 +31,7 @@ def _read(rel: str) -> str:
 def chapter_answer(task: dict[str, Any], bad: bool) -> dict[str, Any]:
     return {
         "intro": "注文を受け付けると、保存した結果が返ります。",
+        "access": "ログインしていなくても使えます。",
         "prerequisites": [
             {"term": "依存の注入", "explain": "必要な部品を外から渡してもらう書き方です。"}
         ],
@@ -158,6 +159,7 @@ def test_文は章と各歩に_AI_の印つきで付く(code_map: CodeMap) -> No
     }
     out = uc.attach(view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
     assert out["ai"]["intro"] == "注文を受け付けると、保存した結果が返ります。"
+    assert out["ai"]["access"] == "ログインしていなくても使えます。"
     assert out["ai"]["origin"] == "llm"
     assert out["steps"][0]["ai"] == {
         "what": "1 番目の関数が働きます。",
@@ -264,3 +266,45 @@ def test_DB_の移行の章は_まとめた入口を両方渡す(code_map: CodeM
     book = uc.book_pack(m, c, None, {})
     ids = {e["id"] for e in book["entries"]}
     assert {"m.v1.upgrade", "m.v1.downgrade"} <= ids
+
+
+def test_ほかの章で説明した歩にも_ソースと出口を添えて頼む(code_map: CodeMap) -> None:
+    c = course(code_map)
+    ch = next(x for x in c.chapters if x.kind == "feature" and x.title.startswith("main"))
+    pack = uc.chapter_pack(ch, _read, TreeSitterScopeReader())
+    find = next(s for s in pack["steps"] if s["id"] == "sample_app.services.items.find")
+    assert find["status"] == "explained"
+    assert find["source"].startswith("4|")  # 中身を見て、流れの中で一言触れられるように
+    assert find["exits"]
+    assert find["explained_in"]  # どの章で説明したか
+    no_src = uc.chapter_pack(ch, None, TreeSitterScopeReader())
+    assert "source" not in next(s for s in no_src["steps"] if s["status"] == "explained")
+
+
+def test_入口に直接付いた依存を_guards_として渡す(code_map: CodeMap) -> None:
+    c = course(code_map)
+    ch = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
+    pack = uc.chapter_pack(ch, _read, TreeSitterScopeReader())
+    assert pack["guards"] == ["sample_app.db.get_db"]
+    health = next(x for x in c.chapters if x.kind == "feature" and x.title == "GET /health")
+    assert uc.chapter_pack(health, _read, TreeSitterScopeReader())["guards"] == []
+
+
+def test_ほかの章で説明した歩には_その章の説明の1文目を付ける(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _narrate(code_map, FakeNarrator(), store)
+    c = course(code_map)
+    ch = next(x for x in c.chapters if x.kind == "feature" and x.title.startswith("main"))
+    items = next(x for x in c.chapters if x.kind == "feature" and x.title.startswith("GET /items"))
+    view = {
+        "id": ch.id,
+        "kind": "feature",
+        "steps": [{"order": s.order, "status": s.status, "ref": s.ref} for s in ch.steps],
+    }
+    out = uc.attach(
+        view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader(), code_map=code_map
+    )
+    step = next(s for s in out["steps"] if s["status"] == "explained")
+    assert step["ref"] == items.id
+    assert step["ai"] == {"recap": "2 番目の関数が働きます。"}

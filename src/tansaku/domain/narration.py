@@ -19,7 +19,7 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-2"  # 頼み方を変えたら上げる。上げると作り直す
+NARRATOR_VERSION = "narrator-3"  # 頼み方を変えたら上げる。上げると作り直す
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
@@ -64,6 +64,7 @@ class List:
 CHAPTER_SPEC = Obj(
     {
         "intro": Text(700),
+        "access": Text(300),
         "prerequisites": List(Obj({"term": Text(40, ja=False), "explain": Text(400)}), 5),
         "steps": List(
             Obj(
