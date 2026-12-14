@@ -67,6 +67,34 @@ meta:
 | insights | LLM の解説（ADR 0044）。（種類・鍵・指紋）と中身の JSON。鍵は「リポジトリ + モジュール」、指紋は頼み方の版とモジュールの中身から決まる |
 | source_consent | リポジトリごとの、ソースを LLM に送る許可 |
 
+### AI の解説を表として読む（ADR 0054）
+
+`insights` の JSON から取り出すビューがある。DuckDB の画面（`duckdb -ui`）で表として並ぶ。鍵の頭（`\0` の前）が `repo`、章は入口の関数（`entry`）で分ける。配列の項目は 1 つ 1 行で、並びの番号 `n` が付く。
+
+| ビュー | 1 行が表すもの | 主な列 |
+|---|---|---|
+| insight_chapters | 機能の章 | repo・entry・title・intro・access・flow・unverified |
+| insight_chapter_steps | 章のステップ | entry・n・step・node_id・summary・what・why・tip |
+| insight_chapter_terms・_pitfalls・_questions | 章の言葉・つまずく所・確かめの問い | entry・n・（term・explain／text／q・a） |
+| insight_book | 第 0〜2 章 | purpose・problem・users・idea・journey・where_to_add |
+| insight_use_cases・_glossary・_stack・_data | 使い方・用語・技術・大事なデータ | n と各項目 |
+| insight_modules・insight_overview | モジュールの役目・全体像 | module・role・detail・layer／purpose・how_to_read |
+
+ファイルは同時に 1 つのプログラムしか開けない。動いているサーバーの置き場は、コピーしてから開く。
+
+```sql
+-- 章ごとのステップ数と、確かめられない名前の数
+SELECT c.title, count(s.n) AS steps, any_value(c.unverified) AS unverified
+FROM insight_chapters c LEFT JOIN insight_chapter_steps s USING (repo, entry)
+GROUP BY c.repo, c.entry, c.title ORDER BY c.title;
+
+-- ある関数を説明しているステップ
+SELECT entry, step, summary, what FROM insight_chapter_steps WHERE node_id LIKE '%reset_password%';
+
+-- つまずく所を全部
+SELECT c.title, p.n, p.text FROM insight_chapter_pitfalls p JOIN insight_chapters c USING (repo, entry);
+```
+
 同じ鍵で残すと、前の地図を消して入れ直す（1 つのトランザクション）。
 
 置き場のファイルは、データの置き場（既定はリポジトリの `data/`）の `maps.duckdb` 1 つ。ファイルはひとつのプロセスしか開けない。ほかのプロセス（起動し直す前のサーバーなど）が鍵を持つ間は、間を空けながら 10 秒まで開き直し、だめなら `StoreBusy` を出す（サーバーは 503 `cache_busy`）。

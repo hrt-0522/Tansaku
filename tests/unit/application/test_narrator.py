@@ -237,6 +237,38 @@ def test_頼む前に_使い回す・書き直す・初めて書くの内訳を�
     assert run() == [{"reused": n - 1, "rewrite": 1, "new": 0}]
 
 
+def test_残す章の解説には_章の題と各ステップの関数も入れる(code_map: CodeMap) -> None:
+    """DuckDB で表として読むとき、ステップの行で関数が分かるように（Issue #208）。"""
+    store = MemoryInsightStore()
+    _narrate(code_map, FakeNarrator(), store)
+    c = course(code_map)
+    ch = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
+    key = f"{REPO}\0chapter:{ch.entry}"
+    payload = next(
+        v for (kind, k), (_d, v) in store._items.items() if kind == "chapter" and k == key
+    )
+    assert payload["title"] == "POST /orders"
+    by_order = {s.order: s.node_id for s in ch.steps}
+    assert payload["steps"] and all(s["node_id"] == by_order[s["step"]] for s in payload["steps"])
+
+
+def test_前に残した章の解説にも_頼み直さずに題と関数を足す(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    _narrate(code_map, FakeNarrator(), store)
+    for (kind, k), (d, v) in list(store._items.items()):
+        if kind == "chapter":
+            v.pop("title")
+            for st in v["steps"]:
+                st.pop("node_id")
+            store.put(kind, k, d, v)
+    again = FakeNarrator()
+    _narrate(code_map, again, store)
+    assert again.runs == []
+    chapters = [v for (kind, _k), (_d, v) in store._items.items() if kind == "chapter"]
+    assert chapters and all("title" in v for v in chapters)
+    assert all(st["node_id"] for v in chapters for st in v["steps"])
+
+
 def test_できた章の数を数える(code_map: CodeMap) -> None:
     store = MemoryInsightStore()
     scopes = TreeSitterScopeReader()
