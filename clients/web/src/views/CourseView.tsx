@@ -5,6 +5,7 @@ import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { api, type ChapterHead, type Course, type CourseChapter, type CourseStep } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { Loc } from "../components/Loc";
+import { rich } from "../components/Prose";
 import { SourceView } from "../components/SourceView";
 import { Splitter, usePaneWidth } from "../components/Splitter";
 import { Term } from "../components/Term";
@@ -146,7 +147,7 @@ function Toc({ course, read, onChapter }: { course: Course; read: string[]; onCh
               <h3>
                 {p.name} {p.named_by === "llm" && <span className="pill ai">AI が名付けた</span>}
               </h3>
-              {p.summary && <p className="small">{p.summary}</p>}
+              {p.summary && <p className="small">{rich(p.summary)}</p>}
               <ul className="course-toc">
                 {p.chapters.map((id) => {
                   const c = by.get(id);
@@ -273,23 +274,31 @@ function Walk({
             <li
               key={s.order}
               className={`walk-step ${s.status}${s.order === cur?.order ? " current" : ""}`}
-              style={{ marginLeft: Math.min(s.depth, 8) * 16 }}
+              style={{ "--depth": String(Math.min(s.depth, 8)) } as CSSProperties}
             >
-              <button className="walk-head" onClick={() => setPick(s.order)} aria-pressed={s.order === cur?.order}>
-                <span className="walk-no">{s.order}</span>
-                <span className="mono">{name(s.node_id)}</span>
-                {s.kind === "class" && <span className="pill">クラス</span>}
-              </button>
-              {s.via && (
-                <div className="small muted walk-via">{viaText(chapter.steps, i, name)}</div>
+              {rails(chapter.steps, i).map((k) => (
+                <span key={k} className="walk-rail" style={{ "--level": String(k) } as CSSProperties} aria-hidden="true" />
+              ))}
+              {s.depth > 0 && (
+                <span className="walk-elbow" style={{ "--level": String(Math.min(s.depth, 8) - 1) } as CSSProperties} aria-hidden="true" />
               )}
-              {s.branch && (
-                <div className="small walk-branch">
-                  <span className="muted">呼ぶ条件：</span>
-                  <code>{s.branch.label}</code>
-                </div>
-              )}
-              <StepBody s={s} no={no} onChapter={onChapter} />
+              <div className="walk-card">
+                <button className="walk-head" onClick={() => setPick(s.order)} aria-pressed={s.order === cur?.order}>
+                  <span className="walk-no">{s.order}</span>
+                  <span className="mono">{name(s.node_id)}</span>
+                  {s.kind === "class" && <span className="pill">クラス</span>}
+                </button>
+                {s.via && (
+                  <div className="small muted walk-via">{viaText(chapter.steps, i, name)}</div>
+                )}
+                {s.branch && (
+                  <div className="small walk-branch">
+                    <span className="muted">呼ぶ条件：</span>
+                    <code>{s.branch.label}</code>
+                  </div>
+                )}
+                <StepBody s={s} no={no} onChapter={onChapter} />
+              </div>
             </li>
           ))}
         </ol>
@@ -307,6 +316,26 @@ function Walk({
       </div>
     </>
   );
+}
+
+/**
+ * ステップ i を通る縦の線の段（Issue #202）。段 k の線は、段 k+1 の続きのステップが
+ * 段 k 以下のステップより先に来るときだけ、i を通して下へ延ばす。
+ */
+export function rails(steps: CourseStep[], i: number): number[] {
+  const d = Math.min(steps[i].depth, 8);
+  const out: number[] = [];
+  for (let k = 0; k < d; k++) {
+    for (let j = i + 1; j < steps.length; j++) {
+      const dj = Math.min(steps[j].depth, 8);
+      if (dj <= k) break;
+      if (dj === k + 1) {
+        out.push(k);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /** 下げたステップが、どのステップの中にあるか（字下げの意味をその場で言う。Issue #200）。 */
@@ -340,7 +369,7 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
       <div className="walk-recap">
         {s.ai?.recap && (
           <p className="walk-text">
-            <span className="pill ai">AI</span> {s.ai.recap}
+            <span className="pill ai">AI</span> {rich(s.ai.recap)}
           </p>
         )}
         <button className="linklike small" onClick={() => onChapter(s.ref ?? undefined)}>
@@ -360,16 +389,16 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
       {s.ai && (
         <div className="walk-ai">
           <p className="walk-text">
-            <span className="pill ai">AI</span> {s.ai.what}
+            <span className="pill ai">AI</span> {rich(s.ai.what)}
           </p>
           {s.ai.why && (
             <p className="walk-text">
-              <strong className="small">なぜこう書くか</strong> {s.ai.why}
+              <strong className="small">なぜこう書くか</strong> {rich(s.ai.why)}
             </p>
           )}
           {s.ai.tip && (
             <p className="walk-tip small">
-              <strong>初めての人へ</strong> {s.ai.tip}
+              <strong>初めての人へ</strong> {rich(s.ai.tip)}
             </p>
           )}
         </div>
@@ -380,26 +409,37 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
             <li key={`${r.line}-${r.kind}`} style={{ "--depth": String(Math.min(r.depth, 8)) } as CSSProperties}>
               <span className="outline-no muted">{r.line}</span>
               <span className="outline-body">
-                <span className="muted">{r.what}</span> <code>{r.text}</code>
+                <span className={`outline-kind ${r.what === "分かれ道" ? "branch" : r.kind}`}>{r.what}</span>
+                <code>{r.text}</code>
               </span>
             </li>
           ))}
         </ul>
       )}
-      {s.outside.length > 0 && (
-        <p className="small muted">
-          外の呼び出し：
-          {s.outside.slice(0, 6).map((o) => (
-            <code key={`${o.line}-${o.raw}`} className={o.status === "unresolved" ? "warn" : undefined}>
-              {" "}
-              {o.raw}
-            </code>
-          ))}
-          {s.outside.length > 6 && ` ほか ${s.outside.length - 6}`}
-        </p>
-      )}
-      <Loc file={s.file} line={s.line} />
+      {s.outside.length > 0 && <Outside items={s.outside} />}
+      <span className="small walk-open">
+        <span className="muted">コードを開く：</span>
+        <Loc file={s.file} line={s.line} />
+      </span>
     </div>
+  );
+}
+
+/** ライブラリなど外の呼び出し。同じ名前は 1 つにまとめ、たたんでおく（Issue #202）。 */
+function Outside({ items }: { items: CourseStep["outside"] }) {
+  const names = [...new Set(items.map((o) => o.raw))];
+  const unresolved = new Set(items.filter((o) => o.status === "unresolved").map((o) => o.raw));
+  return (
+    <details className="walk-outside small">
+      <summary className="muted">このリポジトリの外の呼び出し（{names.length}）</summary>
+      <span className="walk-outside-list">
+        {names.map((n) => (
+          <code key={n} className={unresolved.has(n) ? "warn" : undefined}>
+            {n}
+          </code>
+        ))}
+      </span>
+    </details>
   );
 }
 
@@ -425,7 +465,7 @@ function Items({
           return (
             <li key={i.node_id}>
               <strong>{p?.name ?? i.label}</strong> {p?.named_by === "llm" && <span className="pill ai">AI</span>}
-              {p?.summary && <p className="small">{p.summary}</p>}
+              {p?.summary && <p className="small">{rich(p.summary)}</p>}
               <p className="small muted">
                 入口 {i.metrics.entries}・章 {i.metrics.chapters}
                 {i.members.length > 0 && (
@@ -516,11 +556,11 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
       <>
         {ai.intro && (
           <AiNote title="はじめに" unverified={u}>
-            <p className="book">{ai.intro}</p>
+            <p className="book">{rich(ai.intro)}</p>
             {ai.access && (
               <>
                 <h3>使える人</h3>
-                <p className="book">{ai.access}</p>
+                <p className="book">{rich(ai.access)}</p>
               </>
             )}
           </AiNote>
@@ -532,7 +572,7 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
               {ai.prerequisites.map((p) => (
                 <div key={p.term}>
                   <dt>{p.term}</dt>
-                  <dd>{p.explain}</dd>
+                  <dd>{rich(p.explain)}</dd>
                 </div>
               ))}
             </dl>
@@ -560,7 +600,7 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
               {ai.use_cases.map((c) => (
                 <li key={c.title}>
                   <strong>{c.title}</strong>
-                  <p className="book">{c.story}</p>
+                  <p className="book">{rich(c.story)}</p>
                   {c.chapter && (
                     <button className="linklike small" onClick={() => onChapter(c.chapter ?? undefined)}>
                       この使い方の章を読む
@@ -578,7 +618,7 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
               {ai.glossary.map((g) => (
                 <div key={g.term}>
                   <dt>{g.term}</dt>
-                  <dd>{g.meaning}</dd>
+                  <dd>{rich(g.meaning)}</dd>
                 </div>
               ))}
             </dl>
@@ -591,7 +631,7 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
               {ai.stack.map((t) => (
                 <div key={t.name}>
                   <dt>{t.name}</dt>
-                  <dd>{t.role}</dd>
+                  <dd>{rich(t.role)}</dd>
                 </div>
               ))}
             </dl>
@@ -603,17 +643,17 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
   if (chapter.kind === "architecture" && ai.design)
     return (
       <AiNote title="設計の考え方" unverified={u}>
-        <p className="book">{ai.design.idea}</p>
+        <p className="book">{rich(ai.design.idea)}</p>
         <h3>1 つのリクエストの旅</h3>
-        <p className="book">{ai.design.journey}</p>
+        <p className="book">{rich(ai.design.journey)}</p>
         <h3>新しい機能を足すときは</h3>
-        <p className="book">{ai.design.where_to_add}</p>
+        <p className="book">{rich(ai.design.where_to_add)}</p>
         {ai.design.cautions.length > 0 && (
           <>
             <h3>気を付ける所</h3>
             <ul>
               {ai.design.cautions.map((x) => (
-                <li key={x}>{x}</li>
+                <li key={x}>{rich(x)}</li>
               ))}
             </ul>
           </>
@@ -627,11 +667,11 @@ function AiTop({ chapter, onChapter }: { chapter: CourseChapter; onChapter: (id:
           <AiNote key={d.class} title={d.class.split(".").slice(-1)[0]} unverified={[]}>
             <p className="small mono muted">{d.class}</p>
             <h3>何を表すか</h3>
-            <p className="book">{d.represents}</p>
+            <p className="book">{rich(d.represents)}</p>
             <h3>主な項目</h3>
-            <p className="book">{d.fields}</p>
+            <p className="book">{rich(d.fields)}</p>
             <h3>作られ方と保存のされ方</h3>
-            <p className="book">{d.lifecycle}</p>
+            <p className="book">{rich(d.lifecycle)}</p>
           </AiNote>
         ))}
         <h2>そのほかのクラス</h2>
@@ -648,7 +688,7 @@ function AiBottom({ chapter }: { chapter: CourseChapter }) {
     <>
       {ai.flow && (
         <AiNote title="データの流れのまとめ" unverified={[]}>
-          <p className="book">{ai.flow}</p>
+          <p className="book">{rich(ai.flow)}</p>
         </AiNote>
       )}
       {ai.pitfalls && ai.pitfalls.length > 0 && (
@@ -656,7 +696,7 @@ function AiBottom({ chapter }: { chapter: CourseChapter }) {
           <h2>つまずきやすい所</h2>
           <ul>
             {ai.pitfalls.map((x) => (
-              <li key={x}>{x}</li>
+              <li key={x}>{rich(x)}</li>
             ))}
           </ul>
         </section>
@@ -666,8 +706,8 @@ function AiBottom({ chapter }: { chapter: CourseChapter }) {
           <h2>自分で確かめる</h2>
           {ai.questions.map((q) => (
             <details key={q.q} className="book-q">
-              <summary>{q.q}</summary>
-              <p>{q.a}</p>
+              <summary>{rich(q.q)}</summary>
+              <p>{rich(q.a)}</p>
             </details>
           ))}
         </section>

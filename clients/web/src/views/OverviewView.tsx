@@ -5,6 +5,7 @@
 import { api } from "../api";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
 import { LayerDiagram } from "../components/LayerDiagram";
+import { rich } from "../components/Prose";
 import { Term } from "../components/Term";
 import type { ViewId } from "../route";
 import { Status, useAsync } from "../useAsync";
@@ -36,11 +37,11 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
           <AiNote title="このプロダクトについて" unverified={ai.unverified}>
             <dl className="product">
               <dt>目的</dt>
-              <dd>{product.purpose}</dd>
+              <dd>{rich(product.purpose)}</dd>
               <dt>解決する課題</dt>
-              <dd>{product.problem}</dd>
+              <dd>{rich(product.problem)}</dd>
               <dt>使う人</dt>
-              <dd>{product.users}</dd>
+              <dd>{rich(product.users)}</dd>
             </dl>
             {(ai.use_cases ?? []).length > 0 && (
               <>
@@ -53,7 +54,7 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
                         onClick={() => (u.chapter ? toChapter(u.chapter) : onOpen("flow", u.entry))}
                       >
                         <span className="uc-title">{u.title}</span>
-                        <span className="uc-story">{u.story}</span>
+                        <span className="uc-story">{rich(u.story)}</span>
                         <span className="uc-go">{u.chapter ? "教科書の章で読む →" : "流れを見る →"}</span>
                       </button>
                     </li>
@@ -68,7 +69,7 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
                   {(ai.stack ?? []).map((t) => (
                     <div key={t.name}>
                       <dt>{t.name}</dt>
-                      <dd>{t.role}</dd>
+                      <dd>{rich(t.role)}</dd>
                     </div>
                   ))}
                 </dl>
@@ -77,7 +78,7 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
           </AiNote>
         ) : ov ? (
           <AiNote title="このリポジトリのあらまし" unverified={ov.unverified}>
-            <p>{ov.purpose}</p>
+            <p>{rich(ov.purpose)}</p>
           </AiNote>
         ) : (
           <p className="small muted">AI の説明はまだありません。上で作ると、ここに目的・解決する課題・使う人が出ます。</p>

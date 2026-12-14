@@ -136,6 +136,38 @@ test("下げたステップには、どのステップの中で呼ばれるか�
   expect(screen.getByText("1 の choose から呼ばれる")).toBeInTheDocument();
 });
 
+test("ステップはカードで、字下げしたカードは段の数だけ線で呼ぶ側とつなぐ（Issue #202）", async () => {
+  vi.spyOn(api, "chapter").mockResolvedValueOnce({
+    ...f2,
+    steps: [
+      step({ node_id: "app.main.choose" }),
+      step({ order: 2, node_id: "app.main.ChooseRequest", kind: "class", depth: 1, via: "app.main.choose", edge: "depends" }),
+      step({ order: 3, node_id: "app.fs.pick", depth: 2, via: "app.main.ChooseRequest", edge: "calls" }),
+      step({ order: 4, node_id: "app.fs.choose_folder", depth: 1, via: "app.main.choose", edge: "calls" }),
+    ],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  await screen.findByText("1 の choose の中で使う");
+  const cards = Array.from(document.querySelectorAll<HTMLElement>(".walk-step"));
+  expect(cards.map((c) => c.style.getPropertyValue("--depth"))).toEqual(["0", "1", "2", "1"]);
+  // 縦の線は、同じ親の下にまだ続きがある段だけ通す（2 → 4 へ続く線が 2 と 3 を通る）
+  expect(cards.map((c) => c.querySelectorAll(".walk-rail").length)).toEqual([0, 1, 1, 0]);
+  expect(cards.map((c) => c.querySelectorAll(".walk-elbow").length)).toEqual([0, 1, 1, 1]);
+  expect(cards.every((c) => c.querySelector(".walk-card") !== null)).toBe(true);
+});
+
+test("外の呼び出しは同じ名前を 1 つにまとめて、たたんでおく（Issue #202）", async () => {
+  const out = (raw: string, line: number) => ({ raw, status: "external", line, target: null, reason: null });
+  vi.spyOn(api, "chapter").mockResolvedValueOnce({
+    ...f2,
+    steps: [step({ outside: [out("router.patch", 1), out("HTTPException", 2), out("HTTPException", 3)] })],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  expect(await screen.findByText("このリポジトリの外の呼び出し（2）")).toBeInTheDocument();
+  expect(screen.getAllByText("HTTPException")).toHaveLength(1);
+  expect(screen.getByText("コードを開く：")).toBeInTheDocument();
+});
+
 test("読み終えた印をサーバーに残し、次の章へ進める", async () => {
   const onChapter = vi.fn();
   render(<CourseView mapId="m" chapter="f2" onChapter={onChapter} onOpen={() => {}} />);
