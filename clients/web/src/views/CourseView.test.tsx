@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api, type Course, type CourseChapter } from "../api";
-import { CourseView, stepAt } from "./CourseView";
+import { CourseView, readingLine, stepAt } from "./CourseView";
 
 const course: Course = {
   functions: 20,
@@ -224,4 +224,12 @@ test("読む線の上にあるステップを選ぶ（ページを読み進め�
   expect(stepAt(cards, 135)).toBe(3);
   expect(stepAt(cards, -500)).toBe(1); // まだ最初のカードより上
   expect(stepAt([], 100)).toBeNull();
+});
+
+
+test("読む線は、見えている範囲の上から 3 分の 1 あたり（Issue #214）", () => {
+  // 横に並ぶとき：見えている範囲 100〜1000 の 3 分の 1
+  expect(readingLine({ top: 100, bottom: 1000 }, null)).toBe(400);
+  // コードが上に並ぶとき：コードの欄の下 400 から 1000 までの 3 分の 1
+  expect(readingLine({ top: 100, bottom: 1000 }, 400)).toBe(600);
 });

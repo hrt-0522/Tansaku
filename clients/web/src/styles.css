@@ -259,6 +259,7 @@ tr.sub td { background: var(--soft); }
 .source { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
 .source-head { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--soft); flex-wrap: wrap; }
 .source-body { max-height: 70vh; overflow: auto; position: relative; }
+.source-body.stale { opacity: .55; transition: opacity .15s; }
 .code { border-collapse: collapse; font-family: var(--mono); font-size: 13.5px; line-height: 1.7; width: 100%; }
 .code td { border: 0; padding: 0 12px; white-space: pre; }
 .code .ln { color: #9a9aa2; text-align: right; user-select: none; width: 1%; padding-right: 10px; }
