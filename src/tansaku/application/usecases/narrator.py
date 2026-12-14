@@ -19,7 +19,15 @@ from typing import Any
 from tansaku.application.ports import AgentModel, InsightStore, ScopeReader
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases import narrator_prompt as P
-from tansaku.application.usecases.course import EXPLAIN, Chapter, Course, chapter_outline, course
+from tansaku.application.usecases.course import (
+    EXPLAIN,
+    EXPLAINED,
+    SHARED,
+    Chapter,
+    Course,
+    chapter_outline,
+    course,
+)
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain import insight as D
 from tansaku.domain import narration as N
@@ -28,6 +36,8 @@ from tansaku.domain.map import CodeMap, NodeKind
 TASK_MARK = "<<材料>>"
 MAX_ASKED = 40  # 1 章で文を頼む関数の上限（超えた分は文なし。数を出す）
 FUNC_LINES = 60  # 頼むときに入れる関数・クラスの本文の行
+RECAP_LINES = 30  # ほかの章で説明した関数の本文の行（流れの中で一言触れるため。Issue #182）
+MAX_RECAP = 12  # 1 章で本文を添える、ほかの章で説明した関数の上限
 README_LINES = 150
 MAX_ENTRIES = 60
 MAX_CLASSES = 20
@@ -46,14 +56,16 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def _lines(read: Reader | None, path: str, start: int, end: int) -> str | None:
+def _lines(
+    read: Reader | None, path: str, start: int, end: int, limit: int = FUNC_LINES
+) -> str | None:
     if read is None:
         return None
     try:
         text = read(path)
     except (OSError, KeyError):
         return None
-    lines = text.splitlines()[start - 1 : min(end, start - 1 + FUNC_LINES)]
+    lines = text.splitlines()[start - 1 : min(end, start - 1 + limit)]
     return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
 
 
@@ -82,6 +94,7 @@ def chapter_pack(
     """機能の章を頼むときの情報。並びは決まっている。read が無ければ本文は入れない。"""
     rows = _rows(chapter, read, scopes)
     asked = [r["order"] for r in rows if r["status"] == EXPLAIN][:MAX_ASKED]
+    recap = 0
     steps = []
     for r in rows:
         item: dict[str, Any] = {
@@ -101,12 +114,23 @@ def chapter_pack(
             src = _lines(read, r["file"], r["line"], r["line_end"]) if r["order"] in asked else None
             if src is not None:
                 item["source"] = src
+        elif r["status"] in (EXPLAINED, SHARED):
+            # ほかの章で説明した関数も、何をするかが分かるように中身を添える（文は頼まない）
+            item["explained_in"] = r["ref"]
+            item["exits"] = [x["text"] for x in r.get("exits", [])]
+            if recap < MAX_RECAP:
+                src = _lines(read, r["file"], r["line"], r["line_end"], RECAP_LINES)
+                if src is not None:
+                    item["source"] = src
+                    recap += 1
         steps.append(item)
+    guards = [r["node_id"] for r in rows if r["depth"] == 1 and r.get("edge") == "depends"]
     return {
         "kind": "chapter",
         "feature": part_name,
         "chapter": chapter.title,
         "entry": chapter.entry,
+        "guards": guards,
         "asked": asked,
         "asked_omitted": max(0, sum(1 for r in rows if r["status"] == EXPLAIN) - len(asked)),
         "steps": steps,
@@ -330,6 +354,52 @@ _BOOK_PARTS = {
 }
 
 
+def _first_sentence(text: str) -> str:
+    head, sep, _ = text.partition("。")
+    return head + sep
+
+
+def _recaps(
+    chapter: Chapter,
+    store: InsightStore,
+    repo: str,
+    src: Reader | None,
+    scopes: ScopeReader | None,
+    code_map: CodeMap | None,
+) -> dict[int, str]:
+    """ほかの章で説明した歩に、その章の説明の 1 文目を付ける（歩の番号 → 文）。"""
+    wanted = [s for s in chapter.steps if s.status == EXPLAINED and s.ref]
+    if code_map is None or not wanted:
+        return {}
+    by_id = {x.id: x for x in course(code_map).chapters}
+    texts: dict[str, dict[str, str]] = {}  # 章 → 関数 → その章の what
+
+    def what_in(chapter_id: str) -> dict[str, str]:
+        if chapter_id not in texts:
+            ref = by_id.get(chapter_id)
+            texts[chapter_id] = {}
+            if ref is None or ref.entry is None:
+                return texts[chapter_id]
+            pack = chapter_pack(ref, src, scopes)
+            saved = store.get(
+                "chapter", _key(repo, f"chapter:{ref.entry}"), _digest(pack, src is not None)
+            )
+            if saved:
+                node_of = {x.order: x.node_id for x in ref.steps}
+                for t in saved.get("steps", []):
+                    if t["step"] in node_of and t.get("what"):
+                        texts[chapter_id][node_of[t["step"]]] = t["what"]
+        return texts[chapter_id]
+
+    out: dict[int, str] = {}
+    for s in wanted:
+        assert s.ref is not None
+        text = what_in(s.ref).get(s.node_id)
+        if text:
+            out[s.order] = _first_sentence(text)
+    return out
+
+
 def attach(
     view: dict[str, Any],
     chapter: Chapter,
@@ -375,11 +445,20 @@ def attach(
     if not saved:
         return view
     texts = {s["step"]: s for s in saved.get("steps", [])}
+    recaps = _recaps(chapter, store, repo, src, scopes, code_map)
     steps = []
     for s in view["steps"]:
         t = texts.get(s["order"])
-        steps.append({**s, "ai": {k: t[k] for k in ("what", "why", "tip")}} if t else s)
-    ai = {k: saved.get(k) for k in ("intro", "prerequisites", "flow", "pitfalls", "questions")}
+        if t:
+            steps.append({**s, "ai": {k: t[k] for k in ("what", "why", "tip")}})
+        elif s["order"] in recaps:
+            steps.append({**s, "ai": {"recap": recaps[s["order"]]}})
+        else:
+            steps.append(s)
+    ai = {
+        k: saved.get(k)
+        for k in ("intro", "access", "prerequisites", "flow", "pitfalls", "questions")
+    }
     return {
         **view,
         "steps": steps,

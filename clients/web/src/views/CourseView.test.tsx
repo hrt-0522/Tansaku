@@ -128,3 +128,16 @@ test("第 0 章は、プロダクトの目的・使い方（章へつなぐ）�
   await userEvent.click(screen.getByRole("button", { name: "この使い方の章を読む" }));
   expect(onChapter).toHaveBeenCalledWith("f2");
 });
+
+test("使える人と、ほかの章で説明した歩の要点を出す（Issue #182）", async () => {
+  vi.spyOn(api, "chapter").mockResolvedValue({
+    ...f2,
+    ai: { ...f2.ai!, access: "管理者だけが使えます。" },
+    steps: [f2.steps[0], { ...f2.steps[1], ai: { recap: "注文を保存します。" } }, f2.steps[2]],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  expect(await screen.findByText("管理者だけが使えます。")).toBeInTheDocument();
+  expect(screen.getByText("使える人")).toBeInTheDocument();
+  expect(screen.getByText("注文を保存します。")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /第 3 章で説明済み/ })).toBeInTheDocument();
+});
