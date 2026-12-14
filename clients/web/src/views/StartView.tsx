@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { api, type MapHead } from "../api";
 import { Status, useAsync } from "../useAsync";
+import { FolderPicker } from "../components/FolderPicker";
 
 export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string>();
   const maps = useAsync(() => api.listMaps(), []);
   const submit = async (e: React.FormEvent) => {
@@ -23,18 +25,33 @@ export function StartView({ onOpen }: { onOpen: (h: MapHead) => void }) {
     <main className="start">
       <h1>リポジトリを読む</h1>
       <p className="muted">
-        GitHub の URL か手元のフォルダを入れると、コードを読んで地図を作ります。対象のコードは動かしません。
+        リポジトリの URL（GitHub など、git で取れるもの）か、手元のフォルダを入れると、コードを読んで地図を作ります。手元のフォルダは「フォルダを選ぶ」で開いて選べます。対象のコードは動かしません。
       </p>
       <form onSubmit={submit} className="start-form">
-        <label htmlFor="path">GitHub の URL か手元のフォルダ</label>
-        <input
-          id="path"
-          className="mono"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder="https://github.com/owner/repo または ~/src/my-app"
-          disabled={busy}
-        />
+        <label htmlFor="path">リポジトリの URL またはローカルのフォルダ</label>
+        <div className="row">
+          <input
+            id="path"
+            className="mono grow"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder="https://github.com/owner/repo.git または ~/src/my-app"
+            disabled={busy}
+          />
+          <button type="button" className="secondary" onClick={() => setPicking(true)} disabled={busy}>
+            フォルダを選ぶ
+          </button>
+        </div>
+        {picking && (
+          <FolderPicker
+            start={path.trim() && !/^[a-z]+:\/\/|^git@/.test(path.trim()) ? path.trim() : undefined}
+            onPick={(p) => {
+              setPath(p);
+              setPicking(false);
+            }}
+            onClose={() => setPicking(false)}
+          />
+        )}
         <button type="submit" className="primary" disabled={busy || !path.trim()}>
           地図を作る
         </button>

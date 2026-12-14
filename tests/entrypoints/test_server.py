@@ -575,3 +575,39 @@ def test_置き場を持たないサーバーでも記録はメモリに持つ(
     mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
     c.put(f"/api/maps/{mid}/progress/guide", json={"value": {"step": 1}})
     assert c.get(f"/api/maps/{mid}/progress").json()["items"] == {"guide": {"step": 1}}
+
+
+def test_手元のフォルダの中のフォルダだけを返す(client: TestClient, tmp_path: Path) -> None:
+    # Issue #123：トップページのフォルダブラウザ
+    root = tmp_path / "pick"
+    (root / "app" / ".git").mkdir(parents=True)
+    (root / "lib").mkdir()
+    (root / "lib" / "pyproject.toml").write_text("")
+    (root / "notes").mkdir()
+    (root / ".hidden").mkdir()
+    (root / "README.md").write_text("x")
+    res = client.get("/api/fs/dirs", params={"path": str(root)})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["path"] == str(root)
+    assert body["parent"] == str(tmp_path)
+    assert [(i["name"], i["repo"]) for i in body["items"]] == [
+        ("app", True),
+        ("lib", True),
+        ("notes", False),
+    ]
+    assert body["items"][0]["path"] == str(root / "app")
+
+
+def test_フォルダの指定が無ければホームを返し_無い場所や_ファイルは断る(
+    client: TestClient, tmp_path: Path
+) -> None:
+    assert client.get("/api/fs/dirs").json()["path"] == str(Path.home())
+    missing = client.get("/api/fs/dirs", params={"path": str(tmp_path / "nope")})
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "dir_not_found"
+    f = tmp_path / "a.txt"
+    f.write_text("x")
+    bad = client.get("/api/fs/dirs", params={"path": str(f)})
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "not_a_directory"

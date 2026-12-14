@@ -28,6 +28,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `GET /api/health` | 動いているか | ― |
 | `POST /api/maps` `{"source": "<Git の URL か手元のフォルダ>", "ref": "<ブランチ・タグ・40 文字のコミット。無くてよい>"}` | 取り込み元をワークスペースにコピーし（[ADR 0041](../adr/0041-workspace-copy.md)）、地図を作る。返すのは `id`・`root`（ワークスペースの場所）・`name`・`summary`・`origin`。`origin` は `kind`（`git` か `local`）・`source`（渡したもの）・`ref`・`commit`・`excluded`（除いた理由ごとの数：`secret`・`too_large`・`binary`・`symlink`・`submodule`・`ignored`）・`samples`（理由ごとの例。20 まで）。`id` は、手元は元のフォルダ、Git は（リポジトリ・ref）から決まる。前の形の `{"path"}` も受ける（`source` が先。画面は両方を送る） | `composition.open_source`・`composition.index_workspace` |
 | `GET /api/maps` | 作った地図の一覧 | ― |
+| `GET /api/fs/dirs?path=` | 手元のフォルダ（無ければホーム。`~` も可）の中のフォルダだけ。`path`・`parent`・`items[{name, path, repo}]`（`repo` は `.git` か `pyproject.toml` があるか）。ファイルと隠しフォルダは返さない。トップページのフォルダブラウザ（[ADR 0046](../adr/0046-folder-picker-via-server.md)） | ― |
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
 | `GET /api/maps/{id}/flow?entry=&zoom=&external=&depth=` | 入口からの流れを段で絞ったもの（`rows`・`hidden`・`collapsed`）と、出てくる点の場所（`nodes`）。`zoom` は 1（層をまたぐ呼び出しだけ。飛ばした点は `via`）か 2（既定。全部）。外の呼び出しは既定で畳み、`collapsed.external` に数を出す。`external=true` で出す | `operations.flow_view`（`usecases/zoom.py`） |
@@ -88,6 +89,9 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `invalid_credential` | 400 | 入れた LLM の認証がおかしい。文に値は入れない |
 | `invalid_request` | 400 | 頼みの形が違う。FastAPI の既定と違い、入れた値（input）は返さない（認証の値を返さないため） |
 | `keyring_unavailable` | 503 | OS のキーチェーンが使えない（キーチェーンの無い Linux など）。平文のファイルには落とさない |
+| `dir_not_found` | 404 | フォルダが無い（`/api/fs/dirs`） |
+| `not_a_directory` | 400 | フォルダではない（`/api/fs/dirs`） |
+| `dir_unreadable` | 403 | フォルダを読めない（`/api/fs/dirs`） |
 
 ## 4. まだ無いもの
 

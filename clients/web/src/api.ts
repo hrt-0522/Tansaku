@@ -178,6 +178,7 @@ export type Insights = {
   source_sent: boolean;
   prompt_version?: string;
 };
+export type DirList = { path: string; parent: string | null; items: { name: string; path: string; repo: boolean }[] };
 export type SourceLines = { file: string; start: number; end: number; total: number; lines: string[] };
 
 export type ChatContext = { view: string; entry?: string; zoom?: number };
@@ -218,6 +219,7 @@ export const api = {
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
   listMaps: () => call<Page<MapHead>>("/api/maps"),
+  dirs: (path?: string) => call<DirList>(`/api/fs/dirs${q({ path })}`),
   map: (id: string) => call<MapHead>(`/api/maps/${id}`),
   entries: (id: string, p: { framework?: string; offset?: number; limit?: number } = {}) =>
     call<Page<Entry>>(`/api/maps/${id}/entries${q(p)}`),

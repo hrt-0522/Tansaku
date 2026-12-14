@@ -268,6 +268,38 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/api/fs/dirs")
+    def list_dirs(path: str | None = None) -> dict[str, Any]:
+        """手元のフォルダの中のフォルダだけ（Issue #123、ADR 0046）。トップページのフォルダブラウザが使う。
+
+        ブラウザのフォルダ選択は絶対パスを返さないので、手元のサーバーが一覧を返す。
+        ファイルと隠しフォルダは返さない。サーバーは 127.0.0.1 だけで待つ。
+        """
+        base = Path(path).expanduser() if path else Path.home()
+        base = base.resolve()
+        if not base.exists():
+            raise ApiError(404, "dir_not_found", f"フォルダが見つかりません：{base}")
+        if not base.is_dir():
+            raise ApiError(400, "not_a_directory", f"フォルダではありません：{base}")
+        items: list[dict[str, Any]] = []
+        try:
+            children = list(base.iterdir())
+        except OSError as exc:
+            raise ApiError(403, "dir_unreadable", f"フォルダを読めません：{base}") from exc
+        for c in children:
+            if c.name.startswith("."):
+                continue
+            try:
+                if not c.is_dir():
+                    continue
+                repo = (c / ".git").exists() or (c / "pyproject.toml").exists()
+            except OSError:
+                continue
+            items.append({"name": c.name, "path": str(c), "repo": repo})
+        items.sort(key=lambda i: i["name"].lower())
+        parent = str(base.parent) if base.parent != base else None
+        return {"path": str(base), "parent": parent, "items": items}
+
     @app.post("/api/maps")
     def create_map(req: MapRequest) -> dict[str, Any]:
         """取り込み元（URL か手元のフォルダ）をワークスペースに用意し、地図を作る（ADR 0041）。
