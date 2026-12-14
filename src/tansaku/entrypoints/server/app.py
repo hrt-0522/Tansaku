@@ -38,11 +38,12 @@ from tansaku.application.ports import (
     RepoTooLarge,
     StoreBusy,
 )
-from tansaku.application.usecases import chat, code, guide
+from tansaku.application.usecases import chat, code, guide, narrator
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases import progress as prog
+from tansaku.application.usecases.course import course
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
@@ -439,18 +440,24 @@ def create_app(
 
     @app.get("/api/maps/{map_id}/course")
     def get_course(map_id: str) -> dict[str, Any]:
-        return ops.course_view(get(map_id).code_map)
+        loaded = get(map_id)
+        out = ops.course_view(loaded.code_map)
+        # 機能の名前は、設計読み役が書いたものがあれば使う（AI の印つき。Issue #145）
+        names = insight_view(loaded).get("features") or {}
+        for p in out["parts"]:
+            got = names.get(p["id"])
+            if got:
+                p.update(name=got["name"], named_by="llm", summary=got["summary"])
+        return out
 
     @app.get("/api/maps/{map_id}/course/{chapter_id}")
     def get_course_chapter(map_id: str, chapter_id: str) -> dict[str, Any]:
         loaded = get(map_id)
+        read = reader(loaded)
         try:
-            return ops.course_chapter_view(
-                loaded.code_map,
-                chapter_id,
-                lambda rel: files.read_text(loaded.root, rel),
-                TreeSitterScopeReader(),
-            )
+            view = ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
+            ch = next(c for c in course(loaded.code_map).chapters if c.id == chapter_id)
+            return narrator.attach(view, ch, notes, repo=loaded.repo, read=read, scopes=scopes)
         except KeyError:
             raise ApiError(404, "chapter_not_found", f"教科書に無い章：{chapter_id}") from None
 
@@ -562,6 +569,7 @@ def create_app(
                 read=reader(loaded),
                 on_progress=progress,
                 on_steps=steps,
+                scopes=scopes,
             )
 
         jobs.start(loaded.id, work)

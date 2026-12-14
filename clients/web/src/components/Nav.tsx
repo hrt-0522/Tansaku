@@ -1,7 +1,7 @@
 import type { ViewId } from "../route";
 
 export const OVERVIEW = { id: "overview" as ViewId, label: "概要", sub: "何のためのものか・全体の形" };
-export const GUIDE = { id: "guide" as ViewId, label: "ロードマップ", sub: "段を順にたどって、このコードを読み解く" };
+export const GUIDE = { id: "guide" as ViewId, label: "ロードマップ", sub: "章を順にたどると、コードの一挙手一投足が分かる" };
 
 // 資料：自分で調べるための補足。ロードマップより一段下に置く（Issue #140）
 export const NAV: { id: ViewId; label: string; sub: string }[] = [
@@ -66,7 +66,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         onClick={() => onSelect("quiz")}
       >
         <span className="nav-label">問題モード</span>
-        <span className="nav-sub">ロードマップの段で、予想してから確かめる</span>
+        <span className="nav-sub">読む段ごとに、予想してから確かめる</span>
       </button>
       <button
         className="nav-item"
@@ -77,7 +77,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         <span className="nav-label">設定（Claude とつなぐ）</span>
       </button>
       <p className="nav-foot">
-        迷ったら「ロードマップ」の段 1 から。
+        迷ったら「ロードマップ」の第 0 章から。
         <br />
         資料は、調べたいときに開く。
       </p>

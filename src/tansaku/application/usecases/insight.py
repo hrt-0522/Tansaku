@@ -19,9 +19,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from tansaku.application.ports import AgentModel, CredentialStore, InsightStore, ToolSpec
+from tansaku.application.ports import (
+    AgentModel,
+    CredentialStore,
+    InsightStore,
+    ScopeReader,
+    ToolSpec,
+)
 from tansaku.application.usecases import architect_prompt as P
-from tansaku.application.usecases import architecture, chat, guide
+from tansaku.application.usecases import architecture, chat, guide, narrator
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain import insight as D
@@ -49,6 +55,7 @@ _STEPS = (
     ("modules", f"Claude がモジュールを {BATCH} 個ずつ解説する"),
     ("verify", "解説がこのリポジトリと合うか確かめる（外れたら 1 回だけ頼み直す）"),
     ("overview", "全体像と機能の名前を書く"),
+    ("chapters", "Claude が教科書の章ごとに、各歩を説明する"),
     ("save", "保存してガイドに出す"),
 )
 
@@ -248,7 +255,7 @@ def _readme(read: Reader | None) -> str | None:
 
 
 def _overview_digest(digests: list[str], readme: str | None) -> str:
-    return D.digest_of([D.PROMPT_VERSION, *sorted(digests), _sha(readme or "")])
+    return D.digest_of([D.PROMPT_VERSION, D.OVERVIEW_VERSION, *sorted(digests), _sha(readme or "")])
 
 
 def _reader(store: InsightStore, repo: str, read: Reader) -> Reader | None:
@@ -344,6 +351,7 @@ async def build(
     on_progress: Callable[[int, int], None] | None = None,
     on_steps: Callable[[list[dict[str, Any]]], None] | None = None,
     max_modules: int = MAX_MODULES,
+    scopes: ScopeReader | None = None,
 ) -> dict[str, Any]:
     """解説を作って残し、view を返す。許可が無ければ ConsentRequired、認証が無ければ NoCredential。
 
@@ -361,6 +369,7 @@ async def build(
             read=read,
             on_progress=on_progress,
             max_modules=max_modules,
+            scopes=scopes,
         )
     except BaseException:
         steps.fail_running()
@@ -378,6 +387,7 @@ async def _build(
     read: Reader,
     on_progress: Callable[[int, int], None] | None,
     max_modules: int,
+    scopes: ScopeReader | None = None,
 ) -> dict[str, Any]:
     steps.set("consent", "running")
     allow = store.consent(repo)
@@ -502,6 +512,20 @@ async def _build(
             if result.overview is not None
             else "全体像がこのリポジトリと合わなかったので、出しません",
         )
+    steps.set("chapters", "running")
+
+    def chapter_tick(i: int, n: int) -> None:
+        steps.set("chapters", "running", done=i, total=n)
+
+    told = await narrator.narrate(
+        code_map, model, store, env, repo=repo, read=src, scopes=scopes, on_chapter=chapter_tick
+    )
+    steps.set(
+        "chapters",
+        "done",
+        note=f"{told['chapters']} 章のうち {told['asked']} 章を書きました"
+        + (f"・{told['reused']} 章は前の説明を使い回し" if told["reused"] else ""),
+    )
     steps.set("save", "running")
     done = total
     tick()

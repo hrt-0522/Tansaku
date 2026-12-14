@@ -37,3 +37,9 @@ test("地図の穴の見方は、開くタブを持つ", () => {
   const r = { mapId: "x", view: "gaps" as const, tab: "unresolved", zoom: 2 as const };
   expect(parseRoute(formatRoute(r))).toEqual(r);
 });
+
+test("ロードマップの章を持つ", () => {
+  const r = { mapId: "abc", view: "guide" as const, zoom: 2 as const, chapter: "f3" };
+  expect(formatRoute(r)).toBe("#/m/abc/guide?chapter=f3");
+  expect(parseRoute(formatRoute(r))).toEqual(r);
+});
