@@ -133,3 +133,33 @@ test("クラスの中にいるときは、メソッドと属性を出す", async
   expect(go).toHaveBeenCalledWith("app/main.py", 2);
   expect(within(side).getByText(/属性：クラスの属性 0・self の属性 1/)).toBeInTheDocument();
 });
+
+test("ソースの上に、フォルダ › ファイル › クラス › メソッド のパンくずを出し、押すと定義の行へ移る", async () => {
+  vi.spyOn(api, "outline").mockResolvedValue({
+    file: "app/main.py",
+    module: "app.main",
+    defs: [
+      { id: "app.main.S", kind: "class", name: "S", line: 1, line_end: 6, parent: "app.main" },
+      { id: "app.main.S.run", kind: "function", name: "run", line: 2, line_end: 3, parent: "app.main.S" },
+    ],
+    calls: [],
+  });
+  const go = vi.fn();
+  render(<CodeView mapId="m" file="app/main.py" line={3} onGo={go} />);
+  const crumbs = await screen.findByRole("navigation", { name: "今いる場所" });
+  await within(crumbs).findByRole("button", { name: /run/ });
+  const text = crumbs.textContent ?? "";
+  expect(text.indexOf("app")).toBeLessThan(text.indexOf("main.py"));
+  expect(text.indexOf("main.py")).toBeLessThan(text.indexOf("S"));
+  expect(text.indexOf("S")).toBeLessThan(text.indexOf("run"));
+  await userEvent.click(within(crumbs).getByRole("button", { name: /S/ }));
+  expect(go).toHaveBeenCalledWith("app/main.py", 1);
+});
+
+test("ファイルの木は、入れ子の階層ごとに線の入ったリストで出し、開いているファイルに印を付ける", async () => {
+  render(<CodeView mapId="m" file="app/main.py" line={2} onGo={() => {}} />);
+  const nav = await screen.findByRole("navigation", { name: "ファイル" });
+  const cur = await within(nav).findByRole("button", { name: "main.py" });
+  expect(cur).toHaveAttribute("aria-current", "true");
+  expect(cur.closest("ul")).toHaveClass("nested");
+});
