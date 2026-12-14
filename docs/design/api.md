@@ -55,7 +55,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 | `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
 | `GET /api/maps/{id}/progress` | 地図ごとの学んだ記録（ガイドの進み具合・答え・たどった道、ロードマップの読んだ印。Issue #112）。`{"items": {"<鍵>": <値>}, "updated_at": {"<鍵>": "<ISO>"}}`。サーバーの裏の DuckDB に残し、サーバーを立て直しても残る | `progress.read`（`usecases/progress.py`） |
-| `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
+| `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`・`course.read`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
 | `DELETE /api/maps/{id}/progress/{key}` | その鍵の記録を消す | `progress.delete` |
 | `GET /api/settings/git` | 非公開のリポジトリの鍵が入っているホスト。`{"items": [{"host", "last4"}]}` | `credentials.git_status` |
 | `PUT /api/settings/git` | 本文 `{"host": "github.com", "value": "<トークン>"}`。ホストごとにキーチェーンに残す。取り込みのときだけ git の子のプロセスの環境に入れる | `credentials.git_save` |

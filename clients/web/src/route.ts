@@ -3,7 +3,7 @@
 export const VIEWS = ["overview", "guide", "roadmap", "arch", "features", "entries", "flow", "io", "quiz", "code", "gaps", "settings"] as const;
 export type ViewId = (typeof VIEWS)[number];
 export type Zoom = 1 | 2 | 3;
-export type Route = { mapId?: string; view: ViewId; entry?: string; zoom: Zoom; file?: string; line?: number; tab?: string };
+export type Route = { mapId?: string; view: ViewId; entry?: string; zoom: Zoom; file?: string; line?: number; tab?: string; chapter?: string };
 
 export function parseRoute(hash: string): Route {
   if (/^#\/settings\/?$/.test(hash)) return { view: "settings", zoom: 2 };
@@ -21,6 +21,8 @@ export function parseRoute(hash: string): Route {
   if (line > 0) route.line = line;
   const tab = params.get("tab");
   if (tab) route.tab = tab;
+  const chapter = params.get("chapter");
+  if (chapter) route.chapter = chapter;
   return route;
 }
 
@@ -32,6 +34,7 @@ export function formatRoute(r: Route): string {
   if (r.file) params.set("file", r.file);
   if (r.line) params.set("line", String(r.line));
   if (r.tab) params.set("tab", r.tab);
+  if (r.chapter) params.set("chapter", r.chapter);
   const qs = params.toString();
   return `#/m/${encodeURIComponent(r.mapId)}/${r.view}${qs ? `?${qs}` : ""}`;
 }

@@ -1,0 +1,475 @@
+// ロードマップ（Issue #146、ADR 0049、docs/design/course.md）：リポジトリごとの章立ての教科書。
+// 章と歩みはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
+// 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 歩ずつ、コードと説明を並べる。
+import { useEffect, useMemo, useState } from "react";
+import { api, type ChapterHead, type Course, type CourseChapter, type CourseStep } from "../api";
+import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
+import { Loc } from "../components/Loc";
+import { SourceView } from "../components/SourceView";
+import { Splitter, usePaneWidth } from "../components/Splitter";
+import { Term } from "../components/Term";
+import type { ViewId } from "../route";
+import { useProgress } from "../useProgress";
+import { Status, useAsync } from "../useAsync";
+
+type Props = {
+  mapId: string;
+  chapter?: string;
+  onChapter: (id: string | undefined) => void;
+  onOpen: (view: ViewId, entry?: string) => void;
+};
+
+// 「理解した」と言えること（ADR 0049）。教科書はこの順に章を並べる
+const GOALS = [
+  ["目的", "何のためのプロダクトで、主な機能は何かを言える", "第 0 章"],
+  ["構造", "層と主な部品、それぞれの受け持ち、使う向きを言える", "第 1 章"],
+  ["データ", "大事なデータがどこで作られ、使われるかを言える", "第 2 章"],
+  ["振る舞い", "各機能について、入口から何が・どの順で呼ばれ、どこで分かれ、何を返すかを言える", "機能ごとの章"],
+  ["変更の見当", "ここを変えると、どの機能に響くかを言える", "全部の章を読んだあと"],
+] as const;
+
+const KIND_LEAD: Record<string, string> = {
+  intro: "このリポジトリが何のためのもので、どんな機能があるかを見ます。機能ごとに、あとの章で 1 つずつ中を読みます。",
+  architecture: "モジュールを層ごとに並べています。上の層が下の層を使うのがふつうの向きです。",
+  data: "多くの章に出てくるクラスです。先に名前と置き場所を知っておくと、機能の章が読みやすくなります。",
+  shared: "多くの機能から呼ばれる、末端の部品です。中を開かずに、名前と働きだけ覚えておけば先へ進めます。",
+  gaps: "行き先がはっきりしない呼び出しです。ここは自分でソースを見て確かめます。",
+};
+
+function chapterNo(c: ChapterHead): string {
+  if (c.kind === "shared" || c.kind === "gaps") return "付録";
+  return `第 ${c.order} 章`;
+}
+
+export function CourseView({ mapId, chapter, onChapter, onOpen }: Props) {
+  const course = useAsync(() => api.course(mapId), [mapId]);
+  const insights = useInsights(mapId);
+  const [read, setRead] = useProgress<string[]>(mapId, "course.read", `tansaku:course:${mapId}`, []);
+  return (
+    <Status s={course}>
+      {(c) =>
+        chapter ? (
+          <ChapterPage
+            mapId={mapId}
+            course={c}
+            id={chapter}
+            read={read.includes(chapter)}
+            onRead={(done) => {
+              setRead((prev) => (done ? [...new Set([...prev, chapter])] : prev.filter((x) => x !== chapter)));
+              if (done) {
+                const next = c.chapters.find((x) => x.order === (c.chapters.find((y) => y.id === chapter)?.order ?? -1) + 1);
+                onChapter(next?.id);
+              }
+            }}
+            onChapter={onChapter}
+            onOpen={onOpen}
+          />
+        ) : (
+          <div className="read-page">
+            <div className="view-head">
+              <h1>ロードマップ</h1>
+              <p className="read-lead">
+                このリポジトリの教科書です。上の章から順にたどると、コードの一挙手一投足が分かります。
+              </p>
+            </div>
+            <InsightsBar mapId={mapId} state={insights} onSettings={() => onOpen("settings")} />
+            <Goals course={c} read={read.length} />
+            <Toc course={c} read={read} onChapter={onChapter} />
+          </div>
+        )
+      }
+    </Status>
+  );
+}
+
+function Goals({ course, read }: { course: Course; read: number }) {
+  return (
+    <section className="read-sec">
+      <h2>たどり終えたら、言えるようになること</h2>
+      <ol className="course-goals">
+        {GOALS.map(([k, v, where]) => (
+          <li key={k}>
+            <strong>{k}</strong>：{v}
+            <span className="small muted">（{where}）</span>
+          </li>
+        ))}
+      </ol>
+      <p className="small">
+        <span className="pill prog">抜けなし</span> 入口から届く関数 {course.reachable} のうち {course.explained} を、どこかの章で必ず 1 回説明します。
+        {course.unexplained.length > 0 && <span className="pill warn">説明していない関数 {course.unexplained.length}</span>}
+        {" "}読み終えた章 {read} / {course.chapters.length}
+      </p>
+    </section>
+  );
+}
+
+function ChapterButton({ c, read, onChapter }: { c: ChapterHead; read: boolean; onChapter: (id: string) => void }) {
+  return (
+    <li>
+      <button className={`course-ch${read ? " done" : ""}`} onClick={() => onChapter(c.id)}>
+        <span className="small muted">{chapterNo(c)}</span>
+        <span className={c.kind === "feature" ? "mono" : undefined}>{c.title}</span>
+        {c.kind === "feature" && (
+          <span className="small muted">
+            {c.steps} 歩・新しく読む関数 {c.metrics.new ?? 0}
+          </span>
+        )}
+        {read && <span className="pill prog">読んだ</span>}
+      </button>
+    </li>
+  );
+}
+
+function Toc({ course, read, onChapter }: { course: Course; read: string[]; onChapter: (id: string) => void }) {
+  const by = useMemo(() => new Map(course.chapters.map((c) => [c.id, c])), [course]);
+  const head = course.chapters.filter((c) => ["intro", "architecture", "data"].includes(c.kind));
+  const tail = course.chapters.filter((c) => c.kind === "shared" || c.kind === "gaps");
+  return (
+    <>
+      <section className="read-sec">
+        <h2>まず全体を知る</h2>
+        <ul className="course-toc">
+          {head.map((c) => (
+            <ChapterButton key={c.id} c={c} read={read.includes(c.id)} onChapter={onChapter} />
+          ))}
+        </ul>
+      </section>
+      <section className="read-sec">
+        <h2>機能ごとに、入口から読む</h2>
+        <p className="small muted">
+          短い章から並べています。前の章で読んだ関数は、あとの章では「説明済み」になるので、後ろほど短くなります。
+        </p>
+        {course.parts
+          .filter((p) => p.chapters.length > 0)
+          .map((p) => (
+            <div key={p.id} className="course-part">
+              <h3>
+                {p.name} {p.named_by === "llm" && <span className="pill ai">AI が名付けた</span>}
+              </h3>
+              {p.summary && <p className="small">{p.summary}</p>}
+              <ul className="course-toc">
+                {p.chapters.map((id) => {
+                  const c = by.get(id);
+                  return c ? <ChapterButton key={id} c={c} read={read.includes(id)} onChapter={onChapter} /> : null;
+                })}
+              </ul>
+              {p.same_shape.length > 0 && (
+                <p className="small muted" title={p.same_shape.join("\n")}>
+                  同じ形の入口 {p.same_shape.length}（前の章で読んだ関数だけで動くので、章はありません）
+                </p>
+              )}
+            </div>
+          ))}
+      </section>
+      <section className="read-sec">
+        <h2>付録</h2>
+        <ul className="course-toc">
+          {tail.map((c) => (
+            <ChapterButton key={c.id} c={c} read={read.includes(c.id)} onChapter={onChapter} />
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+type PageProps = {
+  mapId: string;
+  course: Course;
+  id: string;
+  read: boolean;
+  onRead: (done: boolean) => void;
+  onChapter: (id: string | undefined) => void;
+  onOpen: (view: ViewId, entry?: string) => void;
+};
+
+function ChapterPage({ mapId, course, id, read, onRead, onChapter, onOpen }: PageProps) {
+  const ch = useAsync(() => api.chapter(mapId, id), [mapId, id]);
+  const head = course.chapters.find((c) => c.id === id);
+  const prev = head && course.chapters.find((c) => c.order === head.order - 1);
+  const next = head && course.chapters.find((c) => c.order === head.order + 1);
+  const part = head?.part ? course.parts.find((p) => p.id === head.part) : undefined;
+  const no = (cid: string | null) => {
+    const c = course.chapters.find((x) => x.id === cid);
+    return c ? `${chapterNo(c)}${c.kind === "shared" || c.kind === "gaps" ? `：${c.title.replace("付録：", "")}` : ""}` : cid ?? "";
+  };
+  return (
+    <div className="read-page course-page">
+      <nav className="crumbs" aria-label="今いる場所">
+        <button className="linklike" onClick={() => onChapter(undefined)}>
+          ロードマップ
+        </button>
+        {part && (
+          <span className="crumb">
+            <span className="sep">›</span>
+            {part.name}
+          </span>
+        )}
+        {head && (
+          <span className="crumb">
+            <span className="sep">›</span>
+            {chapterNo(head)}
+          </span>
+        )}
+      </nav>
+      <div className="view-head">
+        <h1 className={head?.kind === "feature" ? "mono" : undefined}>
+          {head ? `${chapterNo(head)}　${head.title}` : id}
+        </h1>
+        {head && KIND_LEAD[head.kind] && <p className="read-lead">{KIND_LEAD[head.kind]}</p>}
+      </div>
+      <Status s={ch}>
+        {(c) => (
+          <>
+            {c.narration?.summary && (
+              <AiNote title="この章の流れ" unverified={c.narration.summary_unverified}>
+                <p>{c.narration.summary}</p>
+              </AiNote>
+            )}
+            {c.kind === "feature" ? (
+              <Walk mapId={mapId} chapter={c} no={no} onChapter={onChapter} />
+            ) : (
+              <Items chapter={c} course={course} no={no} onChapter={onChapter} onOpen={onOpen} />
+            )}
+          </>
+        )}
+      </Status>
+      <div className="course-foot">
+        {prev ? (
+          <button onClick={() => onChapter(prev.id)}>← {chapterNo(prev)}</button>
+        ) : (
+          <span />
+        )}
+        <button className={read ? undefined : "primary"} aria-pressed={read} onClick={() => onRead(!read)}>
+          {read ? "読み終えた（取り消す）" : next ? "読み終えた → 次の章へ" : "読み終えた"}
+        </button>
+        {next ? <button onClick={() => onChapter(next.id)}>{chapterNo(next)} →</button> : <span />}
+      </div>
+    </div>
+  );
+}
+
+function Walk({
+  mapId,
+  chapter,
+  no,
+  onChapter,
+}: {
+  mapId: string;
+  chapter: CourseChapter;
+  no: (id: string | null) => string;
+  onChapter: (id: string | undefined) => void;
+}) {
+  const [pick, setPick] = useState<number>(1);
+  useEffect(() => setPick(1), [chapter.id]);
+  const [w, setW] = usePaneWidth("course-walk", 520, 320, 900);
+  const cur = chapter.steps.find((s) => s.order === pick) ?? chapter.steps[0];
+  const name = (id: string) => id.split(".").slice(-1)[0];
+  return (
+    <>
+      <p className="small muted">
+        <Term k="entry" />から、呼ばれる順に 1 歩ずつ並べています。字下げは呼ぶ深さです。歩みを押すと、右にその関数のコードが出ます。
+      </p>
+      <div className="course-walk">
+        <ol className="walk" style={{ width: w }}>
+          {chapter.steps.map((s) => (
+            <li
+              key={s.order}
+              className={`walk-step ${s.status}${s.order === cur?.order ? " current" : ""}`}
+              style={{ marginLeft: Math.min(s.depth, 8) * 16 }}
+            >
+              <button className="walk-head" onClick={() => setPick(s.order)} aria-pressed={s.order === cur?.order}>
+                <span className="walk-no">{s.order}</span>
+                <span className="mono">{name(s.node_id)}</span>
+                {s.kind === "class" && <span className="pill">クラス</span>}
+              </button>
+              {s.branch && (
+                <div className="small walk-branch">
+                  <span className="muted">呼ぶ条件：</span>
+                  <code>{s.branch.label}</code>
+                </div>
+              )}
+              <StepBody s={s} no={no} onChapter={onChapter} />
+            </li>
+          ))}
+        </ol>
+        <Splitter label="歩みとコードの幅" value={w} min={320} max={900} onChange={setW} />
+        <div className="walk-code">
+          {cur && cur.file && (
+            <SourceView
+              mapId={mapId}
+              file={cur.file}
+              focus={[cur.line, cur.line_end || cur.line]}
+              title={`${cur.order}. ${name(cur.node_id)}`}
+            />
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null) => string; onChapter: (id: string | undefined) => void }) {
+  if (s.status === "explained")
+    return (
+      <button className="linklike small" onClick={() => onChapter(s.ref ?? undefined)}>
+        {no(s.ref)}で説明済み
+      </button>
+    );
+  if (s.status === "shared")
+    return (
+      <button className="linklike small" onClick={() => onChapter("shared")}>
+        共通の部品：{no("shared")}で説明
+      </button>
+    );
+  if (s.status === "repeat") return <p className="small muted">前の歩みに戻る呼び出しです。</p>;
+  return (
+    <div className="walk-body">
+      {s.text && (
+        <p className="walk-text">
+          <span className="pill ai">AI</span> {s.text.text}
+          {s.text.unverified.length > 0 && (
+            <span className="small ai-unverified"> 確かめられなかった名前：{s.text.unverified.join("、")}</span>
+          )}
+        </p>
+      )}
+      {s.blocks && s.blocks.length > 0 && (
+        <ul className="walk-facts small">
+          {s.blocks.map((b) => (
+            <li key={`${b.line}-${b.kind}`} style={{ marginLeft: b.depth * 12 }}>
+              <span className="muted">{b.line} 行 分かれ道</span> <code>{b.label}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.exits && s.exits.length > 0 && (
+        <ul className="walk-facts small">
+          {s.exits.map((x) => (
+            <li key={`${x.line}-${x.kind}`}>
+              <span className="muted">
+                {x.line} 行 {x.kind === "raise" ? "例外で出る" : x.kind === "yield" ? "値を渡す" : "返す"}
+              </span>{" "}
+              <code>{x.text}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.outside.length > 0 && (
+        <p className="small muted">
+          外の呼び出し：
+          {s.outside.slice(0, 6).map((o) => (
+            <code key={`${o.line}-${o.raw}`} className={o.status === "unresolved" ? "warn" : undefined}>
+              {" "}
+              {o.raw}
+            </code>
+          ))}
+          {s.outside.length > 6 && ` ほか ${s.outside.length - 6}`}
+        </p>
+      )}
+      <Loc file={s.file} line={s.line} />
+    </div>
+  );
+}
+
+function Items({
+  chapter,
+  course,
+  no,
+  onChapter,
+  onOpen,
+}: {
+  chapter: CourseChapter;
+  course: Course;
+  no: (id: string | null) => string;
+  onChapter: (id: string | undefined) => void;
+  onOpen: (view: ViewId, entry?: string) => void;
+}) {
+  const names = new Map(course.parts.map((p) => [p.id, p]));
+  if (chapter.kind === "intro")
+    return (
+      <ul className="course-items">
+        {chapter.items.map((i) => {
+          const p = names.get(i.node_id);
+          return (
+            <li key={i.node_id}>
+              <strong>{p?.name ?? i.label}</strong> {p?.named_by === "llm" && <span className="pill ai">AI</span>}
+              {p?.summary && <p className="small">{p.summary}</p>}
+              <p className="small muted">
+                入口 {i.metrics.entries}・章 {i.metrics.chapters}
+                {i.members.length > 0 && (
+                  <>
+                    {"　"}
+                    <button className="linklike" onClick={() => onChapter(i.members[0])}>
+                      {no(i.members[0])}から読む
+                    </button>
+                  </>
+                )}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  if (chapter.kind === "architecture")
+    return (
+      <>
+        <ul className="course-items">
+          {chapter.items.map((i) => (
+            <li key={i.node_id}>
+              <strong>{i.label}</strong> <span className="small muted">モジュール {i.metrics.modules}</span>
+              <p className="small mono wrap">{i.members.slice(0, 12).join("　")}{i.members.length > 12 ? `　ほか ${i.members.length - 12}` : ""}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="small">
+          逆向き・飛び越しの依存 {chapter.metrics.violations ?? 0} 本。{" "}
+          <button className="linklike" onClick={() => onOpen("arch")}>
+            図と矢印の中身を資料で見る
+          </button>
+        </p>
+      </>
+    );
+  if (chapter.kind === "gaps")
+    return (
+      <>
+        <p className="small">
+          結べない呼び出し {chapter.metrics.unresolved ?? 0}・どの入口からも届かない関数 {chapter.metrics.unreachable ?? 0}。{" "}
+          <button className="linklike" onClick={() => onOpen("gaps")}>
+            理由つきの一覧を開く
+          </button>
+        </p>
+        <ul className="course-items">
+          {chapter.items.map((i) => (
+            <li key={`${i.node_id}-${i.line}-${i.label}`}>
+              <code>{i.label}</code> <span className="small muted">（{i.node_id}・{course.chapters.find((c) => c.order === i.metrics.chapter)?.title ?? ""}）</span>{" "}
+              <Loc file={i.file} line={i.line} />
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  // data・shared：名前と場所と、出てくる章
+  return (
+    <ul className="course-items">
+      {chapter.items.map((i) => (
+        <li key={i.node_id}>
+          <strong className="mono">{i.label}</strong> <Loc file={i.file} line={i.line} />
+          <span className="small muted mono"> {i.node_id}</span>
+          {i.members.length > 0 && (
+            <p className="small">
+              出てくる章：
+              {i.members.slice(0, 8).map((m) => (
+                <button key={m} className="linklike" onClick={() => onChapter(m)}>
+                  {" "}
+                  {no(m)}
+                </button>
+              ))}
+              {i.members.length > 8 && ` ほか ${i.members.length - 8}`}
+            </p>
+          )}
+        </li>
+      ))}
+      {chapter.items.length === 0 && <li className="small muted">ありません。</li>}
+    </ul>
+  );
+}

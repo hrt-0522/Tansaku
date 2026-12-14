@@ -10,6 +10,7 @@ import { ArchView } from "./views/ArchView";
 import { EntriesView } from "./views/EntriesView";
 import { FeaturesView } from "./views/FeaturesView";
 import { CodeView } from "./views/CodeView";
+import { CourseView } from "./views/CourseView";
 import { FlowView } from "./views/FlowView";
 import { OverviewView } from "./views/OverviewView";
 import { GapsView } from "./views/GapsView";
@@ -95,7 +96,13 @@ export function App() {
             <GapsView mapId={route.mapId} tab={route.tab} onTab={(tab) => go({ ...route, tab })} onGo={openCode} />
           )}
           {route.view === "guide" && (
-            <GuideView key={route.mapId} mapId={route.mapId} onOpen={(view, entry) => go({ ...route, view, entry })} />
+            <CourseView
+              key={route.mapId}
+              mapId={route.mapId}
+              chapter={route.chapter}
+              onChapter={(chapter) => go({ mapId: route.mapId, view: "guide", zoom: 2, chapter })}
+              onOpen={(view, entry) => go({ mapId: route.mapId, view, zoom: 2, entry })}
+            />
           )}
           {route.view === "quiz" && (
             <GuideView key={`q-${route.mapId}`} mapId={route.mapId} quiz onOpen={(view, entry) => go({ ...route, view, entry })} />
