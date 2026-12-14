@@ -65,3 +65,34 @@ test("AI の解説には印を付け、確かめられなかった名前を出�
   expect(screen.getByText("AI が書いた")).toBeInTheDocument();
   expect(screen.getByText(/app.nope/)).toBeInTheDocument();
 });
+
+const STEPS: Insights["steps"] = [
+  { id: "consent", label: "許可と鍵を確かめる", status: "done", note: "地図の情報だけを送ります", done: null, total: null },
+  { id: "plan", label: "読むモジュールと順番を決め、材料を作る", status: "done", note: "12 個を読みます", done: null, total: null },
+  { id: "modules", label: "Claude がモジュールを 6 個ずつ解説する", status: "running", note: "1 / 2 回目の頼み", done: 0, total: 12 },
+  { id: "verify", label: "答えを地図と照らす", status: "waiting", note: null, done: null, total: null },
+  { id: "overview", label: "全体像と機能の名前を書く", status: "waiting", note: null, done: null, total: null },
+  { id: "save", label: "保存してガイドに出す", status: "waiting", note: null, done: null, total: null },
+];
+
+test("作っている間、バーの下を開くと、どの手順をやっているかが見える", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent: false, status: "running", steps: STEPS });
+  render(<Harness />);
+  const toggle = await screen.findByText(/いまの手順：Claude がモジュールを 6 個ずつ解説する/);
+  await userEvent.click(toggle);
+  const items = screen.getAllByRole("listitem");
+  expect(items).toHaveLength(6);
+  expect(items[0]).toHaveTextContent("済");
+  expect(items[2]).toHaveTextContent("実行中");
+  expect(items[2]).toHaveTextContent("0 / 12");
+  expect(items[2]).toHaveTextContent("1 / 2 回目の頼み");
+  expect(items[5]).toHaveTextContent("待ち");
+});
+
+test("失敗したときも、どの手順で止まったかを開いて見られる", async () => {
+  const failed = STEPS.map((s) => (s.id === "modules" ? { ...s, status: "failed" as const } : s));
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent: false, status: "failed", error: "x", steps: failed });
+  render(<Harness />);
+  await userEvent.click(await screen.findByText(/止まった手順：Claude がモジュール/));
+  expect(screen.getAllByRole("listitem")[2]).toHaveTextContent("失敗");
+});

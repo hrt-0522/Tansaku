@@ -139,3 +139,27 @@ def test_LLM_が落ちたら_状態に出す(
     assert body["status"] == "failed"
     assert "error_max_turns" in body["error"]
     assert KEY not in str(body)
+    steps = {s["id"]: s["status"] for s in body["steps"]}
+    assert steps["consent"] == "done"
+    assert steps["modules"] == "failed"
+    assert steps["save"] == "waiting"
+
+
+def test_作った手順を_済で返す(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    c.put(f"/api/maps/{mid}/insights/consent", json={"allow": False})
+    _wait(c)
+    body = c.get(f"/api/maps/{mid}/insights").json()
+    assert [s["id"] for s in body["steps"]] == [
+        "consent",
+        "plan",
+        "modules",
+        "verify",
+        "overview",
+        "save",
+    ]
+    assert all(s["status"] == "done" for s in body["steps"])
+    assert "地図の情報だけ" in body["steps"][0]["note"]

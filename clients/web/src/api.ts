@@ -165,9 +165,18 @@ export type LayerGraph = {
 };
 export type Progress = { items: Record<string, unknown>; updated_at: Record<string, string> };
 export type ModuleInsight = { role: string; detail: string; layer?: string | null; key_defs: string[]; unverified: string[]; origin: "llm" };
+export type InsightStep = {
+  id: string;
+  label: string;
+  status: "done" | "running" | "waiting" | "failed";
+  note: string | null;
+  done: number | null;
+  total: number | null;
+};
 export type Insights = {
   consent: boolean | null;
   status: "idle" | "running" | "done" | "failed";
+  steps?: InsightStep[];
   progress: { done: number; total: number };
   error: string | null;
   overview: { purpose: string; how_to_read: string; start_at: string[]; unverified: string[]; origin: "llm" } | null;
