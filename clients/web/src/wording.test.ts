@@ -23,3 +23,18 @@ test.each(BANNED)("画面の文に「%s」を書かない", (word) => {
     .map(([f]) => f);
   expect(hits).toEqual([]);
 });
+
+// ふだん使わない無理な和語を画面に出さない（Issue #186）。「歩」→ステップ、「版」→バージョン、「段 1」→レベル 1・ステップ
+const ODD: [string, RegExp][] = [
+  ["歩", /歩/],
+  ["版", /版/],
+  ["段 N・N 段", /段\s*\{?\s*[\dn]|[\d}]\s*段|\d\s*\/\s*\{?[\w.]*\}?\s*段/],
+  ["この段・次の段", /(この|次の|上の|同じ|どの|その)段/],
+];
+
+test.each(ODD)("画面の文に無理な和語「%s」を書かない", (_name, re) => {
+  const hits = Object.entries(files)
+    .filter(([, src]) => re.test(visible(src)))
+    .map(([f]) => f);
+  expect(hits).toEqual([]);
+});

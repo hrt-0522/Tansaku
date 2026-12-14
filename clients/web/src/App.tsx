@@ -71,7 +71,7 @@ export function App() {
   const flow = (entry: string) => go({ ...route, view: "flow", entry });
   const openCode = (file: string, line?: number) => go({ mapId: route.mapId, view: "code", zoom: 2, file, line });
   const label = [OVERVIEW, GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "たどれないところ" }].find((n) => n.id === route.view)?.label ?? "設定";
-  const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › 段 ${route.zoom}` : label;
+  const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › レベル ${route.zoom}` : label;
 
   return (
     <div className="app">
