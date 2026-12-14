@@ -1,10 +1,11 @@
 // コードの見方（エディター。Issue #105）。ファイルの木から開き、呼び出しの名前を押して定義へ移る。
 // いる行の関数の「呼ぶ元」「呼ぶ先」を横に出す。開いているファイルと行は URL に持つので、
 // ブラウザの戻る・進むでそのまま行き来できる。
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
 import { Status, useAsync } from "../useAsync";
+import { Splitter, usePaneWidth } from "../components/Splitter";
 
 type Props = { mapId: string; file?: string; line?: number; onGo: (file: string, line?: number) => void };
 
@@ -12,13 +13,18 @@ const STATUS: Record<string, string> = { unresolved: "結べない", candidate: 
 
 export function CodeView({ mapId, file, line, onGo }: Props) {
   const files = useAsync(() => api.files(mapId), [mapId]);
+  // 仕切りの幅（Issue #121）。つかむか矢印キーで変え、ブラウザに覚えておく。ソースが狭くなりすぎないよう、両側は 35% まで
+  const [treeW, setTreeW] = usePaneWidth("code-tree", 240, 140, 600);
+  const [sideW, setSideW] = usePaneWidth("code-side", 300, 180, 640);
+  const sideSplit = <Splitter label="「この関数」の幅" value={sideW} min={180} max={640} onChange={setSideW} reverse />;
   return (
-    <div className="code-view">
+    <div className="code-view" style={{ gridTemplateColumns: `min(${treeW}px, 35%) 6px minmax(0, 1fr) 6px min(${sideW}px, 35%)` }}>
       <nav className="code-files" aria-label="ファイル">
         <Status s={files}>{(f) => <FileTree items={f.items} current={file} onOpen={(p) => onGo(p)} />}</Status>
       </nav>
+      <Splitter label="ファイルの木の幅" value={treeW} min={140} max={600} onChange={setTreeW} />
       {file ? (
-        <Editor key={file} mapId={mapId} file={file} line={line} onGo={onGo} />
+        <Editor key={file} mapId={mapId} file={file} line={line} onGo={onGo} split={sideSplit} />
       ) : (
         <div className="code-empty">
           <h1>コードを読む</h1>
@@ -106,7 +112,7 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
 // 呼び出しの名前：raw の最後の部分（svc.place なら place）
 const callName = (raw: string | null) => (raw ?? "").replace(/\(.*$/, "").split(".").slice(-1)[0];
 
-function Editor({ mapId, file, line, onGo }: { mapId: string; file: string; line?: number; onGo: Props["onGo"] }) {
+function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: string; line?: number; onGo: Props["onGo"]; split: ReactNode }) {
   const src = useAsync(() => api.source(mapId, file), [mapId, file]);
   const outline = useAsync(() => api.outline(mapId, file), [mapId, file]);
   const [cursor, setCursor] = useState<number | undefined>(line);
@@ -186,6 +192,7 @@ function Editor({ mapId, file, line, onGo }: { mapId: string; file: string; line
           </Status>
         </div>
       </section>
+      {split}
       <aside className="code-side" aria-label="この関数">
         {here ? (
           <Side mapId={mapId} node={here.id} onGo={onGo} />

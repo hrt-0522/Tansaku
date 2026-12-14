@@ -111,3 +111,9 @@ test("問題モードでは AI の解説を出さない", async () => {
   expect(screen.queryByText("注文を受けて保存する API")).not.toBeInTheDocument();
   expect(get).not.toHaveBeenCalled();
 });
+
+test("段の説明と右の材料の間の幅を変えられる", async () => {
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  await screen.findByTitle("app/services/");
+  expect(screen.getByRole("separator", { name: "段の説明の幅" })).toBeInTheDocument();
+});

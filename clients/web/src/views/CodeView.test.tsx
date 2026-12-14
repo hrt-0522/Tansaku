@@ -49,3 +49,18 @@ test("ファイルが選ばれていなければ、木から選ぶように言�
   render(<CodeView mapId="m" onGo={() => {}} />);
   expect(await screen.findByText(/左の木からファイルを選ぶ/)).toBeInTheDocument();
 });
+
+test("ファイルの木とソース、ソースとこの関数の間の幅を、つかんで変えられる", async () => {
+  localStorage.clear();
+  render(<CodeView mapId="m" file="app/main.py" line={2} onGo={() => {}} />);
+  const tree = await screen.findByRole("separator", { name: "ファイルの木の幅" });
+  const side = screen.getByRole("separator", { name: "「この関数」の幅" });
+  const before = Number(tree.getAttribute("aria-valuenow"));
+  tree.focus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(Number(tree.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+  const s0 = Number(side.getAttribute("aria-valuenow"));
+  side.focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(Number(side.getAttribute("aria-valuenow"))).toBeGreaterThan(s0);
+});
