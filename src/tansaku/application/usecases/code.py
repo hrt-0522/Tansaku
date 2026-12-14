@@ -4,15 +4,20 @@
 - ファイルの定義と呼び出し：ソースの中の名前を押して定義へ飛ぶため（行ごとの行き先）
 - 点の呼ぶ元と呼ぶ先：開いている関数を、どこから呼ばれ、何を呼ぶか
 - 結べない呼び出し：上の帯から開く一覧。理由を言葉にする
+- 関数・クラスの中身（Issue #131、ADR 0048）：引数・中の変数・メソッド・属性。読む役がその場で取り出す
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any
 
+from tansaku.application.ports import ScopeReader
 from tansaku.application.usecases.architecture import LAYERS, module_layers, module_of
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus, NodeKind
+from tansaku.languages.python.scope import ClassScope, FunctionScope
 
 _CALL_KINDS = frozenset({EdgeKind.CALLS, EdgeKind.DEPENDS})
 
@@ -254,3 +259,90 @@ def layer_graph(code_map: CodeMap) -> dict[str, Any]:
             for (s, d), n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))
         ],
     }
+
+
+def inside(
+    code_map: CodeMap, node_id: str, read: Callable[[str], str], reader: ScopeReader
+) -> dict[str, Any]:
+    """関数・クラスの中身。地図に無い点は KeyError。ソースが読めなければ中身は空にする。"""
+    by_id = _by_id(code_map)
+    node = by_id.get(node_id)
+    if node is None or node.kind not in (NodeKind.FUNCTION, NodeKind.CLASS):
+        raise KeyError(node_id)
+    text = read(node.path)
+    head = {
+        "id": node.id,
+        "kind": str(node.kind),
+        "name": node.name,
+        "file": node.path,
+        "line": node.line_start,
+        "line_end": node.line_end,
+    }
+    scope = reader.inside(text, node.line_start, node.line_end)
+    children = sorted(
+        (n for n in code_map.nodes if n.parent == node.id and n.kind is NodeKind.FUNCTION),
+        key=lambda n: (n.name != "__init__", n.line_start, n.id),
+    )
+    if isinstance(scope, ClassScope):
+        methods = []
+        for m in children:
+            ms = reader.inside(text, m.line_start, m.line_end)
+            ps = ms.params if isinstance(ms, FunctionScope) else []
+            if ps and ps[0].kind == "param" and not _is_static(m.id, code_map):
+                ps = ps[1:]  # self・cls は出さない
+            params = [_STAR.get(p.kind, "") + p.name for p in ps]
+            methods.append(
+                {
+                    "id": m.id,
+                    "name": m.name,
+                    "line": m.line_start,
+                    "line_end": m.line_end,
+                    "params": params,
+                }
+            )
+        return {
+            "kind": "class",
+            "node": head,
+            "bases": scope.bases,
+            "methods": methods,
+            "class_vars": [asdict(v) for v in scope.class_vars],
+            "attrs": [asdict(a) for a in scope.attrs],
+        }
+    if isinstance(scope, FunctionScope):
+        owner = by_id.get(node.parent or "")
+        if _is_static(node.id, code_map):
+            owner = None  # 最初の引数は self ではない
+        siblings = (
+            {n.name: n.id for n in code_map.nodes if n.parent == owner.id}
+            if owner is not None and owner.kind is NodeKind.CLASS
+            else {}
+        )
+        inner = {n.name: n.id for n in children}
+        locals_ = []
+        for v in scope.locals:
+            d = asdict(v)
+            d["node"] = inner.get(v.name) if v.kind == "def" else None
+            locals_.append(d)
+        return {
+            "kind": "function",
+            "node": head,
+            "owner": owner.id if owner is not None and owner.kind is NodeKind.CLASS else None,
+            "params": [asdict(p) for p in scope.params],
+            "locals": locals_,
+            "attrs": [asdict(a) | {"method": siblings.get(a.name)} for a in scope.attrs],
+            "returns": scope.returns,
+        }
+    return {"kind": str(node.kind), "node": head, "missing": True}
+
+
+_STAR = {"*args": "*", "**kwargs": "**"}
+
+
+def _is_static(node_id: str, code_map: CodeMap) -> bool:
+    """@staticmethod の付いたメソッド。最初の引数も、ふつうの引数として出す。"""
+    return any(
+        e.src == node_id
+        and e.kind is EdgeKind.DECORATED_BY
+        and (e.raw or "").endswith("staticmethod")
+        for e in code_map.edges
+    )

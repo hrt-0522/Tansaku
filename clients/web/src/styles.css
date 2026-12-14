@@ -386,3 +386,19 @@ span.mod-file { color: #6b7280; cursor: default; }
 .picker-item { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 6px; }
 .picker-item:hover { background: var(--soft); }
 .picker .row { display: flex; gap: 12px; align-items: center; }
+
+/* 関数・クラスの中身（Issue #131）：畳んだ欄の中に、名前と行の番号を並べる */
+.inside { margin: 12px 0; border: 1px solid var(--line, #e3e5ea); border-radius: 8px; padding: 6px 10px; background: #fbfbfc; }
+.inside > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.inside h4 { margin: 10px 0 4px; }
+.vars { display: grid; gap: 6px; }
+.var-row { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-bottom: 1px dashed #eceef2; }
+.var-row:last-child { border-bottom: 0; }
+.var-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.var-name { font-weight: 600; }
+.var-type { color: #6a3fb5; }
+.var-where { display: flex; flex-wrap: wrap; gap: 10px; }
+.var-lines { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.var-lines .muted { margin-right: 2px; }
+.def-list .def-list { margin-left: 14px; padding-left: 8px; border-left: 1px solid #e3e5ea; }
+.def-list summary { cursor: pointer; }
