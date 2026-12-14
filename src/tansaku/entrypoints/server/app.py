@@ -157,14 +157,23 @@ class InsightJobs:
         with self.lock:
             if self.running(map_id):
                 return
-            self.state[map_id] = {"status": "running", "error": None, "done": 0, "total": 0}
+            self.state[map_id] = {
+                "status": "running",
+                "error": None,
+                "done": 0,
+                "total": 0,
+                "steps": None,
+            }
 
             def progress(done: int, total: int) -> None:
                 self.state[map_id].update(done=done, total=total)
 
+            def steps(items: list[dict[str, Any]]) -> None:
+                self.state[map_id]["steps"] = items
+
             def main() -> None:
                 try:
-                    asyncio.run(work(progress))
+                    asyncio.run(work(progress, steps))
                     self.state[map_id].update(status="done", error=None)
                 except LlmFailed as exc:
                     self.state[map_id].update(status="failed", error=str(exc))
@@ -510,7 +519,7 @@ def create_app(
         return lambda rel: files.read_text(loaded.root, rel)
 
     def start_insights(loaded: _Loaded) -> None:
-        async def work(progress: Any) -> None:
+        async def work(progress: Any, steps: Any) -> None:
             await insights.build(
                 loaded.code_map,
                 architect_model or _default_architect(),
@@ -519,6 +528,7 @@ def create_app(
                 repo=loaded.repo,
                 read=reader(loaded),
                 on_progress=progress,
+                on_steps=steps,
             )
 
         jobs.start(loaded.id, work)
@@ -532,6 +542,7 @@ def create_app(
             read=reader(loaded),
             status=st["status"] if st else None,
             error=st["error"] if st else None,
+            steps=st["steps"] if st else None,
         )
         if st and st["status"] == "running" and st["total"]:
             v["progress"] = {"done": st["done"], "total": st["total"]}

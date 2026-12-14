@@ -42,6 +42,47 @@ _READMES = ("README.md", "README.rst", "README.txt", "README")
 
 Reader = Callable[[str], str]
 
+# 裏の仕事の手順（Issue #129）。並びと名前はプログラムが決め、画面はそのまま出す。
+_STEPS = (
+    ("consent", "許可と鍵を確かめる"),
+    ("plan", "読むモジュールと順番を決め、材料を作る"),
+    ("modules", f"Claude がモジュールを {BATCH} 個ずつ解説する"),
+    ("verify", "答えを地図と照らす（外れたら 1 回だけ頼み直す）"),
+    ("overview", "全体像と機能の名前を書く"),
+    ("save", "保存してガイドに出す"),
+)
+
+
+def step_list(status: str = "waiting") -> list[dict[str, Any]]:
+    """手順の一覧。status は済（done）・実行中（running）・待ち（waiting）・失敗（failed）。"""
+    return [
+        {"id": i, "label": label, "status": status, "note": None, "done": None, "total": None}
+        for i, label in _STEPS
+    ]
+
+
+class Steps:
+    """手順の状態を持ち、変わるたびに写しを知らせる。"""
+
+    def __init__(self, notify: Callable[[list[dict[str, Any]]], None] | None) -> None:
+        self.items = step_list()
+        self.notify = notify
+
+    def set(self, step: str, status: str | None = None, **kw: Any) -> None:
+        item = next(s for s in self.items if s["id"] == step)
+        if status is not None:
+            item["status"] = status
+        item.update(kw)
+        if self.notify is not None:
+            self.notify([dict(s) for s in self.items])
+
+    def fail_running(self) -> None:
+        for s in self.items:
+            if s["status"] == "running":
+                s["status"] = "failed"
+        if self.notify is not None:
+            self.notify([dict(s) for s in self.items])
+
 
 class ConsentRequired(Exception):
     """このリポジトリのソースを LLM に送るかを、まだ決めていない。"""
@@ -261,14 +302,17 @@ async def _ask_modules(
     batch: list[str],
     read: Reader | None,
     known: set[str],
-) -> tuple[list[D.ModuleInsight], int]:
+) -> tuple[list[D.ModuleInsight], int, int]:
     layers = architecture.module_layers(code_map)
     may_layer = {m for m in batch if layers.get(m) == architecture.UNCLASSIFIED}
     kept: list[D.ModuleInsight] = []
     dropped = 0
     todo = list(batch)
     problems: list[str] = []
+    retried = 0
     for attempt in range(RETRIES + 1):
+        if attempt:
+            retried += len(todo)
         task = {"kind": "modules", "modules": [module_pack(code_map, m, read) for m in todo]}
         raw = await model.run(
             system=P.SYSTEM,
@@ -286,7 +330,7 @@ async def _ask_modules(
         todo, problems = got.failed, got.problems
         if not todo:
             break
-    return kept, dropped
+    return kept, dropped, retried
 
 
 async def build(
@@ -298,37 +342,126 @@ async def build(
     repo: str,
     read: Reader,
     on_progress: Callable[[int, int], None] | None = None,
+    on_steps: Callable[[list[dict[str, Any]]], None] | None = None,
     max_modules: int = MAX_MODULES,
 ) -> dict[str, Any]:
-    """解説を作って残し、view を返す。許可が無ければ ConsentRequired、認証が無ければ NoCredential。"""
+    """解説を作って残し、view を返す。許可が無ければ ConsentRequired、認証が無ければ NoCredential。
+
+    on_steps には、手順の状態が変わるたびに一覧の写しを渡す（Issue #129）。
+    """
+    steps = Steps(on_steps)
+    try:
+        return await _build(
+            code_map,
+            model,
+            store,
+            creds,
+            steps,
+            repo=repo,
+            read=read,
+            on_progress=on_progress,
+            max_modules=max_modules,
+        )
+    except BaseException:
+        steps.fail_running()
+        raise
+
+
+async def _build(
+    code_map: CodeMap,
+    model: AgentModel,
+    store: InsightStore,
+    creds: CredentialStore,
+    steps: Steps,
+    *,
+    repo: str,
+    read: Reader,
+    on_progress: Callable[[int, int], None] | None,
+    max_modules: int,
+) -> dict[str, Any]:
+    steps.set("consent", "running")
     allow = store.consent(repo)
     if allow is None:
         raise ConsentRequired(repo)
     env = cred.sdk_env(creds)
+    steps.set(
+        "consent",
+        "done",
+        note="ソースの本文も送ります"
+        if allow
+        else "地図の情報だけを送ります（ソースの本文は送りません）",
+    )
+    steps.set("plan", "running")
     src = read if allow else None
-    planned, _ = plan(code_map, max_modules)
+    planned, omitted = plan(code_map, max_modules)
     known = D.known_names(code_map)
     digests = _digests(code_map, planned, src)
     total = len(planned) + 1
     todo = [m for m in planned if store.get("module", _key(repo, m), digests[m]) is None]
     done = total - 1 - len(todo)
+    reused = len(planned) - len(todo)
+    steps.set(
+        "plan",
+        "done",
+        note=f"{len(planned)} 個を読みます"
+        + (f"（上限で {omitted} 個は読みません）" if omitted else ""),
+    )
 
     def tick() -> None:
         if on_progress is not None:
             on_progress(done, total)
 
     tick()
-    for i in range(0, len(todo), BATCH):
+    asks = (len(todo) + BATCH - 1) // BATCH
+    reuse_note = f"・{reused} 個は前の解説を使い回し" if reused else ""
+    checked = retried = dropped_all = 0
+
+    def verify_note() -> str:
+        return f"照らした {checked} 個・頼み直し {retried} 個・捨てた名前 {dropped_all} 個"
+
+    if not todo:
+        steps.set(
+            "modules",
+            "done",
+            done=len(planned),
+            total=len(planned),
+            note="すべて前の解説を使い回し（Claude は呼びません）",
+        )
+        steps.set("verify", "done", note="前に照らした答えを使います")
+    for n, i in enumerate(range(0, len(todo), BATCH), start=1):
         batch = todo[i : i + BATCH]
-        kept, dropped = await _ask_modules(code_map, model, env, batch, src, known)
+        steps.set(
+            "modules",
+            "running",
+            done=reused + i,
+            total=len(planned),
+            note=f"{n} / {asks} 回目の頼み{reuse_note}",
+        )
+        kept, dropped, again = await _ask_modules(code_map, model, env, batch, src, known)
+        checked += len(batch)
+        retried += again
+        dropped_all += dropped
+        steps.set("verify", "running", note=verify_note())
         for k, m in enumerate(kept):
             payload = {"insight": D.module_json(m), "dropped": dropped if k == 0 else 0}
             store.put("module", _key(repo, m.module), digests[m.module], payload)
         done += len(batch)
         tick()
+    if todo:
+        steps.set(
+            "modules",
+            "done",
+            done=len(planned),
+            total=len(planned),
+            note=f"{asks} 回の頼みで書きました{reuse_note}",
+        )
+        steps.set("verify", "done", note=verify_note())
+    steps.set("overview", "running")
     readme = _readme(src)
     odigest = _overview_digest(list(digests.values()), readme)
-    if store.get("overview", _key(repo, "repo"), odigest) is None:
+    if store.get("overview", _key(repo, "repo"), odigest) is not None:
+        steps.set("overview", "done", note="前の全体像を使い回し（Claude は呼びません）")
+    else:
         roles: dict[str, str] = {}
         for mod in planned:
             saved = store.get("module", _key(repo, mod), digests[mod])
@@ -362,9 +495,20 @@ async def build(
                     "dropped": result.dropped,
                 },
             )
+        steps.set(
+            "overview",
+            "done",
+            note=f"機能 {len(result.features)} 個に名前を付けました"
+            if result.overview is not None
+            else "全体像は地図と合わず、出しません",
+        )
+    steps.set("save", "running")
     done = total
     tick()
-    return view(code_map, store, repo=repo, read=read, max_modules=max_modules)
+    out = view(code_map, store, repo=repo, read=read, max_modules=max_modules)
+    steps.set("save", "done", note="ガイドの段に出しました")
+    out["steps"] = [dict(s) for s in steps.items]
+    return out
 
 
 def view(
@@ -376,6 +520,7 @@ def view(
     max_modules: int = MAX_MODULES,
     status: str | None = None,
     error: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """今ある解説。中身が変わったモジュールの古い解説は出さない。"""
     consent = store.consent(repo)
@@ -402,9 +547,12 @@ def view(
     total = len(planned) + 1
     if status is None:
         status = "done" if consent is not None and overview is not None else "idle"
+    if steps is None:
+        steps = step_list("done" if status == "done" else "waiting")
     return {
         "consent": consent,
         "status": status,
+        "steps": steps,
         "progress": {"done": done, "total": total},
         "error": error,
         "overview": overview,

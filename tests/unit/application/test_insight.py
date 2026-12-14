@@ -236,3 +236,58 @@ def test_進み具合を知らせる(code_map: CodeMap) -> None:
 def test_層の名前はアーキテクチャの層と同じ() -> None:
     ids = {ly[0] for ly in architecture.LAYERS} - {architecture.UNCLASSIFIED}
     assert set(insight.LAYER_IDS) == ids
+
+
+def test_手順を順に記録し_最後はすべて済(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    seen: list[list[dict[str, Any]]] = []
+    view = _build(code_map, FakeArchitect(), store, on_steps=seen.append)
+    ids = [s["id"] for s in uc.step_list()]
+    assert ids == ["consent", "plan", "modules", "verify", "overview", "save"]
+    assert [s["status"] for s in seen[-1]] == ["done"] * 6
+    assert [s["status"] for s in view["steps"]] == ["done"] * 6
+    # 途中で、解説の手順が実行中になり、そのとき前の手順は済、後ろは待ち
+    mid = next(s for s in seen if s[2]["status"] == "running")
+    assert [s["status"] for s in mid[:2]] == ["done", "done"]
+    assert [s["status"] for s in mid[4:]] == ["waiting", "waiting"]
+    planned, _ = uc.plan(code_map)
+    mods = seen[-1][2]
+    assert mods["done"] == mods["total"] == len(planned)
+    assert "頼み" in mods["note"]
+
+
+def test_頼み直した数を照らす手順に出す(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    planned, _ = uc.plan(code_map)
+    view = _build(code_map, FakeArchitect(broken={planned[0]}), store)
+    verify = view["steps"][3]
+    assert verify["id"] == "verify"
+    assert "頼み直し 1 個" in verify["note"]
+
+
+def test_使い回したときは_そう書く(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _build(code_map, FakeArchitect(), store)
+    seen: list[list[dict[str, Any]]] = []
+    _build(code_map, FakeArchitect(), store, on_steps=seen.append)
+    assert "使い回し" in seen[-1][2]["note"]
+
+
+def test_落ちたら_その手順を失敗にする(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    seen: list[list[dict[str, Any]]] = []
+    with pytest.raises(LlmFailed):
+        _build(code_map, FakeArchitect(fail=True), store, on_steps=seen.append)
+    st = {s["id"]: s["status"] for s in seen[-1]}
+    assert st["modules"] == "failed"
+    assert st["overview"] == "waiting"
+
+
+def test_作る前の_view_の手順はすべて待ち(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    view = uc.view(code_map, store, repo=REPO, read=_read)
+    assert [s["status"] for s in view["steps"]] == ["waiting"] * 6
