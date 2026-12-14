@@ -84,7 +84,7 @@ export function GuideView({ mapId, quiz = false, onOpen }: Props) {
     <InsightsCtx.Provider value={quiz ? undefined : insights.data}>
     <div className="guide">
       <div className="view-head">
-        <h1>{quiz ? "問題モード" : "読み方ガイド"}</h1>
+        <h1>{quiz ? "問題モード" : "ロードマップ"}</h1>
         {saveError && <p className="error small">{saveError}</p>}
         {quiz ? (
           <p className="muted">

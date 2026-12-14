@@ -451,3 +451,7 @@ span.mod-file { color: #6b7280; cursor: default; }
 .term-list dl { margin: 8px 0 4px; display: grid; gap: 8px; }
 .term-list dt { font-weight: 600; font-size: 13px; }
 .term-list dd { margin: 2px 0 0; font-size: 13px; color: var(--ink2); line-height: 1.6; }
+/* 左の欄：資料は見出しの下に一段下げる（Issue #140） */
+.nav-group { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0 10px; padding-left: 8px; border-left: 2px solid var(--line2); }
+.nav-group > * { flex: none; }
+.nav-child .nav-label { font-size: 13.5px; }

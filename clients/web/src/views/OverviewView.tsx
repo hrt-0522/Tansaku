@@ -79,11 +79,11 @@ export function OverviewView({ mapId, onOpen }: Props) {
             )}
           </AiNote>
         ) : (
-          <p className="small muted">AI のすすめはまだありません。下のガイドは、どのリポジトリでも同じ 6 つの段で進みます。</p>
+          <p className="small muted">AI のすすめはまだありません。ロードマップは、どのリポジトリでも同じ 6 つの段で進みます。</p>
         )}
         <div>
           <button className="primary" onClick={() => onOpen("guide")}>
-            読み方ガイドで始める
+            ロードマップで始める
           </button>
         </div>
       </section>
