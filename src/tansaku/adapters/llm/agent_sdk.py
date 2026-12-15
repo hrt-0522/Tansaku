@@ -16,6 +16,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKError,
+    RateLimitEvent,
     ResultMessage,
     SdkMcpTool,
     TextBlock,
@@ -24,7 +25,7 @@ from claude_agent_sdk import (
     tool,
 )
 
-from tansaku.application.ports import LlmFailed, ToolSpec
+from tansaku.application.ports import LlmBusy, LlmFailed, ToolSpec
 
 SERVER = "tansaku_map"
 MODEL = "claude-opus-5-5"
@@ -85,6 +86,15 @@ def build_options(
     )
 
 
+def busy_from(msg: Any) -> LlmBusy | None:
+    """利用の上限に当たった知らせなら LlmBusy（Issue #268）。そうでなければ None。"""
+    if isinstance(msg, RateLimitEvent) and msg.rate_limit_info.status == "rejected":
+        return LlmBusy("Claude の利用の上限に当たりました", resets_at=msg.rate_limit_info.resets_at)
+    if isinstance(msg, AssistantMessage) and msg.error == "rate_limit":
+        return LlmBusy("Claude の利用の上限に当たりました")
+    return None
+
+
 class AgentSdkChatModel:
     async def ask(
         self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
@@ -121,9 +131,13 @@ class AgentSdkArchitectModel:
         out: Any = None
         with tempfile.TemporaryDirectory(prefix="tansaku-agent-") as cwd:
             options = build_options(system, tools, env, cwd=cwd, schema=schema, max_turns=max_turns)
+            busy: LlmBusy | None = None
             try:
                 async for msg in query(prompt=prompt, options=options):
+                    busy = busy_from(msg) or busy
                     if isinstance(msg, ResultMessage):
+                        if msg.is_error and busy is not None:
+                            raise busy
                         if msg.is_error:
                             raise LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
                         out = msg.structured_output
@@ -132,8 +146,12 @@ class AgentSdkArchitectModel:
             except LlmFailed:
                 raise
             except ClaudeSDKError as e:
+                if busy is not None:
+                    raise busy from None
                 raise LlmFailed(f"LLM を呼べませんでした（{type(e).__name__}）") from None
         if not isinstance(out, dict):
+            if busy is not None:
+                raise busy
             raise LlmFailed("LLM の答えが決めた形になっていませんでした")
         return out
 

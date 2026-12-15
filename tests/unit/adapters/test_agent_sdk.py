@@ -53,3 +53,20 @@ def test_エージェントは答えの形を決め_回数の上限を渡す() -
     assert o.max_turns == 7
     assert o.tools == []
     assert o.setting_sources == []
+
+
+def test_利用の上限に当たったら_込み合いとして知らせる() -> None:
+    # Issue #268：上限に当たった頼みは、数を絞って頼み直す。ほかの失敗と分ける
+    from claude_agent_sdk import AssistantMessage, RateLimitEvent, RateLimitInfo
+
+    from tansaku.adapters.llm.agent_sdk import busy_from
+    from tansaku.application.ports import LlmBusy
+
+    hit = busy_from(AssistantMessage(content=[], model="m", error="rate_limit"))
+    assert isinstance(hit, LlmBusy) and hit.resets_at is None
+    ev = RateLimitEvent(RateLimitInfo(status="rejected", resets_at=1_800_000_000), "u", "s")
+    got = busy_from(ev)
+    assert isinstance(got, LlmBusy) and got.resets_at == 1_800_000_000
+    ok = RateLimitEvent(RateLimitInfo(status="allowed_warning"), "u", "s")
+    assert busy_from(ok) is None
+    assert busy_from(AssistantMessage(content=[], model="m")) is None
