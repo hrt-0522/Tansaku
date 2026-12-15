@@ -423,6 +423,7 @@ span.mod-file { color: #6b7280; cursor: default; }
 .ai-note { border: 1px solid #f3d2b0; background: var(--ai-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .ai-note p { margin: 6px 0 0; }
 .ai-note-head { display: flex; gap: 8px; align-items: center; }
+.pill.point { background: #fde7d1; color: var(--ai); font-weight: 600; }
 .ai-unverified { color: var(--ai); }
 .feature-ai { margin-top: 4px; }
 
