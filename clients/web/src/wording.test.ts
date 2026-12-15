@@ -38,3 +38,20 @@ test.each(ODD)("画面の文に無理な和語「%s」を書かない", (_name, 
     .map(([f]) => f);
   expect(hits).toEqual([]);
 });
+
+// AI とプログラムの役割の分け方は画面に書かない（Issue #249）。AI の文の印は小さな点（ai-dot）だけ
+const ROLE = ["AI が書いた", "AI が名付けた", "AI が分けた", "名前で分けた", "AI が付けた", "AI の候補", "AI のすすめ", "AI の言葉", "書き違い", "AI の誤り", "印つき"];
+
+test.each(ROLE)("画面の文に役割の分け方「%s」を書かない", (word) => {
+  const hits = Object.entries(files)
+    .filter(([, src]) => visible(src).includes(word))
+    .map(([f]) => f);
+  expect(hits).toEqual([]);
+});
+
+test("AI の文の札（pill ai）は使わず、点にする", () => {
+  const hits = Object.entries(files)
+    .filter(([, src]) => /pill ai\b/.test(visible(src)))
+    .map(([f]) => f);
+  expect(hits).toEqual([]);
+});

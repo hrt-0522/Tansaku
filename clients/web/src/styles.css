@@ -47,7 +47,6 @@ h2 { font-size: 18px; margin: 0; }
 .primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; min-height: 44px; }
 .secondary { align-self: flex-start; background: #fff; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 12px; min-height: 36px; }
 .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef0f4; color: var(--ink2); }
-.pill.ai { background: var(--ai-bg); color: var(--ai); }
 .pill.prog { background: var(--ok-bg); color: var(--ok); }
 
 .app { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -235,7 +234,6 @@ span.chip { min-height: 0; padding: 2px 8px; }
 .msg { font-size: 15px; line-height: 1.6; border-radius: 10px; padding: 8px 12px; }
 .msg.user { align-self: flex-end; background: #eef2fb; max-width: 90%; white-space: pre-wrap; }
 .msg.bot { background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-.msg.bot .pill.ai { align-self: flex-start; }
 .msg .answer { margin: 0; white-space: pre-wrap; }
 .msg .cited { display: flex; flex-wrap: wrap; gap: 4px; }
 .msg.error-msg { background: #fdecea; color: #b3261e; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
@@ -674,3 +672,5 @@ button.danger:hover { background: #962019; }
 .ask-more { margin-top: 8px; color: var(--ink2); }
 .ask-more summary { cursor: pointer; color: var(--accent); }
 .ask-more ul { margin: 6px 0 0; padding-left: 1.2em; }
+/* AI の文の印（Issue #249）：札ではなく小さな点 */
+.ai-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); opacity: 0.75; vertical-align: middle; margin: 0 4px 2px 0; flex: none; cursor: help; }

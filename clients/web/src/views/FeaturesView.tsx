@@ -1,3 +1,4 @@
+import { AiDot } from "../components/AiDot";
 import { useState } from "react";
 import { api, type Feature } from "../api";
 import { Status, useAsync } from "../useAsync";
@@ -90,7 +91,7 @@ function FeatureRow({ f, open, onOpen, onFlow }: { f: Row; open: boolean; onOpen
       <tr>
         <td>
           <span className="feature-name">{f.named_by === "llm" ? f.name : short(f.module)}</span>
-          {f.named_by === "llm" && <span className="pill ai">AI が付けた名前</span>}
+          {f.named_by === "llm" && <AiDot />}
           <span className="mono small muted wrap block">{f.module}</span>
         </td>
         <td className="num">{f.entries.length}</td>

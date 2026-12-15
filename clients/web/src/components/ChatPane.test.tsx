@@ -27,7 +27,7 @@ test("聞くと、今見ているものを添えて送り、答えに AI の印�
   expect(spy).toHaveBeenCalledWith("m", { question: "何を呼ぶ？", context: ctx, history: [] });
   expect(await screen.findByText(/crud.c を呼びます/)).toBeInTheDocument();
   expect(screen.getByText("何を呼ぶ？")).toBeInTheDocument();
-  expect(screen.getByText("AI の言葉")).toBeInTheDocument();
+  expect(screen.queryByText("AI の言葉")).not.toBeInTheDocument();
   expect(screen.getByText("crud.py:3")).toBeInTheDocument();
   expect(screen.getByText(/見当たらない/)).toBeInTheDocument();
   expect(screen.getByText(/使った問い合わせ 1/)).toBeInTheDocument();

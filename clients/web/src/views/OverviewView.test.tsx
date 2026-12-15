@@ -44,7 +44,7 @@ test("何のためのものか・全体の形（層の図）・おすすめの�
   expect(heads[1]).toMatch(/全体の形/);
   expect(heads[2]).toMatch(/おすすめの読み方/);
   expect(await screen.findByRole("img", { name: "層の依存の図" })).toBeInTheDocument();
-  expect(screen.getAllByText("AI が書いた").length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText("AI の解説").length).toBeGreaterThan(0);
 });
 
 test("AI のすすめる入口を押すと、その流れを開く。ガイドへも進める", async () => {

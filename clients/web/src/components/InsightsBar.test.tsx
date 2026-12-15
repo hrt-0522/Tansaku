@@ -62,7 +62,8 @@ test("AI の解説には印を付け、確かめられなかった名前を出�
       <p>中身</p>
     </AiNote>,
   );
-  expect(screen.getByText("AI が書いた")).toBeInTheDocument();
+  expect(screen.getByLabelText("AI の解説")).toHaveClass("ai-dot");
+  expect(screen.queryByText(/書き違い/)).not.toBeInTheDocument();
   expect(screen.getByText(/app.nope/)).toBeInTheDocument();
 });
 

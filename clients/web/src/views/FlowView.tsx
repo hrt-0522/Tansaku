@@ -1,3 +1,4 @@
+import { AiDot } from "../components/AiDot";
 import { useContext, useMemo, useState } from "react";
 import { api, type FlowRow, type FlowView as Flow } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
@@ -214,7 +215,7 @@ function FlowTree({ flow, external, setExternal, onSource }: TreeProps) {
                   中で {direct[i]} つ呼ぶ
                 </button>
               )}
-              {l.row.origin === "llm" && <span className="pill ai">AI の候補</span>}
+              {l.row.origin === "llm" && <AiDot />}
               {src && (
                 <button
                   className="linklike small muted nowrap"

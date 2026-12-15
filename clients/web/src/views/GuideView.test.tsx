@@ -101,7 +101,7 @@ test("ガイドの段 1 に、AI のあらましを印つきで出す", async ()
   vi.spyOn(api, "insights").mockResolvedValue(ins);
   render(<GuideView mapId="m" onOpen={() => {}} />);
   expect(await screen.findByText("注文を受けて保存する API")).toBeInTheDocument();
-  expect(screen.getAllByText("AI が書いた").length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText("AI の解説").length).toBeGreaterThan(0);
 });
 
 test("問題モードでは AI の解説を出さない", async () => {
