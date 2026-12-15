@@ -22,10 +22,12 @@ def secrets() -> MemoryCredentialStore:
 class FakeChat:
     def __init__(self) -> None:
         self.fail = False
+        self.tool_names: set[str] = set()
 
     async def ask(
         self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
     ) -> str:
+        self.tool_names = {t.name for t in tools}
         if self.fail:
             raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
         tools[0].run({"query": "create_order"})
@@ -261,6 +263,29 @@ def test_チャットは_地図の問い合わせから答え_AI_の印を付け
     assert f"{M}.main.create_order" in body["nodes"]
     assert body["cited"] == [{"file": "sample_app/main.py", "line": 17, "known": True}]
     assert KEY not in res.text
+
+
+def test_チャットは_送信許可があれば本文を読む道具も渡す(
+    client: TestClient, map_id: str, fake_chat: FakeChat
+) -> None:
+    # 認証より先に許可を決める（許可と認証がそろうと、裏で解説を作り始めるため）
+    assert (
+        client.put(f"/api/maps/{map_id}/insights/consent", json={"allow": True}).status_code == 200
+    )
+    client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    res = client.post(f"/api/maps/{map_id}/chat", json={"question": "q"})
+    assert res.status_code == 200
+    assert res.json()["source_sent"] is True
+    assert "read_source" in fake_chat.tool_names
+
+
+def test_チャットは_送信許可が無ければ本文を読まない(
+    client: TestClient, map_id: str, fake_chat: FakeChat
+) -> None:
+    client.put("/api/settings/llm", json={"kind": "api_key", "value": KEY})
+    res = client.post(f"/api/maps/{map_id}/chat", json={"question": "q"})
+    assert res.json()["source_sent"] is False
+    assert "read_source" not in fake_chat.tool_names
 
 
 def test_LLM_が答えられなければ_502(client: TestClient, map_id: str, fake_chat: FakeChat) -> None:

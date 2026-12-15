@@ -1,4 +1,4 @@
-// 右のペイン：Claude と話す（ADR 0035）。答えは地図への問い合わせだけから作り、AI の印を付ける
+// 右のペイン：Claude と話す（ADR 0035）。答えは地図への問い合わせから作り、送る許可があればコードの中身も読む（Issue #263）
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type ChatAnswer, type ChatContext, type ChatTurn, type LlmStatus } from "../api";
 import { Loc } from "./Loc";
@@ -16,6 +16,14 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
     api.llm().then(setAuth, () => setAuth({ configured: false, kind: null, last4: null }));
   }, []);
   const noAuth = auth !== undefined && !auth.configured;
+  // このリポジトリのコードを送る許可があるか。分からないあいだは何も言わない
+  const [reads, setReads] = useState<boolean>();
+  useEffect(() => {
+    api.insights(mapId).then(
+      (i) => setReads(i.source_sent),
+      () => setReads(undefined),
+    );
+  }, [mapId]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -71,7 +79,11 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
           </div>
         )}
         {msgs.length === 0 && !noAuth && (
-          <p className="muted small">今見ているものについて聞けます。コードの本文は送りません。</p>
+          <p className="muted small">
+            今見ているものについて聞けます。
+            {reads === true && "このリポジトリのコードの中身も読んで答えます。"}
+            {reads === false && "コードの中身は読みません。名前とつながりから答えます。"}
+          </p>
         )}
         {msgs.map((m, i) => (
           <Bubble key={i} m={m} onSettings={onSettings} />

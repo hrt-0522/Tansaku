@@ -8,7 +8,7 @@ import pytest
 
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
 from tansaku.application.ports import ToolSpec
-from tansaku.application.usecases import chat
+from tansaku.application.usecases import chat, source_tool
 from tansaku.application.usecases import credentials as cred
 from tansaku.domain.map import CodeMap
 from tansaku.entrypoints.composition import index
@@ -134,3 +134,45 @@ def test_答え方は簡潔にする決まりを持つ() -> None:
     assert "最初の 1 文で結論" in chat.SYSTEM
     assert "5 行" in chat.SYSTEM
     assert "箇条書きは 3 つまで" in chat.SYSTEM
+
+
+# --- 送信許可があるリポジトリでは、本文も読む（Issue #263） ---
+
+
+def _read(rel: str) -> str:
+    return (SAMPLE / rel).read_text(encoding="utf-8")
+
+
+def test_許可が無ければ_本文を読む道具は渡さない(code_map: CodeMap) -> None:
+    model = FakeModel([], "はい")
+    got = _ask(code_map, model)
+    assert "read_source" not in {t.name for t in model.seen["tools"]}
+    assert "本文は見られない" in model.seen["system"]
+    assert got["source_sent"] is False
+
+
+def test_許可があれば_本文を読む道具を渡し_読んだことを返す(code_map: CodeMap) -> None:
+    model = FakeModel(
+        [("read_source", {"file": "sample_app/main.py", "start": 1, "end": 5})], "はい"
+    )
+    got = _ask(code_map, model, read=_read)
+    assert "read_source" in {t.name for t in model.seen["tools"]}
+    assert "read_source" in model.seen["system"]
+    assert "本文は見られない" not in model.seen["system"]
+    assert got["source_sent"] is True
+    assert [q["tool"] for q in got["queries"]] == ["read_source"]
+
+
+def test_本文を読む道具は_地図にあるファイルだけを_番号付きで返す(code_map: CodeMap) -> None:
+    tools = {t.name: t for t in chat.chat_tools(code_map, [], _read)}
+    got = tools["read_source"].run({"file": "sample_app/main.py", "start": 1, "end": 2})
+    assert got["lines"][0].startswith("1|")
+    assert len(got["lines"]) == 2
+    assert "error" in tools["read_source"].run({"file": "../secret.txt"})
+
+
+def test_本文を読む回数には上限がある(code_map: CodeMap) -> None:
+    tools = {t.name: t for t in chat.chat_tools(code_map, [], _read)}
+    for _ in range(source_tool.READ_BUDGET):
+        assert "error" not in tools["read_source"].run({"file": "sample_app/main.py"})
+    assert "error" in tools["read_source"].run({"file": "sample_app/main.py"})

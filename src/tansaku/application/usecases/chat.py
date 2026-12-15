@@ -1,6 +1,7 @@
 """画面のチャット（ADR 0035）。答えは地図への問い合わせ（道具）だけから作る。
 
-- 道具は地図を引くだけ。名前・つながり・ファイルと行を返し、コードの本文は返さない（U-03 の既定）
+- 道具は地図を引くだけ。名前・つながり・ファイルと行を返す
+- ソースの本文は、リポジトリごとの送信許可があるときだけ read_source で読む（U-03・Issue #263）
 - 答えには AI の印（origin="llm"）、使った問い合わせ、出てきた点、挙げた場所（地図にあるか）を付ける
 - LLM の認証が無ければ呼ばない（NoCredential）。手元のログインには落ちない
 """
@@ -14,6 +15,12 @@ from typing import Any
 from tansaku.application.ports import ChatModel, CredentialStore, ToolSpec
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import operations as ops
+from tansaku.application.usecases.source_tool import (
+    READ_BUDGET,
+    ReadBudget,
+    Reader,
+    read_source_tool,
+)
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.map import CodeMap, EdgeKind
 
@@ -24,13 +31,13 @@ FLOW_ROWS = 60
 _INBOUND = frozenset({EdgeKind.CALLS, EdgeKind.DEPENDS, EdgeKind.REFERENCES})
 _CITE = re.compile(r"([\w./-]+\.py):(\d+)")
 
-SYSTEM = """あなたは Tansaku の案内役です。利用者が読んでいるリポジトリについて、日本語で短く答えます。
+_SYSTEM = """あなたは Tansaku の案内役です。利用者が読んでいるリポジトリについて、日本語で短く答えます。
 
 決まり：
 - 答えは、渡した道具（コードの地図への問い合わせ）の結果だけから作る。地図に無いことは足さない
 - 地図で答えられないときは、そう言う。推しはかるときは「地図からの推測」とはっきり書く
 - 関数やクラスを挙げるときは、ファイルと行を `path/to/file.py:12` の形で付ける
-- コードの本文は見られない。名前・つながり・場所から答える
+{source_rule}
 - 結べない呼び出し（unresolved）や候補（candidate）は、そうと分かるように書く
 
 答え方（利用者は画面の横の狭い欄で読む）：
@@ -39,6 +46,16 @@ SYSTEM = """あなたは Tansaku の案内役です。利用者が読んでい�
 - 箇条書きは 3 つまで。見出しは付けない
 - 使った問い合わせの説明はしない（画面が別に出す）
 """
+
+_NO_SOURCE = "- コードの本文は見られない。名前・つながり・場所から答える"
+_WITH_SOURCE = (
+    "- コードの本文は read_source で読める（地図にあるファイルだけ、回数に上限がある）。"
+    "何をしているか・なぜそうなっているかを聞かれたら、地図で場所を探してから本文を読んで答える。"
+    "読んだところは `path/to/file.py:12` の形で挙げる"
+)
+
+SYSTEM = _SYSTEM.format(source_rule=_NO_SOURCE)  # 本文を読めないとき
+SYSTEM_WITH_SOURCE = _SYSTEM.format(source_rule=_WITH_SOURCE)  # 送信許可があるとき
 
 
 def map_tools(code_map: CodeMap, log: list[dict[str, Any]]) -> list[ToolSpec]:
@@ -173,6 +190,21 @@ def map_tools(code_map: CodeMap, log: list[dict[str, Any]]) -> list[ToolSpec]:
     ]
 
 
+def chat_tools(code_map: CodeMap, log: list[dict[str, Any]], read: Reader | None) -> list[ToolSpec]:
+    """チャットに渡す道具。地図の道具に、許可があれば（read が有れば）本文を読む道具を足す。"""
+    tools = map_tools(code_map, log)
+    if read is None:
+        return tools
+    src = read_source_tool(code_map, read, ReadBudget(READ_BUDGET))
+
+    def run(a: dict[str, Any]) -> dict[str, Any]:
+        got = src.run(a)
+        log.append({"tool": src.name, "args": a, "result": got})
+        return got
+
+    return [*tools, ToolSpec(src.name, src.description, src.input_schema, run)]
+
+
 def _prompt(question: str, context: dict[str, Any], history: list[dict[str, str]]) -> str:
     parts = []
     shown = {k: v for k, v in context.items() if v not in (None, "")}
@@ -205,16 +237,18 @@ async def ask(
     *,
     context: dict[str, Any] | None = None,
     history: list[dict[str, str]] | None = None,
+    read: Reader | None = None,
 ) -> dict[str, Any]:
-    """質問に、地図への問い合わせだけから答える。"""
+    """質問に、地図への問い合わせから答える。read は送信許可があるときだけ渡す（本文を読む）。"""
     q = question.strip()
     if not q or len(q) > MAX_QUESTION:
         raise ValueError(f"質問は 1〜{MAX_QUESTION} 文字にしてください")
     env = cred.sdk_env(store)  # 無ければ NoCredential。LLM は呼ばない
     log: list[dict[str, Any]] = []
-    tools = map_tools(code_map, log)
+    tools = chat_tools(code_map, log, read)
+    system = SYSTEM if read is None else SYSTEM_WITH_SOURCE
     text = await model.ask(
-        system=SYSTEM, prompt=_prompt(q, context or {}, history or []), tools=tools, env=env
+        system=system, prompt=_prompt(q, context or {}, history or []), tools=tools, env=env
     )
     known = {n.id for n in code_map.nodes}
     nodes: set[str] = set()
@@ -231,4 +265,5 @@ async def ask(
         "queries": [{"tool": i["tool"], "args": i["args"]} for i in log],
         "nodes": sorted(nodes),
         "cited": cited,
+        "source_sent": read is not None,
     }

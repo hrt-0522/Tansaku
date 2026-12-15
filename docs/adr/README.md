@@ -86,6 +86,7 @@ Application Creator の ADR と同じ形にする。
 | [0060](0060-keep-narrator-version.md) | 頼み方の決まりを変えても、今ある章の解説は出し続ける | 決めた | 2026-12-15 |
 | [0061](0061-show-old-text-while-rewriting.md) | 頼み方を変えて作り直す間も、前の解説を画面に出し続ける | 決めた | 2026-12-15 |
 | [0062](0062-long-chapters-and-stable-digest.md) | 長い章は続きを分けて頼み、指紋に章の並びの番号を入れない | 決めた | 2026-12-15 |
+| [0063](0063-chat-reads-source-with-consent.md) | 送る許可があるリポジトリでは、チャットもソースの本文を読む | 決めた | 2026-12-15 |
 
 ## 企画とスパイクの判断との対応
 

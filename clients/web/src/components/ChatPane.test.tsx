@@ -20,6 +20,7 @@ test("聞くと、今見ているものを添えて送り、答えに AI の印�
       { file: "app/crud.py", line: 3, known: true },
       { file: "x/nope.py", line: 9, known: false },
     ],
+    source_sent: false,
   });
   render(<ChatPane mapId="m" label="app.api.r › 段 1" context={ctx} onSettings={() => {}} />);
   await userEvent.type(screen.getByLabelText("質問"), "何を呼ぶ？");
@@ -35,7 +36,7 @@ test("聞くと、今見ているものを添えて送り、答えに AI の印�
 });
 
 test("2 回目は前のやり取りを添える", async () => {
-  const spy = vi.spyOn(api, "chat").mockResolvedValue({ answer: "はい", origin: "llm", queries: [], nodes: [], cited: [] });
+  const spy = vi.spyOn(api, "chat").mockResolvedValue({ answer: "はい", origin: "llm", queries: [], nodes: [], cited: [], source_sent: false });
   render(<ChatPane mapId="m" label="x" context={ctx} onSettings={() => {}} />);
   await userEvent.type(screen.getByLabelText("質問"), "一つ目");
   await userEvent.click(screen.getByRole("button", { name: "送る" }));
@@ -77,4 +78,16 @@ test("設定を開く先が無いとき（設定の画面にいるとき）は�
   render(<ChatPane mapId="m" label="設定" context={{ view: "settings", zoom: 2 }} />);
   expect(await screen.findByText(/まだ Claude とつながっていません/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "設定を開く" })).not.toBeInTheDocument();
+});
+
+test("送る許可があるリポジトリでは、コードも読んで答えると知らせる", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ source_sent: true } as Awaited<ReturnType<typeof api.insights>>);
+  render(<ChatPane mapId="m" label="x" context={ctx} onSettings={() => {}} />);
+  expect(await screen.findByText(/コードの中身も読んで答えます/)).toBeInTheDocument();
+});
+
+test("送る許可が無ければ、コードの中身は読まないと知らせる", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ source_sent: false } as Awaited<ReturnType<typeof api.insights>>);
+  render(<ChatPane mapId="m" label="x" context={ctx} onSettings={() => {}} />);
+  expect(await screen.findByText(/コードの中身は読みません/)).toBeInTheDocument();
 });

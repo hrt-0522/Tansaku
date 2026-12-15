@@ -230,6 +230,8 @@ export type ChatAnswer = {
   queries: { tool: string; args: Record<string, unknown> }[];
   nodes: string[];
   cited: { file: string; line: number; known: boolean }[];
+  // 送る許可があり、コードの中身も読める状態で答えたか（Issue #263）
+  source_sent: boolean;
 };
 
 

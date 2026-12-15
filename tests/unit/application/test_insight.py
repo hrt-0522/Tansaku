@@ -10,7 +10,7 @@ import pytest
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
 from tansaku.adapters.store.memory import MemoryInsightStore
 from tansaku.application.ports import LlmFailed, ToolSpec
-from tansaku.application.usecases import architecture
+from tansaku.application.usecases import architecture, source_tool
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as uc
 from tansaku.domain import insight
@@ -257,8 +257,8 @@ def test_LLM_が落ちたら_そこまでの分は残る(code_map: CodeMap) -> N
 
 
 def test_read_source_は地図にあるファイルだけを_行の上限まで返す(code_map: CodeMap) -> None:
-    budget = uc.ReadBudget(2)
-    tool = uc.read_source_tool(code_map, _read, budget)
+    budget = source_tool.ReadBudget(2)
+    tool = source_tool.read_source_tool(code_map, _read, budget)
     got = tool.run({"file": "sample_app/main.py", "start": 1, "end": 5})
     assert got["lines"][0].startswith("1|")
     assert len(got["lines"]) <= 5
