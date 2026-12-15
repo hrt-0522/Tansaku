@@ -260,7 +260,11 @@ def book_pack(
     return pack
 
 
-def _digest(pack: dict[str, Any], sent: bool) -> str:
+# 今のバージョンの指紋 → 読んでもよい別のバージョンの指紋（Issue #255）
+_ALIAS: dict[str, tuple[str, ...]] = {}
+
+
+def _digest_for(pack: dict[str, Any], sent: bool, version: str) -> str:
     # 機能の名前（AI が後から付け直すもの）は指紋に入れない。名前が変わっても章の文は使い回す
     stable = {k: v for k, v in pack.items() if k != "feature"}
     if "features" in stable:
@@ -268,7 +272,24 @@ def _digest(pack: dict[str, Any], sent: bool) -> str:
             {k: v for k, v in f.items() if k != "name"} for f in stable["features"]
         ]
     body = json.dumps(stable, ensure_ascii=False, sort_keys=True)
-    return D.digest_of([N.NARRATOR_VERSION, "src" if sent else "map-only", _sha(body)])
+    return D.digest_of([version, "src" if sent else "map-only", _sha(body)])
+
+
+def _digest(pack: dict[str, Any], sent: bool) -> str:
+    now = _digest_for(pack, sent, N.NARRATOR_VERSION)
+    if N.ALSO_READABLE:
+        _ALIAS[now] = tuple(_digest_for(pack, sent, v) for v in N.ALSO_READABLE)
+    return now
+
+
+def _get(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
+    """保存した文。今のバージョンで無ければ、読んでもよい別のバージョンのものを返す（Issue #255）。"""
+    got = store.get(kind, key, digest)
+    for alt in _ALIAS.get(digest, ()):
+        if got is not None:
+            break
+        got = store.get(kind, key, alt)
+    return got
 
 
 def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
@@ -382,7 +403,7 @@ async def narrate(
     jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
     digest = _digest(book, read is not None)
-    if store.get("book", _key(repo, "book"), digest) is not None:
+    if _get(store, "book", _key(repo, "book"), digest) is not None:
         stats["reused"] += 1
         plan["reused"] += 1
         done()
@@ -409,7 +430,7 @@ async def narrate(
         pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""), course_=c)
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
-        kept = store.get("chapter", key, digest)
+        kept = _get(store, "chapter", key, digest)
         if kept is not None:
             # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
             if "title" not in kept:
@@ -475,7 +496,7 @@ def written(
     done = sum(
         1
         for kind, key, digest in wanted
-        if digest is None or store.get(kind, key, digest) is not None
+        if digest is None or _get(store, kind, key, digest) is not None
     )
     return {"done": done, "total": len(wanted)}
 
@@ -562,8 +583,8 @@ def _recaps(
             if ref is None or ref.entry is None:
                 return texts[chapter_id]
             pack = chapter_pack(ref, src, scopes, course_=c)
-            saved = store.get(
-                "chapter", _key(repo, f"chapter:{ref.entry}"), _digest(pack, src is not None)
+            saved = _get(
+                store, "chapter", _key(repo, f"chapter:{ref.entry}"), _digest(pack, src is not None)
             )
             if saved:
                 node_of = {x.order: x.node_id for x in ref.steps}
@@ -601,7 +622,8 @@ def attach(
         if code_map is None:
             return view
         c = course(code_map)
-        saved = store.get(
+        saved = _get(
+            store,
             "book",
             _key(repo, "book"),
             _digest(book_pack(code_map, c, src, feature_names or {}), src is not None),
@@ -621,8 +643,8 @@ def attach(
         return view
     c = course(code_map)
     pack = chapter_pack(chapter, src, scopes, course_=c)
-    saved = store.get(
-        "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(pack, src is not None)
+    saved = _get(
+        store, "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(pack, src is not None)
     )
     if not saved:
         return view
