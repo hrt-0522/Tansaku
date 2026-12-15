@@ -179,6 +179,12 @@ class DuckDbInsightStore:
                 con.execute("DELETE FROM insights WHERE kind = ? AND key = ?", [kind, k])
         return len(gone)
 
+    def latest(self, kind: str, key: str) -> dict[str, Any] | None:
+        with self._lock:
+            self._fresh()
+            row = self._rows.get((kind, key))
+        return json.loads(row[1]) if row is not None else None
+
     def has(self, kind: str, key: str) -> bool:
         with self._lock:
             self._fresh()

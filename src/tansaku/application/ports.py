@@ -106,6 +106,10 @@ class InsightStore(Protocol):
         """そのリポジトリのその種類の解説のうち、keep に無い鍵を消す。消した数を返す（Issue #210）。"""
         ...
 
+    def latest(self, kind: str, key: str) -> dict[str, Any] | None:
+        """指紋を問わず、その鍵で最後に残した解説（書き直しの間、画面に出す。Issue #274）。"""
+        ...
+
     def has(self, kind: str, key: str) -> bool:
         """指紋を問わず、その鍵の解説が前にあるか（書き直しか初めてかを見分ける。Issue #204）。"""
         ...
