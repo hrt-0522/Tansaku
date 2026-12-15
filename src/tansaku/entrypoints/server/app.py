@@ -45,6 +45,7 @@ from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases import progress as prog
 from tansaku.application.usecases.course import course
+from tansaku.application.usecases.source_tool import Reader
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
@@ -614,7 +615,7 @@ def create_app(
         except (guide.NotInMap, OSError):
             raise ApiError(404, "file_not_in_map", f"地図に無いファイル：{file}") from None
 
-    def reader(loaded: _Loaded) -> insights.Reader:
+    def reader(loaded: _Loaded) -> Reader:
         return lambda rel: files.read_text(loaded.root, rel)
 
     def start_insights(loaded: _Loaded) -> None:
@@ -675,15 +676,18 @@ def create_app(
 
     @app.post("/api/maps/{map_id}/chat")
     async def post_chat(map_id: str, req: ChatRequest) -> dict[str, Any]:
-        code_map = get(map_id).code_map
+        loaded = get(map_id)
+        # 本文は、このリポジトリの送信許可が True のときだけ読ませる（U-03・Issue #263）
+        read = reader(loaded) if notes.consent(loaded.repo) is True else None
         try:
             return await chat.ask(
-                code_map,
+                loaded.code_map,
                 chat_model or _default_chat(),
                 secrets,
                 req.question,
                 context=dict(req.context),
                 history=[t.model_dump() for t in req.history],
+                read=read,
             )
         except cred.NoCredential as exc:
             raise ApiError(409, "no_credential", str(exc)) from None

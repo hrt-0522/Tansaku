@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 from tansaku.application.ports import (
@@ -30,6 +29,13 @@ from tansaku.application.usecases import architect_prompt as P
 from tansaku.application.usecases import architecture, chat, guide, narrator
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases.roadmap import is_aside_module
+from tansaku.application.usecases.source_tool import (
+    READ_BUDGET,
+    ReadBudget,
+    Reader,
+    read_source_tool,
+)
+from tansaku.application.usecases.source_tool import numbered as _numbered
 from tansaku.domain import insight as D
 from tansaku.domain.map import CodeMap, NodeKind
 
@@ -37,8 +43,6 @@ BATCH = 6
 MAX_MODULES = 60
 SOURCE_LINES = 160  # 材料に入れるソースの頭の行
 README_LINES = 120
-READ_LINES = 200  # read_source の 1 回の上限
-READ_BUDGET = 6  # 1 回の頼みで read_source を使える回数
 MAX_TURNS = 16
 RETRIES = 1
 PACK_LIMIT = 30
@@ -46,7 +50,6 @@ TASK_MARK = "<<材料>>"
 _MAP_TOOLS = {"node", "callers", "find_nodes"}
 _READMES = ("README.md", "README.rst", "README.txt", "README")
 
-Reader = Callable[[str], str]
 
 # 裏の仕事の手順（Issue #129）。並びと名前はプログラムが決め、画面はそのまま出す。
 _STEPS = (
@@ -129,10 +132,6 @@ def plan(code_map: CodeMap, max_modules: int = MAX_MODULES) -> tuple[list[str], 
     return mods[:max_modules], max(0, len(mods) - max_modules)
 
 
-def _numbered(lines: list[str], start: int) -> str:
-    return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
-
-
 def module_pack(code_map: CodeMap, module_id: str, read: Reader | None) -> dict[str, Any]:
     """モジュールの材料。並びは決まっている。read が無ければソースは入れない。"""
     card = guide.module_card(code_map, module_id)
@@ -169,43 +168,6 @@ def module_pack(code_map: CodeMap, module_id: str, read: Reader | None) -> dict[
         pack["source"] = _numbered(lines[:SOURCE_LINES], 1)
         pack["source_more_lines"] = max(0, len(lines) - SOURCE_LINES)
     return pack
-
-
-@dataclass
-class ReadBudget:
-    left: int
-
-
-def read_source_tool(code_map: CodeMap, read: Reader, budget: ReadBudget) -> ToolSpec:
-    """地図にあるファイルの行を返す道具。1 回 READ_LINES 行まで、回数は budget まで。"""
-    files = {n.path for n in code_map.nodes}
-
-    def run(a: dict[str, Any]) -> dict[str, Any]:
-        f = str(a.get("file", ""))
-        if f not in files:
-            return {"error": f"地図に無いファイル：{f}"}
-        if budget.left <= 0:
-            return {"error": "read_source を使える回数を使い切りました。材料から書いてください"}
-        budget.left -= 1
-        lines = read(f).splitlines()
-        start = max(1, int(a.get("start", 1) or 1))
-        end = min(
-            len(lines), int(a.get("end", start + READ_LINES - 1) or 0), start + READ_LINES - 1
-        )
-        return {
-            "file": f,
-            "total": len(lines),
-            "lines": _numbered(lines[start - 1 : end], start).split("\n"),
-        }
-
-    s = {"type": "string"}
-    i = {"type": "integer"}
-    return ToolSpec(
-        "read_source",
-        f"地図にあるファイルの行を読む（1 回 {READ_LINES} 行まで。行の頭に番号）",
-        {"type": "object", "properties": {"file": s, "start": i, "end": i}, "required": ["file"]},
-        run,
-    )
 
 
 def _tools(code_map: CodeMap, read: Reader | None) -> list[ToolSpec]:
