@@ -49,3 +49,8 @@ export function linkify(html: string, word: string, attrs: string): string {
   }
   return html;
 }
+
+/** Python のコード片を色付けした HTML にする（教科書の文の中のコード。Issue #253）。中身はエスケープ済み。 */
+export function highlightPython(code: string): string {
+  return hljs.highlight(code, { language: "python", ignoreIllegals: true }).value;
+}

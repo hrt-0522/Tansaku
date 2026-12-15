@@ -19,7 +19,7 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-7"  # 頼み方を変えたら上げる。上げると作り直す
+NARRATOR_VERSION = "narrator-8"  # 頼み方を変えたら上げる。上げると作り直す
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
@@ -126,6 +126,36 @@ class Checked:
     unverified: list[str] = field(default_factory=list)
 
 
+class Known(set[str]):
+    """文に書いてよい名前：地図の名前に、渡したソースと README にそのまま出てくる名前を足したもの（Issue #194）。
+
+    blob は渡したソースの全文。``` で囲んだコードが本当にあるかの確かめにも使う（Issue #253）。
+    """
+
+    def __init__(self, base: set[str], blob: str) -> None:
+        super().__init__(base)
+        self.blob = blob
+
+    def __contains__(self, name: object) -> bool:
+        if set.__contains__(self, name):
+            return True
+        return isinstance(name, str) and len(name) >= 2 and name in self.blob
+
+
+_FENCE = re.compile(r"```[^\n`]*\n(.*?)\n?```", re.DOTALL)
+
+
+def foreign_code(text: str, source: str) -> list[str]:
+    """``` で囲んだコードの行のうち、渡したソースにそのまま無いもの（Issue #253）。空の行は見ない。"""
+    out: list[str] = []
+    for block in _FENCE.findall(text):
+        for line in block.splitlines():
+            t = line.strip()
+            if t and t not in source and t not in out:
+                out.append(t)
+    return out
+
+
 class _Checker:
     def __init__(self, known: set[str], choices: dict[str, set[Any]]) -> None:
         self.known = known
@@ -149,7 +179,17 @@ class _Checker:
         if spec.ja and not _JA.search(v):
             self.problems.append(f"{where} は日本語で書く")
             return None
-        for name in unknown_terms(v, self.known):
+        blob = getattr(self.known, "blob", None)
+        if isinstance(blob, str):
+            for line in foreign_code(v, blob):
+                self.problems.append(
+                    f"{where}：渡したソースに無いコードを ``` で囲んでいる：{line}。そのまま写す"
+                )
+            # 最後の回でも、ソースに無いコードの欄は残さない（無いことを足さない）
+            v = _FENCE.sub(
+                lambda m: "" if foreign_code(m.group(0), blob) else m.group(0), v
+            ).strip()
+        for name in unknown_terms(_FENCE.sub("", v), self.known):
             if name not in self.unverified:
                 self.unverified.append(name)
                 self.soft.append(f"{where}：本当には無い名前を書いている：{name}")

@@ -187,3 +187,30 @@ def test_頼むときの内部の言葉を書いたら頼み直す() -> None:
     got = N.check_chapter(raw, [1, 2], {"create_order"}, final=False)
     assert got.value is None
     assert any("guards" in p for p in got.problems)
+
+
+SOURCE = "10|def create_order(form):\n11|    order = Order(**form)\n12|    session.add(order)\n"
+
+
+def test_囲んだコードは_渡したソースにそのまま有る行だけ() -> None:
+    known = N.Known({"create_order"}, SOURCE)
+    ok = "次のように保存します。\n```python\norder = Order(**form)\nsession.add(order)\n```"
+    got = N.check_chapter(chapter(flow=ok), [1, 2], known, final=False)
+    assert got.value is not None, got.problems
+    bad = "次のように保存します。\n```python\nsession.commit()\n```"
+    first = N.check_chapter(chapter(flow=bad), [1, 2], known, final=False)
+    assert first.value is None
+    assert "session.commit()" in "\n".join(first.problems)
+    last = N.check_chapter(chapter(flow=bad), [1, 2], known, final=True)
+    assert last.value is not None and "commit" not in last.value["flow"]
+
+
+def test_囲んだコードの中の名前は_名前の確かめに入れない() -> None:
+    assert N.foreign_code("```python\nsession.add(order)\n```", SOURCE) == []
+    assert N.foreign_code("```\nx = 1\n```", SOURCE) == ["x = 1"]
+    assert N.foreign_code("`create_order` を呼びます。", SOURCE) == []
+
+
+def test_Known_はソースに出てくる名前も知っている() -> None:
+    k = N.Known({"a"}, SOURCE)
+    assert "a" in k and "Order" in k and "ghost" not in k

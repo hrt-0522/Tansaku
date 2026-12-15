@@ -94,19 +94,6 @@ def _rows(
     return [asdict(s) for s in chapter.steps]
 
 
-class _Known(set[str]):
-    """地図の名前に、渡したソースと README にそのまま出てくる名前を足したもの（Issue #194）。"""
-
-    def __init__(self, base: set[str], blob: str) -> None:
-        super().__init__(base)
-        self.blob = blob
-
-    def __contains__(self, name: object) -> bool:
-        if set.__contains__(self, name):
-            return True
-        return isinstance(name, str) and len(name) >= 2 and name in self.blob
-
-
 def _sources(value: Any) -> list[str]:
     if isinstance(value, dict):
         out = [v for k, v in value.items() if k in ("source", "readme") and isinstance(v, str)]
@@ -124,7 +111,7 @@ _BUILTINS = frozenset(dir(builtins))  # Python に最初から入っている名
 
 def known_for(pack: dict[str, Any], known: set[str]) -> set[str]:
     """文に書いてよい名前：地図の名前・Python の組み込みの名前と、この頼みで渡したソース・README に出てくるもの。"""
-    return _Known(known | _BUILTINS, "\n".join(_sources(pack)))
+    return N.Known(known | _BUILTINS, "\n".join(_sources(pack)))
 
 
 def shared_first(c: Course) -> dict[str, str]:
