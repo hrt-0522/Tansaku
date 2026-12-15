@@ -633,3 +633,15 @@ def test_行番号を入れた前の指紋の解説も_頼み直さずに使い_
     assert all(
         d not in uc._LEGACY.values() for (k, _), (d, _) in store._items.items() if k == "chapter"
     )
+
+
+def test_使う定義を足しても_作り直しの間は前のバージョンの解説を出す() -> None:
+    # Issue #267：材料に definitions を足した。前のバージョンの指紋は、足す前の材料で作る
+    store = MemoryInsightStore()
+    before = {"asked": [1], "steps": [{"step": 1, "source": "1|def f(): ..."}]}
+    after = {**before, "definitions": [{"id": "m.Order", "source": "3|class Order: ..."}]}
+    old = uc._digest_for(before, True, "narrator-9")
+    store.put("chapter", "r\0chapter:e", old, {"intro": "前の解説です。"})
+    now = uc._digest(after, True)
+    assert uc._get(store, "chapter", "r\0chapter:e", now) is None
+    assert uc._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}

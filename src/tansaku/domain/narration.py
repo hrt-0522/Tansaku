@@ -19,7 +19,7 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-9"  # 頼み方を変えたら上げる。上げると作り直す
+NARRATOR_VERSION = "narrator-10"  # 頼み方を変えたら上げる。上げると作り直す
 # 作り直しが終わるまで画面に出してよい、前のバージョン（新しい順。Issue #259）。
 # 今のバージョンから自動で作る（Issue #261）
 SHOWN_WHILE_REWRITING: tuple[str, ...] = tuple(
@@ -34,6 +34,7 @@ IMPLEMENTATION_WORDS = (
     "照合",
     "guards",
     "explained_in",
+    "definitions",
     "asked",
     "照らし",
     "材料",
