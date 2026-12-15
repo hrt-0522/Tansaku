@@ -1,3 +1,4 @@
+import { AiDot } from "../components/AiDot";
 // ロードマップ（Issue #146、ADR 0049、docs/design/course.md）：リポジトリごとの章立ての教科書。
 // 章とステップはサーバーのプログラムが決める（GET /course・/course/{chapter}）。AI の説明には印を付ける。
 // 目次 → 章ごとのページ。機能の章は、入口から呼ばれる順に 1 ステップずつ、コードと説明を並べる。
@@ -145,7 +146,7 @@ function Toc({ course, read, onChapter }: { course: Course; read: string[]; onCh
           .map((p) => (
             <div key={p.id} className="course-part">
               <h3>
-                {p.name} {p.named_by === "llm" && <span className="pill ai">AI が名付けた</span>}
+                {p.name} {p.named_by === "llm" && <AiDot />}
               </h3>
               {p.summary && <p className="small">{rich(p.summary)}</p>}
               <ul className="course-toc">
@@ -428,7 +429,7 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
       <div className="walk-recap">
         {s.ai?.recap && (
           <p className="walk-text">
-            <span className="pill ai">AI</span> {rich(s.ai.recap)}
+            <AiDot /> {rich(s.ai.recap)}
           </p>
         )}
         <button className="linklike small" onClick={() => onChapter(s.ref ?? undefined)}>
@@ -448,7 +449,7 @@ function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null)
       {s.ai && (
         <div className="walk-ai">
           <p className="walk-text">
-            <span className="pill ai">AI</span> {rich(s.ai.what)}
+            <AiDot /> {rich(s.ai.what)}
           </p>
           {s.ai.why && (
             <p className="walk-text">
@@ -523,7 +524,7 @@ function Items({
           const p = names.get(i.node_id);
           return (
             <li key={i.node_id}>
-              <strong>{p?.name ?? i.label}</strong> {p?.named_by === "llm" && <span className="pill ai">AI</span>}
+              <strong>{p?.name ?? i.label}</strong> {p?.named_by === "llm" && <AiDot />}
               {p?.summary && <p className="small">{rich(p.summary)}</p>}
               <p className="small muted">
                 入口 {i.metrics.entries}・章 {i.metrics.chapters}

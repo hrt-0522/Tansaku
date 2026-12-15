@@ -1,3 +1,4 @@
+import { AiDot } from "./AiDot";
 // 裏の設計読み役が作る解説（Issue #117、ADR 0044）。許可を一度だけ聞き、作っている間は進み具合を出す。
 // 解説は LLM が書いたものなので、いつも「AI が書いた」の印を付け、地図で確かめられなかった名前も出す。
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -110,7 +111,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       <div className="insights-bar ask" role="region" aria-label="AI の解説">
         <p className="ask-q">
           <strong>このリポジトリ向けの解説を、Claude に作らせますか？</strong>
-          <span className="small muted">章ごとに「このリポジトリでは」の説明が付きます（AI が書いた印つき）。</span>
+          <span className="small muted">章ごとに「このリポジトリでは」の説明が付きます。</span>
         </p>
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, false))}>
@@ -212,13 +213,13 @@ export function AiNote({ title, unverified = [], children }: { title: string; un
   return (
     <div className="ai-note">
       <div className="ai-note-head">
-        <span className="pill ai">AI が書いた</span>
+        <AiDot />
         <strong className="small">{title}</strong>
       </div>
       {children}
       {unverified.length > 0 && (
         <p className="small ai-unverified">
-          このリポジトリに見当たらない名前：<span className="mono">{unverified.join("、")}</span>（AI の書き違いかもしれません）
+          このリポジトリに見当たらない名前：<span className="mono">{unverified.join("、")}</span>
         </p>
       )}
     </div>

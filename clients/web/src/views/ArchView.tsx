@@ -1,3 +1,4 @@
+import { AiDot } from "../components/AiDot";
 // アーキテクチャと責務（FR-WB, ADR 0043）。層を上から下へ縦に並べ、モジュール名とファイルの場所を省かずに出す。
 // 層どうしの依存は矢印の図にする。ふつうの向き（上から下）は細く、飛び越しと逆向きは赤く太くする。
 import { useContext, useState } from "react";
@@ -134,9 +135,7 @@ export function ArchView({ mapId }: { mapId: string }) {
                     <div className="layer-head">
                       <h3>{ly.title}</h3>
                       <span className="small muted">{ly.modules.length} モジュール</span>
-                      {ly.id !== "unclassified" && (
-                        <span className={`pill ${ly.by === "llm" ? "ai" : "prog"}`}>{ly.by === "llm" ? "AI が分けた" : "名前で分けた"}</span>
-                      )}
+                      {ly.id !== "unclassified" && ly.by === "llm" && <AiDot />}
                     </div>
                     <p className="small">{ly.role}</p>
                     <ul className="plain mod-rows">

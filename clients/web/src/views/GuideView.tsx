@@ -1,3 +1,4 @@
+import { AiDot } from "../components/AiDot";
 // 読み方ガイド（Issue #97・#103）。コードを読む手順を 6 つのステップにし、段ごとに
 // ねらい・やり方・気付くとよいこと・地図で分かることを出す（文は guideText.ts）。
 // 問題モードでは同じステップで問いを出し、答えは予想を書くまで伏せる（予想 → 確かめる。docs/design/reading-practice.md）。
@@ -519,7 +520,7 @@ function Step3(p: { mapId: string; entry?: string; onEntry: (e: string) => void;
                         <span className="feature-name">{f.name}</span>
                         {fi[f.id] && (
                           <span className="small block feature-ai">
-                            <span className="pill ai">AI</span> <strong>{fi[f.id].name}</strong>：{fi[f.id].summary}
+                            <AiDot /> <strong>{fi[f.id].name}</strong>：{fi[f.id].summary}
                             {fi[f.id].unverified.length > 0 && <span className="muted">（確かめられなかった名前あり）</span>}
                           </span>
                         )}

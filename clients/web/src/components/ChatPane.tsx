@@ -115,7 +115,6 @@ function Bubble({ m, onSettings }: { m: Msg; onSettings?: () => void }) {
   const { a } = m;
   return (
     <div className="msg bot">
-      <span className="pill ai">AI の言葉</span>
       <p className="answer">{m.text}</p>
       {a.cited.length > 0 && (
         <div className="cited">
@@ -123,7 +122,7 @@ function Bubble({ m, onSettings }: { m: Msg; onSettings?: () => void }) {
             c.known ? (
               <Loc key={`${c.file}:${c.line}`} file={c.file} line={c.line} />
             ) : (
-              <span key={`${c.file}:${c.line}`} className="pill warn mono" title="このリポジトリに無いファイル。AI の誤りかもしれません">
+              <span key={`${c.file}:${c.line}`} className="pill warn mono" title="このリポジトリに無いファイルです">
                 {c.file}:{c.line}（見当たらない）
               </span>
             ),

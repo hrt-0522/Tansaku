@@ -118,7 +118,7 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
         {ov && ov.start_at.length > 0 && (
           <div className="start-at">
             <span className="small muted">
-              先に流れだけ見たいときの<Term k="entry" />（AI のすすめ）：
+              先に流れだけ見たいときの<Term k="entry" />：
             </span>
             {ov.start_at.map((id) => (
               <button key={id} className="chip mono" onClick={() => onOpen("flow", id)} title={id}>
