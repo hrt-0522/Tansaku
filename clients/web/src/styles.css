@@ -537,7 +537,10 @@ span.mod-file { color: #6b7280; cursor: default; }
 .walk-outside summary { cursor: pointer; }
 .walk-outside-list { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
 .walk-open { display: inline-flex; gap: 4px; align-items: baseline; }
-code.ic { font-family: var(--mono); font-size: .9em; background: #f0f2f5; border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+code.ic { font-family: var(--mono); font-size: .88em; color: #1f2328; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 5px; padding: 1px 5px; margin: 0 1px; overflow-wrap: anywhere; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+code.ic.expr { background: #fff; }
+/* 文の中のコード欄（Issue #253）。ソースの画面と同じ書体・色で、地の文と分ける */
+code.code-quote { display: block; white-space: pre; overflow-x: auto; font-family: var(--mono); font-size: 13.5px; line-height: 1.7; color: #24292f; background: #f6f8fa; border: 1px solid #d0d7de; border-left: 3px solid var(--accent, #0969da); border-radius: 8px; padding: 10px 14px; margin: 10px 0; text-align: left; letter-spacing: 0; }
 .walk-outline code { font-size: 13px; white-space: pre-wrap; }
 /* コードの欄は狭くしすぎない。ステップの欄のほうを細くする（Issue #202） */
 .walk-code { flex: 1; min-width: 340px; display: flex; flex-direction: column; position: sticky; top: 0; z-index: 2; box-shadow: 0 -24px 0 var(--bg); }
