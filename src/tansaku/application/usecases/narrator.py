@@ -14,6 +14,7 @@ import asyncio
 import builtins
 import hashlib
 import json
+import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine
@@ -47,7 +48,7 @@ README_LINES = 150
 MAX_ENTRIES = 60
 MAX_CLASSES = 20
 MAX_TURNS = 4
-CONCURRENCY = 4  # 同時に頼む章の数（Issue #191）
+CONCURRENCY = 8  # 同時に頼む数（Issue #191・#265）。章とモジュールの解説で使う
 RETRIES = 1
 _READMES = ("README.md", "README.rst", "README.txt", "README")
 
@@ -302,9 +303,30 @@ def book_pack(
 _OLDER: dict[str, tuple[str, ...]] = {}
 
 
-def _digest_for(pack: dict[str, Any], sent: bool, version: str) -> str:
+# 今の指紋 → 同じバージョンで、行番号を入れて作っていた前の指紋（Issue #265）
+_LEGACY: dict[str, str] = {}
+_LINE_NO = re.compile(r"(?m)^\d+\|")
+
+
+def _no_line_numbers(value: Any) -> Any:
+    """ソースの行番号（`12|`）を外す。上に行が足されてずれただけなら、同じ中身とみなす。"""
+    if isinstance(value, dict):
+        return {
+            k: _LINE_NO.sub("", v) if k == "source" and isinstance(v, str) else _no_line_numbers(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_no_line_numbers(v) for v in value]
+    return value
+
+
+def _digest_for(
+    pack: dict[str, Any], sent: bool, version: str, *, line_numbers: bool = True
+) -> str:
     # 機能の名前（AI が後から付け直すもの）は指紋に入れない。名前が変わっても章の文は使い回す
     stable = {k: v for k, v in pack.items() if k != "feature"}
+    if not line_numbers:
+        stable = _no_line_numbers(stable)
     if "features" in stable:
         stable["features"] = [
             {k: v for k, v in f.items() if k != "name"} for f in stable["features"]
@@ -324,20 +346,36 @@ def _version_no(version: str) -> int:
 
 
 def _digest(pack: dict[str, Any], sent: bool) -> str:
-    now = _digest_for(pack, sent, N.NARRATOR_VERSION)
+    now = _digest_for(pack, sent, N.NARRATOR_VERSION, line_numbers=False)
+    if now not in _LEGACY:
+        _LEGACY[now] = _digest_for(pack, sent, N.NARRATOR_VERSION)
     if now not in _OLDER:
         _OLDER[now] = tuple(_digest_for(pack, sent, v) for v in N.SHOWN_WHILE_REWRITING)
     return now
 
 
 def _get(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
-    """今のバージョンで書いた文。無ければ作り直す。"""
-    return store.get(kind, key, digest)
+    """今のバージョンで書いた文。無ければ作り直す。
+
+    行番号を入れて作っていた前の指紋で残っていても、今のバージョンの文なので使う（Issue #265）。
+    """
+    got = store.get(kind, key, digest)
+    if got is None and digest in _LEGACY:
+        got = store.get(kind, key, _LEGACY[digest])
+    return got
+
+
+def _keep(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
+    """_get と同じ。前の指紋で見つけたら、新しい指紋で残し直す（次からは速く見つかる）。"""
+    got = _get(store, kind, key, digest)
+    if got is not None and store.get(kind, key, digest) is None:
+        store.put(kind, key, digest, got)
+    return got
 
 
 def _shown(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
     """画面に出す文。作り直しが終わるまでは、前のバージョンで書いた文を出す（Issue #259）。"""
-    got = store.get(kind, key, digest)
+    got = _get(store, kind, key, digest)
     for old in _OLDER.get(digest, ()):
         if got is not None:
             break
@@ -468,7 +506,7 @@ async def narrate(
     jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
     digest = _digest(book, read is not None)
-    if _get(store, "book", _key(repo, "book"), digest) is not None:
+    if _keep(store, "book", _key(repo, "book"), digest) is not None:
         stats["reused"] += 1
         plan["reused"] += 1
         done()
@@ -504,7 +542,7 @@ async def narrate(
         pack = packs[0]
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
-        kept = _get(store, "chapter", key, digest)
+        kept = _keep(store, "chapter", key, digest)
         if kept is not None and "title" not in kept:
             # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
             _labeler(pack)(kept)
@@ -532,7 +570,7 @@ async def narrate(
             more_key = _more_key(repo, ch.entry, more["part"])
             keep_more.add(more_key)
             more_digest = _digest(more, read is not None)
-            if _get(store, "chapter_more", more_key, more_digest) is not None:
+            if _keep(store, "chapter_more", more_key, more_digest) is not None:
                 continue
             want = more["asked"]
             k = known_for(more, known)
