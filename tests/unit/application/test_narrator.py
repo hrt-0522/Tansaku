@@ -523,3 +523,17 @@ def test_Python_の組み込みの名前は_本当にある名前とみなす() 
     known = uc.known_for({"steps": []}, set())
     assert "AssertionError" in known and "len" in known
     assert "ghost" not in known
+
+
+def test_narrator_8_で書いた解説も_そのまま読める() -> None:
+    # Issue #255：一度 narrator-8 で作り直した章も、戻したあとで消えないようにする
+    from tansaku.adapters.store.memory import MemoryInsightStore
+    from tansaku.application.usecases import narrator as NR
+
+    store = MemoryInsightStore()
+    pack = {"asked": [1], "steps": []}
+    old = NR._digest_for(pack, True, "narrator-8")
+    store.put("chapter", "r\0chapter:e", old, {"intro": "前の解説です。"})
+    now = NR._digest(pack, True)
+    assert now != old
+    assert NR._get(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
