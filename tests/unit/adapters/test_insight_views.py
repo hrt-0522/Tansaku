@@ -149,3 +149,13 @@ def test_項目の無い古い解説でも_ビューは落ちない(tmp_path: Pa
     assert _rows(path, "SELECT title, intro FROM insight_chapters") == [(None, "古い")]
     assert _rows(path, "SELECT step, node_id FROM insight_chapter_steps") == [(1, None)]
     assert _rows(path, "SELECT count(*) FROM insight_chapter_pitfalls") == [(0,)]
+
+
+def test_長い章の続きのステップも_同じ章の行として出す(tmp_path: Path) -> None:
+    # Issue #261：長い章は、40 ステップごとの続きを別の行（chapter_more）に残す
+    path = tmp_path / "maps.duckdb"
+    s = DuckDbInsightStore(path)
+    s.put("chapter", f"{REPO}\0chapter:x", "d", {"steps": [{"step": 1, "what": "前"}]})
+    s.put("chapter_more", f"{REPO}\0chapter:x#2", "d2", {"steps": [{"step": 41, "what": "続き"}]})
+    got = _rows(path, "SELECT entry, step, what FROM insight_chapter_steps ORDER BY step")
+    assert got == [("x", 1, "前"), ("x", 41, "続き")]

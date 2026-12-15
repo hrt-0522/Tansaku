@@ -38,9 +38,10 @@ FROM insights WHERE kind = 'chapter';
 CREATE OR REPLACE VIEW insight_chapter_steps AS
 WITH x AS (
     SELECT split_part(key, chr(0), 1) AS repo,
-           replace(split_part(key, chr(0), 2), 'chapter:', '') AS entry,
+           regexp_replace(replace(split_part(key, chr(0), 2), 'chapter:', ''), '#[0-9]+$', '')
+               AS entry,
            json_extract(payload, '$.steps[*]') AS items
-    FROM insights WHERE kind = 'chapter'
+    FROM insights WHERE kind IN ('chapter', 'chapter_more')
 ), y AS (SELECT repo, entry, generate_subscripts(items, 1) AS n, unnest(items) AS j FROM x)
 SELECT repo, entry, n, CAST(j->>'$.step' AS INTEGER) AS step, j->>'$.node_id' AS node_id,
        j->>'$.summary' AS summary, j->>'$.what' AS what, j->>'$.why' AS why, j->>'$.tip' AS tip

@@ -74,7 +74,7 @@ meta:
 | ビュー | 1 行が表すもの | 主な列 |
 |---|---|---|
 | insight_chapters | 機能の章 | repo・entry・title・intro・access・flow・unverified |
-| insight_chapter_steps | 章のステップ | entry・n・step・node_id・summary・what・why・tip |
+| insight_chapter_steps | 章のステップ（長い章の続き `chapter_more` も同じ章の行として出す） | entry・n・step・node_id・summary・what・why・tip |
 | insight_chapter_terms・_pitfalls・_questions | 章の言葉・つまずく所・確かめの問い | entry・n・（term・explain／text／q・a） |
 | insight_book | 第 0〜2 章 | purpose・problem・users・idea・journey・where_to_add |
 | insight_use_cases・_glossary・_stack・_data | 使い方・用語・技術・大事なデータ | n と各項目 |
