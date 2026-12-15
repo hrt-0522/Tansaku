@@ -645,3 +645,18 @@ def test_使う定義を足しても_作り直しの間は前のバージョン�
     now = uc._digest(after, True)
     assert uc._get(store, "chapter", "r\0chapter:e", now) is None
     assert uc._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
+
+
+def test_親クラスと別名を足しても_前のバージョンの解説を出す() -> None:
+    # Issue #270：narrator-10 の指紋は、親クラス・別名（via の付いた定義）を足す前の材料で作る
+    store = MemoryInsightStore()
+    cls = {"id": "m.User", "source": "1|class User(Base): ..."}
+    before = {"asked": [1], "steps": [], "definitions": [cls]}
+    after = {
+        **before,
+        "definitions": [cls, {"id": "m.Base", "source": "9|class Base: ...", "via": "base"}],
+    }
+    old = uc._digest_for(before, True, "narrator-10")
+    store.put("chapter", "r\0chapter:e", old, {"intro": "前の解説です。"})
+    now = uc._digest(after, True)
+    assert uc._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}

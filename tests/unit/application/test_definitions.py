@@ -57,3 +57,64 @@ def test_ソースを送らないときは定義を添えない(code_map: CodeMa
     ch = next(x for x in c.chapters if x.title == "POST /orders")
     pack = narrator.chapter_pack(ch, None, None, course_=c, code_map=code_map)
     assert "definitions" not in pack
+
+
+@pytest.fixture(scope="module")
+def tiny(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, CodeMap]:
+    root = tmp_path_factory.mktemp("tiny")
+    app = root / "app"
+    app.mkdir()
+    (app / "__init__.py").write_text("")
+    (app / "models.py").write_text(
+        "class Base:\n    email: str\n\n\nclass Mid(Base):\n    name: str\n\n\n"
+        "class Child(Mid):\n    password: str\n"
+    )
+    (app / "deps.py").write_text(
+        "from typing import Annotated\n\nSessionDep = Annotated[\n    int,\n    'session',\n]\n"
+    )
+    (app / "main.py").write_text(
+        "from app.deps import SessionDep\nfrom app.models import Child\n\n\n"
+        "def run(session: SessionDep, body: Child) -> None:\n    return None\n"
+    )
+    return root, index(root)
+
+
+def test_親クラスも_地図にある所までたどる(tiny: tuple[Path, CodeMap]) -> None:
+    root, m = tiny
+    src = (root / "app" / "main.py").read_text()
+    run = next(n.id for n in m.nodes if n.name == "run")
+    got = uc.used_classes(m, run, src)
+    assert [g.rsplit(".", 1)[-1] for g in got[:1]] == ["Child"]
+    bases = uc.bases_of(m, got[0], lambda rel: (root / rel).read_text())
+    assert [b.rsplit(".", 1)[-1] for b in bases] == ["Mid", "Base"]
+
+
+def test_import_した型の別名は_代入の文を渡す(tiny: tuple[Path, CodeMap]) -> None:
+    root, m = tiny
+    src = (root / "app" / "main.py").read_text()
+    run = next(n.id for n in m.nodes if n.name == "run")
+    got = uc.used_aliases(m, run, src, lambda rel: (root / rel).read_text())
+    assert len(got) == 1
+    name, text = got[0]
+    assert name.endswith("deps.SessionDep")
+    assert text.startswith("3|SessionDep = Annotated[") and text.rstrip().endswith("]")
+
+
+def test_章の材料に_使うクラスの親と_型の別名も入る(tiny: tuple[Path, CodeMap]) -> None:
+    root, m = tiny
+    run = next(n for n in m.nodes if n.name == "run")
+    rows = [
+        {
+            "order": 1,
+            "node_id": run.id,
+            "file": run.path,
+            "line": run.line_start,
+            "line_end": run.line_end,
+        }
+    ]
+    pack: dict[str, object] = {}
+    narrator._add_definitions(pack, rows, [1], lambda rel: (root / rel).read_text(), m)
+    ids = [d["id"].rsplit(".", 1)[-1] for d in pack["definitions"]]  # type: ignore[attr-defined]
+    vias = [d.get("via") for d in pack["definitions"]]  # type: ignore[attr-defined]
+    assert vias == ["alias", None, "base", "base"]
+    assert ids == ["SessionDep", "Child", "Mid", "Base"]
