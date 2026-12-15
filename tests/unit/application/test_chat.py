@@ -8,7 +8,7 @@ import pytest
 
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
 from tansaku.application.ports import ToolSpec
-from tansaku.application.usecases import chat
+from tansaku.application.usecases import chat, source_tool
 from tansaku.application.usecases import credentials as cred
 from tansaku.domain.map import CodeMap
 from tansaku.entrypoints.composition import index
@@ -173,6 +173,6 @@ def test_本文を読む道具は_地図にあるファイルだけを_番号付
 
 def test_本文を読む回数には上限がある(code_map: CodeMap) -> None:
     tools = {t.name: t for t in chat.chat_tools(code_map, [], _read)}
-    for _ in range(chat.READ_BUDGET):
+    for _ in range(source_tool.READ_BUDGET):
         assert "error" not in tools["read_source"].run({"file": "sample_app/main.py"})
     assert "error" in tools["read_source"].run({"file": "sample_app/main.py"})
