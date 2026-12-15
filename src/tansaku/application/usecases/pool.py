@@ -24,13 +24,24 @@ MAX_WAIT = 5 * 60  # 枠が戻るまでこれより長いなら止める
 TRIES = 6
 
 
+def when_text(at: int, now: float | None = None) -> str:
+    """枠が戻る時刻の書き方。今日なら「15:00 」、別の日なら「12/18（金）15:00 」（週の枠。Issue #277）。"""
+    t = time.localtime(at)
+    today = time.localtime(time.time() if now is None else now)
+    clock = time.strftime("%H:%M", t)
+    if (t.tm_year, t.tm_yday) == (today.tm_year, today.tm_yday):
+        return f"{clock} "
+    day = "月火水木金土日"[t.tm_wday]
+    return f"{t.tm_mon}/{t.tm_mday}（{day}）{clock} "
+
+
 class LlmExhausted(LlmBusy):
-    """使える枠を使い切った。resets_at から続きを作れる。"""
+    """使える枠を使い切った（5 時間ごとの枠・週の枠）。resets_at から続きを作れる。"""
 
     def __init__(self, resets_at: int) -> None:
-        when = time.strftime("%H:%M", time.localtime(resets_at))
         super().__init__(
-            f"Claude の利用の上限に達しました。{when} から続きを作れます", resets_at=resets_at
+            f"Claude の利用の上限に達しました。{when_text(resets_at)}から続きを作れます",
+            resets_at=resets_at,
         )
 
 

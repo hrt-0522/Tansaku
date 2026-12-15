@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ from tansaku.application.ports import (
     GitAuthFailed,
     GitUnavailable,
     InsightStore,
+    LlmBusy,
     LlmFailed,
     Origin,
     RepositorySource,
@@ -45,6 +47,7 @@ from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases import progress as prog
 from tansaku.application.usecases.course import course
+from tansaku.application.usecases.pool import when_text
 from tansaku.application.usecases.source_tool import Reader
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
@@ -147,13 +150,39 @@ def _default_architect() -> AgentModel:
     return AgentSdkArchitectModel()
 
 
+BUSY_RETRY = 10 * 60  # 戻る時刻が分からない込み合いで止まったとき、始め直すまでの秒
+
+
 class InsightJobs:
     """解説を作る仕事（ADR 0044）。地図ごとに 1 つだけ、別のスレッドで走らせる。"""
 
-    def __init__(self) -> None:
+    def __init__(self, resume_margin: float = 60.0) -> None:
         self.state: dict[str, dict[str, Any]] = {}
         self.threads: dict[str, threading.Thread] = {}
         self.lock = threading.Lock()
+        # 枠を使い切って止まった仕事を、枠が戻る時刻に始め直す（Issue #277）
+        self.resume_margin = resume_margin
+        self.timers: dict[str, threading.Timer] = {}
+
+    def cancel_resume(self, map_id: str) -> None:
+        t = self.timers.pop(map_id, None)
+        if t is not None:
+            t.cancel()
+
+    def _resume_later(self, map_id: str, work: Any, resets_at: int) -> None:
+        self.cancel_resume(map_id)
+        delay = max(0.0, resets_at - time.time()) + self.resume_margin
+        prev = self.threads.get(map_id)
+
+        def again() -> None:
+            if prev is not None and prev is not threading.current_thread():
+                prev.join()  # 止まった仕事が片付いてから始め直す
+            self.start(map_id, work)
+
+        t = threading.Timer(delay, again)
+        t.daemon = True
+        self.timers[map_id] = t
+        t.start()
 
     def running(self, map_id: str) -> bool:
         t = self.threads.get(map_id)
@@ -167,12 +196,14 @@ class InsightJobs:
         with self.lock:
             if self.running(map_id):
                 return
+            self.cancel_resume(map_id)
             self.state[map_id] = {
                 "status": "running",
                 "error": None,
                 "done": 0,
                 "total": 0,
                 "steps": None,
+                "resume_at": None,
             }
 
             def progress(done: int, total: int) -> None:
@@ -185,6 +216,18 @@ class InsightJobs:
                 try:
                     asyncio.run(work(progress, steps))
                     self.state[map_id].update(status="done", error=None)
+                except LlmBusy as exc:
+                    # できた分は残っている。枠が戻る時刻に、足りない分だけ作り直す。
+                    # 戻る時刻が分からない込み合いは、BUSY_RETRY 秒あとに始め直す
+                    at = exc.resets_at or int(time.time() + BUSY_RETRY)
+                    when = when_text(at)
+                    self.state[map_id].update(
+                        status="failed",
+                        error=f"Claude の利用の上限に達しました。{when}に自動で続きを作ります"
+                        "（アプリを開いている間。「続きを作る」でも始められます）",
+                        resume_at=at,
+                    )
+                    self._resume_later(map_id, work, at)
                 except LlmFailed as exc:
                     self.state[map_id].update(status="failed", error=str(exc))
                 except cred.NoCredential as exc:

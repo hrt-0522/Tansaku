@@ -74,3 +74,16 @@ def test_込み合いが続いたら_決めた回数で止める() -> None:
 
     with pytest.raises(LlmBusy):
         asyncio.run(Pool(start=2, sleep=_nap).run(busy))
+
+
+def test_枠が戻る時刻は_今日なら時刻だけ_別の日なら日付と曜日も書く() -> None:
+    # Issue #277：週の枠は何日も先に戻る
+    import time
+
+    from tansaku.application.usecases.pool import when_text
+
+    now = time.mktime((2026, 12, 15, 10, 0, 0, 0, 0, -1))
+    same = int(time.mktime((2026, 12, 15, 15, 0, 0, 0, 0, -1)))
+    later = int(time.mktime((2026, 12, 18, 9, 30, 0, 0, 0, -1)))
+    assert when_text(same, now) == "15:00 "
+    assert when_text(later, now) == "12/18（金）09:30 "
