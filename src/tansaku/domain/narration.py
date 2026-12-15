@@ -20,6 +20,8 @@ from typing import Any
 from tansaku.domain.insight import _JA, unknown_terms
 
 NARRATOR_VERSION = "narrator-7"  # 頼み方を変えたら上げる。上げると作り直す
+# 今のバージョンと同じに読んでよい、別のバージョン（一度 narrator-8 で作り直した章。Issue #255）
+ALSO_READABLE: tuple[str, ...] = ("narrator-8",)
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
