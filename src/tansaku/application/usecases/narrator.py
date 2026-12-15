@@ -35,6 +35,7 @@ from tansaku.application.usecases.course import (
     course,
     snapshot,
 )
+from tansaku.application.usecases.pool import Pool
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain import insight as D
 from tansaku.domain import narration as N
@@ -51,7 +52,7 @@ README_LINES = 150
 MAX_ENTRIES = 60
 MAX_CLASSES = 20
 MAX_TURNS = 4
-CONCURRENCY = 8  # 同時に頼む数（Issue #191・#265）。章とモジュールの解説で使う
+# 同時に頼む数は Pool が決める（仕事の数だけ。上限に当たったら絞る。Issue #268）
 RETRIES = 1
 _READMES = ("README.md", "README.rst", "README.txt", "README")
 
@@ -155,6 +156,7 @@ def chapter_parts(
     *,
     course_: Course | None = None,
     code_map: CodeMap | None = None,
+    roles: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """章を頼むときの情報。1 つ目が章、2 つ目からは長い章の続き（MAX_ASKED ごと。Issue #261）。"""
     rows = _rows(chapter, read, scopes)
@@ -186,6 +188,8 @@ def chapter_parts(
         "steps": _items(rows, asked, read, recap=True),
     }
     _add_definitions(head, rows, asked, read, code_map)
+    if roles and code_map is not None:
+        head["modules"] = _modules(rows, roles, code_map)
     out = [head]
     rest = every[MAX_ASKED:]
     while rest:
@@ -202,6 +206,27 @@ def chapter_parts(
         )
         _add_definitions(out[-1], rows, part, read, code_map)
     return out
+
+
+MAX_MODULES = 12  # 章の材料に入れる、通るモジュールの役目の上限
+
+
+def _modules(
+    rows: list[dict[str, Any]], roles: dict[str, str], code_map: CodeMap
+) -> list[dict[str, str]]:
+    """章が通るモジュールの役目（第 1 段の結果。出てくる順。Issue #268）。"""
+    by_id = {n.id: n for n in code_map.nodes}
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for r in rows:
+        if r["node_id"] not in by_id:
+            continue
+        mod = architecture.module_of(r["node_id"], by_id)
+        if mod in seen or mod not in roles:
+            continue
+        seen.add(mod)
+        out.append({"id": mod, "role": roles[mod]})
+    return out[:MAX_MODULES]
 
 
 def _add_definitions(
@@ -380,7 +405,8 @@ def _digest_for(
     pack: dict[str, Any], sent: bool, version: str, *, line_numbers: bool = True
 ) -> str:
     # 機能の名前（AI が後から付け直すもの）は指紋に入れない。名前が変わっても章の文は使い回す
-    stable = {k: v for k, v in pack.items() if k != "feature"}
+    # モジュールの役目（第 1 段の文。Issue #268）も入れない。役目の文が書き直されても、章は作り直さない
+    stable = {k: v for k, v in pack.items() if k not in ("feature", "modules")}
     if _version_no(version) == 10 and "definitions" in stable:
         # 親クラス・型の別名（Issue #270）は narrator-11 から
         stable["definitions"] = [d for d in stable["definitions"] if "via" not in d]
@@ -524,6 +550,8 @@ async def narrate(
     feature_names: dict[str, str] | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
     on_plan: Callable[[dict[str, int]], None] | None = None,
+    pool: Pool | None = None,
+    roles: dict[str, str] | None = None,
 ) -> dict[str, int]:
     """本の前半と機能の章の文を作って残す。read が None ならソースの本文は送らない。"""
     c = course(code_map)
@@ -539,7 +567,7 @@ async def narrate(
         plan["rewrite" if store.has(kind, key) else "new"] += 1
 
     finished = 0
-    gate = asyncio.Semaphore(CONCURRENCY)
+    pool = pool or Pool()
 
     def done() -> None:
         nonlocal finished
@@ -557,8 +585,8 @@ async def narrate(
         check: Callable[[Any, bool], N.Checked],
         label: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
-        async with gate:
-            got, again = await _ask(model, env, rules, task, schema, check)
+        # 一斉に流す。利用の上限に当たったら、数を絞って頼み直す（Issue #268）
+        got, again = await pool.run(lambda: _ask(model, env, rules, task, schema, check))
         stats["retried"] += again
         stats["asked"] += 1
         if got.value is not None:
@@ -603,7 +631,13 @@ async def narrate(
     for ch in chapters:
         assert ch.entry is not None
         packs = chapter_parts(
-            ch, read, scopes, parts.get(ch.part or "", ""), course_=c, code_map=code_map
+            ch,
+            read,
+            scopes,
+            parts.get(ch.part or "", ""),
+            course_=c,
+            code_map=code_map,
+            roles=roles,
         )
         pack = packs[0]
         digest = _digest(pack, read is not None)
@@ -667,7 +701,7 @@ async def narrate(
     store.prune("chapter_more", repo, keep_more)
     if on_plan is not None:
         on_plan(dict(plan))
-    # 同時に CONCURRENCY まで頼む。1 つが落ちても、ほかの章は作り終えて残す。落ちたものは最後に知らせる
+    # 一斉に頼む。1 つが落ちても、ほかの章は作り終えて残す。落ちたものは最後に知らせる
     results = await asyncio.gather(*jobs, return_exceptions=True)
     for r in results:
         if isinstance(r, BaseException):

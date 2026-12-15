@@ -3,7 +3,7 @@
 流れはプログラムが決める：
 1. 読むモジュールを決まった順に選ぶ（plan）。大きいリポジトリは上限で切り、切った数を出す
 2. モジュールごとの材料（地図の札・許可があればソースの頭）を決まった形で作る（module_pack）
-3. BATCH 個ずつ LLM に頼み、答えの形を JSON Schema で固定する
+3. 1 モジュールに 1 回ずつ、全部を一斉に LLM に頼み、答えの形を JSON Schema で固定する（Issue #268）
 4. 答えを地図と照らす（domain.insight）。外れたモジュールだけ、問題を添えて 1 回頼み直す
 5. 全体像と機能の名前を、モジュールの役目を材料にして頼む
 6. 解説はモジュールの指紋ごとに置き場に残し、同じ中身なら LLM を呼ばずに使い回す
@@ -29,6 +29,7 @@ from tansaku.application.ports import (
 from tansaku.application.usecases import architect_prompt as P
 from tansaku.application.usecases import architecture, chat, guide, narrator
 from tansaku.application.usecases import credentials as cred
+from tansaku.application.usecases.pool import Pool
 from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.application.usecases.source_tool import (
     READ_BUDGET,
@@ -40,7 +41,7 @@ from tansaku.application.usecases.source_tool import numbered as _numbered
 from tansaku.domain import insight as D
 from tansaku.domain.map import CodeMap, NodeKind
 
-BATCH = 6
+BATCH = 1  # 1 モジュールに 1 回の頼み。全部を一斉に流す（Issue #268）
 MAX_MODULES = 60
 SOURCE_LINES = 160  # 材料に入れるソースの頭の行
 README_LINES = 120
@@ -56,7 +57,7 @@ _READMES = ("README.md", "README.rst", "README.txt", "README")
 _STEPS = (
     ("consent", "許可と鍵を確かめる"),
     ("plan", "読むモジュールと順番を決め、材料を作る"),
-    ("modules", f"Claude がモジュールを {BATCH} 個ずつ解説する"),
+    ("modules", "Claude が全部のモジュールを一斉に解説する"),
     ("verify", "解説がこのリポジトリと合うか確かめる（外れたら 1 回だけ頼み直す）"),
     ("overview", "全体像と機能の名前を書く"),
     ("chapters", "Claude が教科書の章ごとに、各ステップを説明する"),
@@ -425,23 +426,24 @@ async def _build(
             note="すべて前の解説を使い回し（Claude は呼びません）",
         )
         steps.set("verify", "done", note="前に照らした答えを使います")
-    # 頼みごとは並べて、同時に narrator.CONCURRENCY まで頼む（Issue #265）。
+    # 頼みごとは一斉に流す。利用の上限に当たったら絞って頼み直す（Issue #265・#268）。
     # どれかが落ちても、ほかは作り終えて残す。落ちたものは最後に知らせる
-    gate = asyncio.Semaphore(narrator.CONCURRENCY)
+    pool = Pool()
     sent = 0
 
     async def one(batch: list[str]) -> None:
         nonlocal sent, checked, retried, dropped_all, done
-        async with gate:
-            sent += 1
-            steps.set(
-                "modules",
-                "running",
-                done=done,
-                total=len(planned),
-                note=f"{sent} / {asks} 回目の頼み{reuse_note}",
-            )
-            kept, dropped, again = await _ask_modules(code_map, model, env, batch, src, known)
+        kept, dropped, again = await pool.run(
+            lambda: _ask_modules(code_map, model, env, batch, src, known)
+        )
+        sent += 1
+        steps.set(
+            "modules",
+            "running",
+            done=done + len(batch),
+            total=len(planned),
+            note=f"{sent} / {asks} 回の頼みが済みました{reuse_note}",
+        )
         checked += len(batch)
         retried += again
         dropped_all += dropped
@@ -452,6 +454,14 @@ async def _build(
         done += len(batch)
         tick()
 
+    if todo:
+        steps.set(
+            "modules",
+            "running",
+            done=done,
+            total=len(planned),
+            note=f"{asks} 回の頼みを一斉に流しています{reuse_note}",
+        )
     results = await asyncio.gather(
         *(one(todo[i : i + BATCH]) for i in range(0, len(todo), BATCH)), return_exceptions=True
     )
@@ -536,6 +546,8 @@ async def _build(
         feature_names=names,
         on_chapter=chapter_tick,
         on_plan=chapter_plan,
+        pool=pool,
+        roles=_roles(store, repo, planned, digests),
     )
     steps.set(
         "chapters",
@@ -548,6 +560,18 @@ async def _build(
     out = view(code_map, store, repo=repo, read=read, max_modules=max_modules, scopes=scopes)
     steps.set("save", "done", note="画面に出しました")
     out["steps"] = [dict(s) for s in steps.items]
+    return out
+
+
+def _roles(
+    store: InsightStore, repo: str, planned: list[str], digests: dict[str, str]
+) -> dict[str, str]:
+    """第 1 段で書いたモジュールの役目（モジュール → 1 文）。章を頼む材料にする（Issue #268）。"""
+    out: dict[str, str] = {}
+    for mod in planned:
+        saved = store.get("module", _key(repo, mod), digests[mod])
+        if saved:
+            out[mod] = saved["insight"]["role"]
     return out
 
 

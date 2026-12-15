@@ -498,7 +498,7 @@ class SlowNarrator(FakeNarrator):
             self.now -= 1
 
 
-def test_章の文は同時に8つまで頼み_知らせは終わった順に数える(code_map: CodeMap) -> None:
+def test_章の文は一斉に頼み_知らせは終わった順に数える(code_map: CodeMap) -> None:
     from dataclasses import replace
 
     from tansaku.domain.map import EntryPoint, Node, NodeKind
@@ -528,7 +528,7 @@ def test_章の文は同時に8つまで頼み_知らせは終わった順に数
         )
     )
     total = len([ch for ch in course(m).chapters if ch.kind == "feature"]) + 1
-    assert 5 <= model.most <= uc.CONCURRENCY == 8
+    assert model.most > 8  # 8 つで頭打ちにしない（Issue #268）
     assert seen == [(i, total) for i in range(1, total + 1)]
 
 
@@ -672,3 +672,30 @@ def test_材料が変わっても_書き直しの間は前の解説を出す() -
     now = NR._digest({"asked": [1], "steps": []}, True)
     assert NR._get(store, "chapter", "r\0chapter:e", now) is None  # 作り直す
     assert NR._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
+
+
+def test_章の材料に_通るモジュールの役目を入れ_指紋には入れない(code_map: CodeMap) -> None:
+    # Issue #268：第 1 段（モジュールの解説）の結果を、第 2 段（章）の材料にする
+    roles = {"sample_app.main": "受け口です。", "sample_app.services.orders": "注文を扱います。"}
+    model = FakeNarrator()
+    store = MemoryInsightStore()
+    asyncio.run(
+        uc.narrate(
+            code_map,
+            model,
+            store,
+            {},
+            repo=REPO,
+            read=_read,
+            scopes=TreeSitterScopeReader(),
+            roles=roles,
+        )
+    )
+    task = next(r["task"] for r in model.runs if r["task"].get("chapter") == "POST /orders")
+    assert task["modules"] == [
+        {"id": "sample_app.main", "role": "受け口です。"},
+        {"id": "sample_app.services.orders", "role": "注文を扱います。"},
+    ]
+    uc._wanted_seen.clear()
+    got = uc.written(code_map, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
+    assert got["done"] == got["total"]

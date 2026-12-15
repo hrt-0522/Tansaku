@@ -63,6 +63,17 @@ class LlmFailed(RuntimeError):
     """LLM が答えを返せなかった。文に認証の値は入れない。"""
 
 
+class LlmBusy(LlmFailed):
+    """Claude の利用の上限に当たった（Issue #268）。数を絞って頼み直せば通ることがある。
+
+    resets_at は、使える枠が戻る時刻（UNIX 時間）。分かれば入る。
+    """
+
+    def __init__(self, message: str, *, resets_at: int | None = None) -> None:
+        super().__init__(message)
+        self.resets_at = resets_at
+
+
 class ChatModel(Protocol):
     """チャットの LLM（ADR 0035）。渡した道具だけを使わせ、組み込みの道具は持たせない。
 

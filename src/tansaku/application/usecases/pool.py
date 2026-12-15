@@ -1,0 +1,92 @@
+"""頼みごとを、仕事の数だけ一斉に流す（Issue #268・ADR 0066）。
+
+- 同時に流す数は、仕事の数に合わせて増える。ただし始めは START まで
+- Claude の利用の上限に当たったら（LlmBusy）、同時に流す数を半分にし、少し待ってから同じ頼みを流し直す
+- うまく流れたら、少しずつ数を戻す
+- 使える枠が MAX_WAIT より先まで戻らないなら、止めて「何時から続きを作れるか」を知らせる（LlmExhausted）
+- 頼み直しは TRIES 回まで。抜けを黙って出さない（落ちたら知らせる）
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
+
+from tansaku.application.ports import LlmBusy
+
+T = TypeVar("T")
+
+START = 32  # 始めに同時に流す数の上限（多くのリポジトリで、1 段が 1 回の波で済む数）
+WAIT = 20.0  # 込み合ったときに待つ秒（回を重ねるごとに伸ばす）
+MAX_WAIT = 5 * 60  # 枠が戻るまでこれより長いなら止める
+TRIES = 6
+
+
+class LlmExhausted(LlmBusy):
+    """使える枠を使い切った。resets_at から続きを作れる。"""
+
+    def __init__(self, resets_at: int) -> None:
+        when = time.strftime("%H:%M", time.localtime(resets_at))
+        super().__init__(
+            f"Claude の利用の上限に達しました。{when} から続きを作れます", resets_at=resets_at
+        )
+
+
+class Pool:
+    def __init__(
+        self,
+        start: int = START,
+        *,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        now: Callable[[], float] = time.time,
+    ) -> None:
+        self.start = max(1, start)
+        self.limit = self.start
+        self.lowest = self.start
+        self._active = 0
+        self._ok = 0
+        self._cond = asyncio.Condition()
+        self._sleep = sleep
+        self._now = now
+
+    async def run(self, fn: Callable[[], Awaitable[T]]) -> T:
+        last: LlmBusy | None = None
+        for attempt in range(TRIES):
+            async with self._cond:
+                await self._cond.wait_for(lambda: self._active < self.limit)
+                self._active += 1
+            try:
+                got = await fn()
+            except LlmBusy as e:
+                last = e
+                await self._release(busy=True)
+                if e.resets_at is not None and e.resets_at - self._now() > MAX_WAIT:
+                    raise LlmExhausted(e.resets_at) from None
+                wait = WAIT * (attempt + 1)
+                if e.resets_at is not None:
+                    wait = max(wait, e.resets_at - self._now())
+                await self._sleep(wait)
+                continue
+            except BaseException:
+                await self._release(busy=False)
+                raise
+            await self._release(busy=False)
+            return got
+        assert last is not None
+        raise last
+
+    async def _release(self, *, busy: bool) -> None:
+        async with self._cond:
+            self._active -= 1
+            if busy:
+                self.limit = max(1, self.limit // 2)
+                self.lowest = min(self.lowest, self.limit)
+                self._ok = 0
+            else:
+                self._ok += 1
+                if self.limit < self.start and self._ok >= self.limit:
+                    self.limit += 1
+                    self._ok = 0
+            self._cond.notify_all()
