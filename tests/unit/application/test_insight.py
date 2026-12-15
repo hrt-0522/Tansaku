@@ -394,3 +394,40 @@ def test_作り終えたときの文も_内訳と同じ言い方にする() -> N
         uc.done_note({"reused": 30, "rewrite": 4, "new": 1})
         == "前の説明をそのまま使う章 30・書き直した章 4・初めて書いた章 1"
     )
+
+
+class SlowArchitect(FakeArchitect):
+    """少し待ってから答える偽物。モジュールの解説を同時に頼まれた数の最大を覚える。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.now = 0
+        self.most = 0
+
+    async def run(self, **kw: Any) -> dict[str, Any]:
+        modules = '"kind": "modules"' in kw["prompt"]
+        if modules:
+            self.now += 1
+            self.most = max(self.most, self.now)
+        await asyncio.sleep(0.01)
+        try:
+            return await super().run(**kw)
+        finally:
+            if modules:
+                self.now -= 1
+
+
+def test_モジュールの解説も_並べて頼み_全部そろえる(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #265：初めて読み込むときに、6 個ずつ 1 回ずつ順に頼んでいたので遅かった
+    monkeypatch.setattr(uc, "BATCH", 1)
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = SlowArchitect()
+    seen: list[tuple[int, int]] = []
+    _build(code_map, model, store, on_progress=lambda d, t: seen.append((d, t)))
+    planned, _ = uc.plan(code_map)
+    assert len(planned) > 2 and model.most > 1
+    assert set(uc.view(code_map, store, repo=REPO, read=_read)["modules"]) == set(planned)
+    assert [d for d, _ in seen] == sorted(d for d, _ in seen)

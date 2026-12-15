@@ -498,7 +498,7 @@ class SlowNarrator(FakeNarrator):
             self.now -= 1
 
 
-def test_章の文は同時に4つまで頼み_知らせは終わった順に数える(code_map: CodeMap) -> None:
+def test_章の文は同時に8つまで頼み_知らせは終わった順に数える(code_map: CodeMap) -> None:
     from dataclasses import replace
 
     from tansaku.domain.map import EntryPoint, Node, NodeKind
@@ -528,7 +528,7 @@ def test_章の文は同時に4つまで頼み_知らせは終わった順に数
         )
     )
     total = len([ch for ch in course(m).chapters if ch.kind == "feature"]) + 1
-    assert 2 <= model.most <= uc.CONCURRENCY == 4
+    assert 5 <= model.most <= uc.CONCURRENCY == 8
     assert seen == [(i, total) for i in range(1, total + 1)]
 
 
@@ -602,3 +602,34 @@ def test_章の並びが変わって説明した章の_id_がずれても_指紋
     assert uc._digest(pack, True) == uc._digest(moved, True)
     # 前のバージョンの指紋は、前と同じ作り方のまま（残っている文を画面に出すため）
     assert uc._digest_for(pack, True, "narrator-8") != uc._digest_for(moved, True, "narrator-8")
+
+
+def test_上に行が足されて行番号がずれただけなら_指紋は変わらない() -> None:
+    # Issue #265：ソースに付ける行番号は、上のほうに 1 行足すだけでずれる。中身が同じなら作り直さない
+    pack = {"asked": [1], "steps": [{"step": 1, "source": "10|def f():\n11|    return 1"}]}
+    moved = {"asked": [1], "steps": [{"step": 1, "source": "11|def f():\n12|    return 1"}]}
+    changed = {"asked": [1], "steps": [{"step": 1, "source": "11|def f():\n12|    return 2"}]}
+    assert uc._digest(pack, True) == uc._digest(moved, True)
+    assert uc._digest(pack, True) != uc._digest(changed, True)
+
+
+def test_行番号を入れた前の指紋の解説も_頼み直さずに使い_新しい指紋で残し直す(
+    code_map: CodeMap,
+) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _narrate(code_map, FakeNarrator(), store)
+    # 前の指紋（行番号入り）で残っていたことにする
+    for (kind, key), (digest, payload) in list(store._items.items()):
+        if kind in ("book", "chapter"):
+            old = uc._LEGACY.get(digest)
+            assert old is not None and old != digest
+            store._items[(kind, key)] = (old, payload)
+    got = uc.written(code_map, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
+    assert got["done"] == got["total"]
+    again = FakeNarrator()
+    _narrate(code_map, again, store)
+    assert again.runs == []
+    assert all(
+        d not in uc._LEGACY.values() for (k, _), (d, _) in store._items.items() if k == "chapter"
+    )

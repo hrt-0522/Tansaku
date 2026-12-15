@@ -13,6 +13,7 @@ LLM が担うのは、言葉にすることと、決まりで分けられなか�
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from collections.abc import Callable
@@ -424,16 +425,23 @@ async def _build(
             note="すべて前の解説を使い回し（Claude は呼びません）",
         )
         steps.set("verify", "done", note="前に照らした答えを使います")
-    for n, i in enumerate(range(0, len(todo), BATCH), start=1):
-        batch = todo[i : i + BATCH]
-        steps.set(
-            "modules",
-            "running",
-            done=reused + i,
-            total=len(planned),
-            note=f"{n} / {asks} 回目の頼み{reuse_note}",
-        )
-        kept, dropped, again = await _ask_modules(code_map, model, env, batch, src, known)
+    # 頼みごとは並べて、同時に narrator.CONCURRENCY まで頼む（Issue #265）。
+    # どれかが落ちても、ほかは作り終えて残す。落ちたものは最後に知らせる
+    gate = asyncio.Semaphore(narrator.CONCURRENCY)
+    sent = 0
+
+    async def one(batch: list[str]) -> None:
+        nonlocal sent, checked, retried, dropped_all, done
+        async with gate:
+            sent += 1
+            steps.set(
+                "modules",
+                "running",
+                done=done,
+                total=len(planned),
+                note=f"{sent} / {asks} 回目の頼み{reuse_note}",
+            )
+            kept, dropped, again = await _ask_modules(code_map, model, env, batch, src, known)
         checked += len(batch)
         retried += again
         dropped_all += dropped
@@ -443,6 +451,13 @@ async def _build(
             store.put("module", _key(repo, m.module), digests[m.module], payload)
         done += len(batch)
         tick()
+
+    results = await asyncio.gather(
+        *(one(todo[i : i + BATCH]) for i in range(0, len(todo), BATCH)), return_exceptions=True
+    )
+    for r in results:
+        if isinstance(r, BaseException):
+            raise r
     if todo:
         steps.set(
             "modules",
