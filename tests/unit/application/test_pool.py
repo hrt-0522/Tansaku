@@ -1,0 +1,76 @@
+"""仕事の数だけ一斉に頼み、利用の上限に当たったら絞る（Issue #268）。"""
+
+import asyncio
+
+import pytest
+
+from tansaku.application.ports import LlmBusy, LlmFailed
+from tansaku.application.usecases.pool import LlmExhausted, Pool
+
+
+class Work:
+    def __init__(self, busy: int = 0) -> None:
+        self.now = 0
+        self.most = 0
+        self.busy = busy  # はじめの何回を「込み合い」で落とすか
+        self.done = 0
+
+    async def __call__(self) -> int:
+        self.now += 1
+        self.most = max(self.most, self.now)
+        try:
+            await asyncio.sleep(0.001)
+            if self.busy > 0:
+                self.busy -= 1
+                raise LlmBusy("込み合い")
+            self.done += 1
+            return 1
+        finally:
+            self.now -= 1
+
+
+async def _nap(_: float) -> None:
+    await asyncio.sleep(0)
+
+
+def _run(pool: Pool, work: Work, n: int) -> list[int]:
+    async def go() -> list[int]:
+        return list(await asyncio.gather(*(pool.run(work) for _ in range(n))))
+
+    return asyncio.run(go())
+
+
+def test_仕事の数だけ一斉に頼む_ただし始めの上限まで() -> None:
+    w = Work()
+    assert _run(Pool(start=16, sleep=_nap), w, 10) == [1] * 10
+    assert w.most == 10
+    w = Work()
+    _run(Pool(start=4, sleep=_nap), w, 10)
+    assert w.most == 4
+
+
+def test_込み合ったら_数を半分にして頼み直し_全部そろえる() -> None:
+    w = Work(busy=3)
+    pool = Pool(start=8, sleep=_nap)
+    assert _run(pool, w, 12) == [1] * 12
+    assert w.done == 12
+    assert pool.lowest < 8
+
+
+def test_使える枠が先まで無ければ_止めて何時からかを知らせる() -> None:
+    async def busy() -> int:
+        raise LlmBusy("枠", resets_at=10_000)
+
+    pool = Pool(start=2, sleep=_nap, now=lambda: 0.0)
+    with pytest.raises(LlmExhausted) as e:
+        asyncio.run(pool.run(busy))
+    assert e.value.resets_at == 10_000
+    assert isinstance(e.value, LlmFailed)
+
+
+def test_込み合いが続いたら_決めた回数で止める() -> None:
+    async def busy() -> int:
+        raise LlmBusy("込み合い")
+
+    with pytest.raises(LlmBusy):
+        asyncio.run(Pool(start=2, sleep=_nap).run(busy))
