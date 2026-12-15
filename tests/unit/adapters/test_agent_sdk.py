@@ -70,3 +70,38 @@ def test_利用の上限に当たったら_込み合いとして知らせる() -
     ok = RateLimitEvent(RateLimitInfo(status="allowed_warning"), "u", "s")
     assert busy_from(ok) is None
     assert busy_from(AssistantMessage(content=[], model="m")) is None
+
+
+def _result(status: int | None, text: str | None = None) -> Any:
+    from claude_agent_sdk import ResultMessage
+
+    return ResultMessage(
+        subtype="success",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=True,
+        num_turns=1,
+        session_id="s",
+        result=text,
+        api_error_status=status,
+    )
+
+
+def test_呼び出しが落ちた答えは_上限と込み合いなら_込み合いとして知らせる() -> None:
+    # Issue #279：「LLM が答えを返せませんでした（success）」で止まっていた
+    from tansaku.adapters.llm.agent_sdk import failure_from
+    from tansaku.application.ports import LlmBusy
+
+    for status in (429, 500, 502, 503, 529):
+        assert isinstance(failure_from(_result(status)), LlmBusy)
+    got = failure_from(_result(429, "Claude AI usage limit reached|1800000000"))
+    assert isinstance(got, LlmBusy) and got.resets_at == 1_800_000_000
+
+
+def test_ほかの失敗は_HTTP_の番号だけを知らせる() -> None:
+    from tansaku.adapters.llm.agent_sdk import failure_from
+    from tansaku.application.ports import LlmBusy
+
+    got = failure_from(_result(400, "秘密の文"))
+    assert not isinstance(got, LlmBusy)
+    assert "400" in str(got) and "秘密" not in str(got)

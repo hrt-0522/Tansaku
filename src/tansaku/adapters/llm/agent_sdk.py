@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -95,6 +96,27 @@ def busy_from(msg: Any) -> LlmBusy | None:
     return None
 
 
+_BUSY_STATUS = frozenset({429, 500, 502, 503, 529})
+_RESETS = re.compile(r"\|(\d{10})\b")
+
+
+def failure_from(msg: ResultMessage) -> LlmFailed:
+    """失敗の答え（is_error）を、上限・込み合い（LlmBusy）とほかに分ける（Issue #279）。
+
+    答えの文は出さない（中身が入ることがある）。HTTP の番号と、枠が戻る時刻だけを使う。
+    """
+    status = msg.api_error_status
+    if status in _BUSY_STATUS:
+        m = _RESETS.search(msg.result or "")
+        return LlmBusy(
+            f"Claude が込み合っているか、利用の上限に当たりました（{status}）",
+            resets_at=int(m.group(1)) if m else None,
+        )
+    if status is not None:
+        return LlmFailed(f"LLM が答えを返せませんでした（API {status}）")
+    return LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
+
+
 class AgentSdkChatModel:
     async def ask(
         self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
@@ -107,7 +129,7 @@ class AgentSdkChatModel:
                     if isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
                         texts += [b.text for b in msg.content if isinstance(b, TextBlock)]
                     elif isinstance(msg, ResultMessage) and msg.is_error:
-                        raise LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
+                        raise failure_from(msg)
             except LlmFailed:
                 raise
             except ClaudeSDKError as e:  # 例外の文は出さず、種類だけ出す
@@ -139,7 +161,7 @@ class AgentSdkArchitectModel:
                         if msg.is_error and busy is not None:
                             raise busy
                         if msg.is_error:
-                            raise LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
+                            raise failure_from(msg)
                         out = msg.structured_output
                         if out is None and msg.result:
                             out = _json_or_none(msg.result)
