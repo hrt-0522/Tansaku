@@ -3,6 +3,8 @@ name = "tansaku"
 version = "0.0.1"
 description = "リポジトリを渡すと、機能ごとの処理の流れを、抜けなく、少しずつ見せる"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "claude-agent-sdk>=0.2.193",

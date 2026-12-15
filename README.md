@@ -16,3 +16,7 @@
 | AI だけ | `CLAUDE.md`、`notes/`（md。これから） | 入口、実装計画と進み具合、スパイクの結果 |
 
 人が読む HTML のサイト（`docs/site/`）は、md からコードで作る形にする予定（Application Creator の `tools/build_docs.py` と同じ。まだ無い）。
+
+## ライセンス
+
+[MIT](LICENSE)（Copyright (c) 2026 hrt-0522）。使う・直す・配ることは自由にしてよい。保証は無い。
