@@ -1,4 +1,3 @@
-import { AiDot } from "./AiDot";
 // 裏の設計読み役が作る解説（Issue #117、ADR 0044）。許可を一度だけ聞き、作っている間は進み具合を出す。
 // 解説は LLM が書いたものなので、いつも「AI が書いた」の印を付け、地図で確かめられなかった名前も出す。
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -213,7 +212,7 @@ export function AiNote({ title, unverified = [], children }: { title: string; un
   return (
     <div className="ai-note">
       <div className="ai-note-head">
-        <AiDot />
+        <span className="pill point">ポイント</span>
         <strong className="small">{title}</strong>
       </div>
       {children}
