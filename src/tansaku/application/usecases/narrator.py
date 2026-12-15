@@ -23,6 +23,7 @@ from typing import Any
 
 from tansaku.application.ports import AgentModel, InsightStore, ScopeReader
 from tansaku.application.usecases import architecture
+from tansaku.application.usecases import definitions as defs
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import (
     EXPLAIN,
@@ -43,7 +44,9 @@ TASK_MARK = "<<材料>>"
 MAX_ASKED = 40  # 1 章で文を頼む関数の上限（超えた分は文なし。数を出す）
 FUNC_LINES = 60  # 頼むときに入れる関数・クラスの本文の行
 RECAP_LINES = 30  # ほかの章で説明した関数の本文の行（流れの中で一言触れるため。Issue #182）
-MAX_RECAP = 12  # 1 章で本文を添える、ほかの章で説明した関数の上限
+MAX_RECAP = 12
+MAX_DEFS = 12  # 1 回の頼みで添える、使うクラスの定義の上限（Issue #267）
+DEF_LINES = 40  # 定義の本文の行  # 1 章で本文を添える、ほかの章で説明した関数の上限
 README_LINES = 150
 MAX_ENTRIES = 60
 MAX_CLASSES = 20
@@ -134,12 +137,14 @@ def chapter_pack(
     part_name: str = "",
     *,
     course_: Course | None = None,
+    code_map: CodeMap | None = None,
 ) -> dict[str, Any]:
     """機能の章を頼むときの情報。並びは決まっている。read が無ければ本文は入れない。
 
     course_ を渡すと、共通の部品が初めて出てくる章では、その説明も頼む。
+    code_map を渡すと、関数が使うクラスの定義も添える（Issue #267）。
     """
-    return chapter_parts(chapter, read, scopes, part_name, course_=course_)[0]
+    return chapter_parts(chapter, read, scopes, part_name, course_=course_, code_map=code_map)[0]
 
 
 def chapter_parts(
@@ -149,6 +154,7 @@ def chapter_parts(
     part_name: str = "",
     *,
     course_: Course | None = None,
+    code_map: CodeMap | None = None,
 ) -> list[dict[str, Any]]:
     """章を頼むときの情報。1 つ目が章、2 つ目からは長い章の続き（MAX_ASKED ごと。Issue #261）。"""
     rows = _rows(chapter, read, scopes)
@@ -179,6 +185,7 @@ def chapter_parts(
         "asked_omitted": max(0, sum(1 for r in rows if r["status"] == EXPLAIN) - len(asked)),
         "steps": _items(rows, asked, read, recap=True),
     }
+    _add_definitions(head, rows, asked, read, code_map)
     out = [head]
     rest = every[MAX_ASKED:]
     while rest:
@@ -193,7 +200,40 @@ def chapter_parts(
                 "steps": _items(rows, part, read, recap=False),
             }
         )
+        _add_definitions(out[-1], rows, part, read, code_map)
     return out
+
+
+def _add_definitions(
+    pack: dict[str, Any],
+    rows: list[dict[str, Any]],
+    asked: list[int],
+    read: Reader | None,
+    code_map: CodeMap | None,
+) -> None:
+    """頼む関数が使うクラスの定義の本文を添える（Issue #267）。出てくる順に、上限まで。"""
+    if read is None or code_map is None:
+        return
+    picked = set(asked)
+    ids: list[str] = []
+    for r in rows:
+        if r["order"] not in picked:
+            continue
+        body = _lines(read, r["file"], r["line"], r["line_end"])
+        if body is None:
+            continue
+        for cid in defs.used_classes(code_map, r["node_id"], _LINE_NO.sub("", body)):
+            if cid not in ids:
+                ids.append(cid)
+    items = []
+    for cid in ids[:MAX_DEFS]:
+        span = defs.class_span(code_map, cid)
+        src = _lines(read, *span, DEF_LINES) if span is not None else None
+        if src is not None:
+            items.append({"id": cid, "source": src})
+    pack["definitions"] = items
+    if len(ids) > MAX_DEFS:
+        pack["definitions_omitted"] = len(ids) - MAX_DEFS
 
 
 def _items(
@@ -325,6 +365,10 @@ def _digest_for(
 ) -> str:
     # 機能の名前（AI が後から付け直すもの）は指紋に入れない。名前が変わっても章の文は使い回す
     stable = {k: v for k, v in pack.items() if k != "feature"}
+    if _version_no(version) < 10:
+        # 使う定義（Issue #267）は narrator-10 から。前のバージョンの指紋は前の材料のまま
+        stable.pop("definitions", None)
+        stable.pop("definitions_omitted", None)
     if not line_numbers:
         stable = _no_line_numbers(stable)
     if "features" in stable:
@@ -538,7 +582,9 @@ async def narrate(
     keep_more: set[str] = set()
     for ch in chapters:
         assert ch.entry is not None
-        packs = chapter_parts(ch, read, scopes, parts.get(ch.part or "", ""), course_=c)
+        packs = chapter_parts(
+            ch, read, scopes, parts.get(ch.part or "", ""), course_=c, code_map=code_map
+        )
         pack = packs[0]
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
@@ -669,7 +715,7 @@ def _wanted(
         if ch.kind != "feature":
             continue
         assert ch.entry is not None
-        packs = chapter_parts(ch, read, scopes, course_=c)
+        packs = chapter_parts(ch, read, scopes, course_=c, code_map=code_map)
         if not packs[0]["asked"]:
             out.append([])
             continue
@@ -705,10 +751,11 @@ def _saved_steps(
     src: Reader | None,
     scopes: ScopeReader | None,
     c: Course,
+    code_map: CodeMap | None = None,
 ) -> dict[str, Any] | None:
     """画面に出す章の文。長い章は、残っている続きのステップの文も合わせる（Issue #261）。"""
     assert chapter.entry is not None
-    packs = chapter_parts(chapter, src, scopes, course_=c)
+    packs = chapter_parts(chapter, src, scopes, course_=c, code_map=code_map)
     sent = src is not None
     saved = _shown(
         store, "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(packs[0], sent)
@@ -732,6 +779,7 @@ def _recaps(
     src: Reader | None,
     scopes: ScopeReader | None,
     c: Course,
+    code_map: CodeMap | None = None,
 ) -> dict[int, str]:
     """ほかの章で説明したステップに、その章の要点（summary）を付ける（ステップの番号 → 文）。
 
@@ -755,7 +803,7 @@ def _recaps(
             texts[chapter_id] = {}
             if ref is None or ref.entry is None:
                 return texts[chapter_id]
-            saved = _saved_steps(ref, store, repo, src, scopes, c)
+            saved = _saved_steps(ref, store, repo, src, scopes, c, code_map)
             if saved:
                 node_of = {x.order: x.node_id for x in ref.steps}
                 for t in saved.get("steps", []):
@@ -812,11 +860,11 @@ def attach(
     if chapter.entry is None or code_map is None:
         return view
     c = course(code_map)
-    saved = _saved_steps(chapter, store, repo, src, scopes, c)
+    saved = _saved_steps(chapter, store, repo, src, scopes, c, code_map)
     if not saved:
         return view
     texts = {s["step"]: s for s in saved.get("steps", [])}
-    recaps = _recaps(chapter, store, repo, src, scopes, c)
+    recaps = _recaps(chapter, store, repo, src, scopes, c, code_map)
     steps = []
     for s in view["steps"]:
         t = texts.get(s["order"])
