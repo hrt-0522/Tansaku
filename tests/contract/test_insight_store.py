@@ -85,3 +85,13 @@ def test_prune_は_そのリポジトリのその種類で_残す鍵以外を消
     assert s.prune("chapter", "r", {"r\0chapter:a"}) == 1
     assert s.has("chapter", "r\0chapter:a") and not s.has("chapter", "r\0chapter:old")
     assert s.has("chapter", "q\0chapter:old") and s.has("book", "r\0book")
+
+
+def test_指紋を問わず_その鍵の最後の解説を読む(make: Factory, tmp_path: Path) -> None:
+    # Issue #274：書き直しの間、渡す材料が変わって指紋が合わなくても前の解説を出す
+    s = make(tmp_path)
+    assert s.latest("chapter", "r\0chapter:e") is None
+    s.put("chapter", "r\0chapter:e", "old", {"intro": "前"})
+    assert make(tmp_path).latest("chapter", "r\0chapter:e") == {"intro": "前"}
+    s.put("chapter", "r\0chapter:e", "new", {"intro": "後"})
+    assert make(tmp_path).latest("chapter", "r\0chapter:e") == {"intro": "後"}

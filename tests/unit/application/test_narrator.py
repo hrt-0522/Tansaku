@@ -662,6 +662,18 @@ def test_親クラスと別名を足しても_前のバージョンの解説を�
     assert uc._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
 
 
+def test_材料が変わっても_書き直しの間は前の解説を出す() -> None:
+    # Issue #274：前のバージョンの指紋が今の材料では作れなくても、画面からは消さない
+    from tansaku.adapters.store.memory import MemoryInsightStore
+    from tansaku.application.usecases import narrator as NR
+
+    store = MemoryInsightStore()
+    store.put("chapter", "r\0chapter:e", "材料が違うときの指紋", {"intro": "前の解説です。"})
+    now = NR._digest({"asked": [1], "steps": []}, True)
+    assert NR._get(store, "chapter", "r\0chapter:e", now) is None  # 作り直す
+    assert NR._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
+
+
 def test_章の材料に_通るモジュールの役目を入れ_指紋には入れない(code_map: CodeMap) -> None:
     # Issue #268：第 1 段（モジュールの解説）の結果を、第 2 段（章）の材料にする
     roles = {"sample_app.main": "受け口です。", "sample_app.services.orders": "注文を扱います。"}

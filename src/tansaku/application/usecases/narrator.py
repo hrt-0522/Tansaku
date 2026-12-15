@@ -463,13 +463,14 @@ def _keep(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, An
 
 
 def _shown(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
-    """画面に出す文。作り直しが終わるまでは、前のバージョンで書いた文を出す（Issue #259）。"""
+    """画面に出す文。作り直しが終わるまでは、前に書いた文を出す（Issue #259・#274）。"""
     got = _get(store, kind, key, digest)
     for old in _OLDER.get(digest, ()):
         if got is not None:
             break
         got = store.get(kind, key, old)
-    return got
+    # 渡す材料も変わって前の指紋が作れないときも、その章の最後の文を出す（Issue #274）
+    return got if got is not None else store.latest(kind, key)
 
 
 def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:

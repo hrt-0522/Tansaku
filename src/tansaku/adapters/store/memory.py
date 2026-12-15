@@ -90,6 +90,10 @@ class MemoryInsightStore:
         got = self._items.get((kind, key))
         return copy.deepcopy(got[1]) if got and got[0] == digest else None
 
+    def latest(self, kind: str, key: str) -> dict[str, Any] | None:
+        got = self._items.get((kind, key))
+        return copy.deepcopy(got[1]) if got else None
+
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
         self._items[(kind, key)] = (digest, copy.deepcopy(payload))
 
