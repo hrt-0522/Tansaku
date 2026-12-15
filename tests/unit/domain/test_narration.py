@@ -217,5 +217,15 @@ def test_Known_はソースに出てくる名前も知っている() -> None:
 
 
 def test_前のバージョンは_今のバージョンより前のものをすべて持つ() -> None:
-    assert N.NARRATOR_VERSION == "narrator-8"
-    assert N.SHOWN_WHILE_REWRITING == tuple(f"narrator-{i}" for i in range(7, 0, -1))
+    # Issue #261：今のバージョンから自動で作る。上げ忘れで前の文が消えないように
+    n = int(N.NARRATOR_VERSION.rsplit("-", 1)[1])
+    assert N.SHOWN_WHILE_REWRITING == tuple(f"narrator-{i}" for i in range(n - 1, 0, -1))
+    assert "narrator-8" in N.SHOWN_WHILE_REWRITING
+
+
+def test_長い章の続きは_ステップの文だけを確かめる() -> None:
+    raw = {"steps": [{"step": 41, "summary": "要点です。", "what": "注文を作ります。"}]}
+    got = N.check_more(raw, [41, 42], set(), final=False)
+    assert got.value is None and any("42" in p for p in got.problems)
+    got = N.check_more(raw, [41], set(), final=False)
+    assert got.value is not None and [s["step"] for s in got.value["steps"]] == [41]

@@ -138,6 +138,18 @@ def chapter_pack(
 
     course_ を渡すと、共通の部品が初めて出てくる章では、その説明も頼む。
     """
+    return chapter_parts(chapter, read, scopes, part_name, course_=course_)[0]
+
+
+def chapter_parts(
+    chapter: Chapter,
+    read: Reader | None,
+    scopes: ScopeReader | None,
+    part_name: str = "",
+    *,
+    course_: Course | None = None,
+) -> list[dict[str, Any]]:
+    """章を頼むときの情報。1 つ目が章、2 つ目からは長い章の続き（MAX_ASKED ごと。Issue #261）。"""
     rows = _rows(chapter, read, scopes)
     first = shared_first(course_) if course_ is not None else {}
     seen: set[str] = set()
@@ -152,8 +164,43 @@ def chapter_pack(
             return True
         return False
 
-    asked = [r["order"] for r in rows if wanted(r)][:MAX_ASKED]
-    recap = 0
+    every = [r["order"] for r in rows if wanted(r)]
+    asked = every[:MAX_ASKED]
+    guards = [r["node_id"] for r in rows if r["depth"] == 1 and r.get("edge") == "depends"]
+    head = {
+        "kind": "chapter",
+        "feature": part_name,
+        "chapter": chapter.title,
+        "entry": chapter.entry,
+        "entries": list(chapter.entries),
+        "guards": guards,
+        "asked": asked,
+        "asked_omitted": max(0, sum(1 for r in rows if r["status"] == EXPLAIN) - len(asked)),
+        "steps": _items(rows, asked, read, recap=True),
+    }
+    out = [head]
+    rest = every[MAX_ASKED:]
+    while rest:
+        part, rest = rest[:MAX_ASKED], rest[MAX_ASKED:]
+        out.append(
+            {
+                "kind": "chapter_more",
+                "chapter": chapter.title,
+                "entry": chapter.entry,
+                "part": len(out) + 1,
+                "asked": part,
+                "steps": _items(rows, part, read, recap=False),
+            }
+        )
+    return out
+
+
+def _items(
+    rows: list[dict[str, Any]], asked: list[int], read: Reader | None, *, recap: bool
+) -> list[dict[str, Any]]:
+    """頼むステップの並び。asked の関数には本文を添える。"""
+    picked = set(asked)
+    n_recap = 0
     steps = []
     for r in rows:
         item: dict[str, Any] = {
@@ -166,35 +213,26 @@ def chapter_pack(
         }
         if r.get("branch"):
             item["branch"] = r["branch"]["label"]
-        if r["status"] == EXPLAIN or r["order"] in asked:
+        if r["status"] == EXPLAIN or r["order"] in picked:
             item["exits"] = [x["text"] for x in r.get("exits", [])]
             item["branches"] = [b["label"] for b in r.get("blocks", [])]
             item["outside"] = [o["raw"] for o in r.get("outside", [])][:12]
-            src = _lines(read, r["file"], r["line"], r["line_end"]) if r["order"] in asked else None
+            src = (
+                _lines(read, r["file"], r["line"], r["line_end"]) if r["order"] in picked else None
+            )
             if src is not None:
                 item["source"] = src
         elif r["status"] in (EXPLAINED, SHARED):
             # ほかの章で説明した関数も、何をするかが分かるように中身を添える（文は頼まない）
             item["explained_in"] = r["ref"]
             item["exits"] = [x["text"] for x in r.get("exits", [])]
-            if recap < MAX_RECAP:
+            if recap and n_recap < MAX_RECAP:
                 src = _lines(read, r["file"], r["line"], r["line_end"], RECAP_LINES)
                 if src is not None:
                     item["source"] = src
-                    recap += 1
+                    n_recap += 1
         steps.append(item)
-    guards = [r["node_id"] for r in rows if r["depth"] == 1 and r.get("edge") == "depends"]
-    return {
-        "kind": "chapter",
-        "feature": part_name,
-        "chapter": chapter.title,
-        "entry": chapter.entry,
-        "entries": list(chapter.entries),
-        "guards": guards,
-        "asked": asked,
-        "asked_omitted": max(0, sum(1 for r in rows if r["status"] == EXPLAIN) - len(asked)),
-        "steps": steps,
-    }
+    return steps
 
 
 def book_pack(
@@ -271,8 +309,18 @@ def _digest_for(pack: dict[str, Any], sent: bool, version: str) -> str:
         stable["features"] = [
             {k: v for k, v in f.items() if k != "name"} for f in stable["features"]
         ]
+    if "steps" in stable and _version_no(version) >= N.STABLE_DIGEST_FROM:
+        # 章の id は章の並びの番号。並びを変えても文を使い回すため、指紋に入れない（Issue #261）
+        stable["steps"] = [
+            {k: v for k, v in st.items() if k != "explained_in"} for st in stable["steps"]
+        ]
     body = json.dumps(stable, ensure_ascii=False, sort_keys=True)
     return D.digest_of([version, "src" if sent else "map-only", _sha(body)])
+
+
+def _version_no(version: str) -> int:
+    tail = version.rsplit("-", 1)[-1]
+    return int(tail) if tail.isdigit() else 0
 
 
 def _digest(pack: dict[str, Any], sent: bool) -> str:
@@ -335,6 +383,19 @@ async def _ask(
             break
         problems = got.problems
     return got, retried
+
+
+def _more_key(repo: str, entry: str, part: int) -> str:
+    return _key(repo, f"chapter:{entry}#{part}")
+
+
+async def _all_then(jobs: list[Coroutine[Any, Any, None]], then: Callable[[], None]) -> None:
+    """章の頼みごと（章と、長い章の続き）を全部終えてから、1 章できたと数える。"""
+    results = await asyncio.gather(*jobs, return_exceptions=True)
+    for r in results:
+        if isinstance(r, BaseException):
+            raise r
+    then()
 
 
 def _labeler(pack: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
@@ -403,7 +464,6 @@ async def narrate(
             if label is not None:
                 label(payload)
             store.put(kind, key, digest, payload)  # 置き場へは await の外で 1 つずつ書く
-        done()
 
     jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
@@ -418,37 +478,42 @@ async def narrate(
         classes = {x["id"] for x in book["classes"]}
         book_known = known_for(book, known)
         jobs.append(
-            ask(
-                "book",
-                _key(repo, "book"),
-                digest,
-                P.BOOK_RULES,
-                book,
-                P.book_schema(),
-                lambda raw, final: N.check_book(raw, entries, classes, book_known, final=final),
+            _all_then(
+                [
+                    ask(
+                        "book",
+                        _key(repo, "book"),
+                        digest,
+                        P.BOOK_RULES,
+                        book,
+                        P.book_schema(),
+                        lambda raw, final: N.check_book(
+                            raw, entries, classes, book_known, final=final
+                        ),
+                    )
+                ],
+                done,
             )
         )
 
     parts = {p.id: names.get(p.id, p.name) for p in c.parts}
+    keep_more: set[str] = set()
     for ch in chapters:
         assert ch.entry is not None
-        pack = chapter_pack(ch, read, scopes, parts.get(ch.part or "", ""), course_=c)
+        packs = chapter_parts(ch, read, scopes, parts.get(ch.part or "", ""), course_=c)
+        pack = packs[0]
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
         kept = _get(store, "chapter", key, digest)
-        if kept is not None:
+        if kept is not None and "title" not in kept:
             # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
-            if "title" not in kept:
-                _labeler(pack)(kept)
-                store.put("chapter", key, digest, kept)
-            stats["reused"] += 1
-            plan["reused"] += 1
-            done()
-        elif pack["asked"]:
-            planned("chapter", key)
+            _labeler(pack)(kept)
+            store.put("chapter", key, digest, kept)
+        todo: list[Coroutine[Any, Any, None]] = []
+        if kept is None and pack["asked"]:
             want = pack["asked"]
             k = known_for(pack, known)
-            jobs.append(
+            todo.append(
                 ask(
                     "chapter",
                     key,
@@ -462,10 +527,40 @@ async def narrate(
                     _labeler(pack),
                 )
             )
-        else:
+        # 長い章の続き。全部そろって、できた章になる（Issue #261）
+        for more in packs[1:]:
+            more_key = _more_key(repo, ch.entry, more["part"])
+            keep_more.add(more_key)
+            more_digest = _digest(more, read is not None)
+            if _get(store, "chapter_more", more_key, more_digest) is not None:
+                continue
+            want = more["asked"]
+            k = known_for(more, known)
+            todo.append(
+                ask(
+                    "chapter_more",
+                    more_key,
+                    more_digest,
+                    P.MORE_RULES + "\n\n" + P.EXAMPLE_STEP,
+                    more,
+                    P.more_schema(),
+                    lambda raw, final, want=want, k=k: N.check_more(  # type: ignore[misc]
+                        raw, want, k, final=final
+                    ),
+                    _labeler(more),
+                )
+            )
+        if not todo:
+            if kept is not None:
+                stats["reused"] += 1
+                plan["reused"] += 1
             done()
+            continue
+        planned("chapter", key)
+        jobs.append(_all_then(todo, done))
     # 今の教科書に無い章（章の分け方を変える前のものなど）の解説は消す（Issue #210）
     store.prune("chapter", repo, {_key(repo, f"chapter:{ch.entry}") for ch in chapters})
+    store.prune("chapter_more", repo, keep_more)
     if on_plan is not None:
         on_plan(dict(plan))
     # 同時に CONCURRENCY まで頼む。1 つが落ちても、ほかの章は作り終えて残す。落ちたものは最後に知らせる
@@ -500,14 +595,16 @@ def written(
     wanted = _wanted(code_map, repo, read, scopes)
     done = sum(
         1
-        for kind, key, digest in wanted
-        if digest is None or _get(store, kind, key, digest) is not None
+        for parts in wanted
+        if all(_get(store, kind, key, digest) is not None for kind, key, digest in parts)
     )
     return {"done": done, "total": len(wanted)}
 
 
 _WANTED_MAX = 8
-_Wanted = list[tuple[str, str, str | None]]
+# 1 つが本の前半か機能の章 1 つ。中は（種類, 鍵, 指紋）で、全部そろえばできた数に入れる。
+# 長い章は続きも入る（Issue #261）。頼むものが無い章は空
+_Wanted = list[list[tuple[str, str, str]]]
 _wanted_seen: OrderedDict[
     tuple[int, int, str, bool], tuple[CodeMap, object, tuple[Any, ...], _Wanted]
 ]
@@ -518,7 +615,7 @@ _wanted_lock = threading.Lock()
 def _wanted(
     code_map: CodeMap, repo: str, read: Reader | None, scopes: ScopeReader | None
 ) -> _Wanted:
-    """数える物の（種類, 鍵, 指紋）。指紋が None なら頼むものが無く、できた数に入れる。"""
+    """数える物ごとの（種類, 鍵, 指紋）の並び。"""
     # 関数の中を読む役の有る無しで、章に添えるもの（出口など）が変わるので鍵に入れる
     mark = (id(code_map), id(scopes), repo, read is not None)
     snap = snapshot(code_map)
@@ -528,16 +625,22 @@ def _wanted(
             _wanted_seen.move_to_end(mark)
             return hit[3]
     c = course(code_map)
-    out: _Wanted = [
-        ("book", _key(repo, "book"), _digest(book_pack(code_map, c, read, {}), read is not None))
-    ]
+    sent = read is not None
+    out: _Wanted = [[("book", _key(repo, "book"), _digest(book_pack(code_map, c, read, {}), sent))]]
     for ch in c.chapters:
         if ch.kind != "feature":
             continue
         assert ch.entry is not None
-        pack = chapter_pack(ch, read, scopes, course_=c)
-        digest = _digest(pack, read is not None) if pack["asked"] else None
-        out.append(("chapter", _key(repo, f"chapter:{ch.entry}"), digest))
+        packs = chapter_parts(ch, read, scopes, course_=c)
+        if not packs[0]["asked"]:
+            out.append([])
+            continue
+        mine = [("chapter", _key(repo, f"chapter:{ch.entry}"), _digest(packs[0], sent))]
+        mine += [
+            ("chapter_more", _more_key(repo, ch.entry, m["part"]), _digest(m, sent))
+            for m in packs[1:]
+        ]
+        out.append(mine)
     with _wanted_lock:
         _wanted_seen[mark] = (code_map, scopes, snap, out)
         while len(_wanted_seen) > _WANTED_MAX:
@@ -555,6 +658,33 @@ _BOOK_PARTS = {
 def _first_sentence(text: str) -> str:
     head, sep, _ = text.partition("。")
     return head + sep
+
+
+def _saved_steps(
+    chapter: Chapter,
+    store: InsightStore,
+    repo: str,
+    src: Reader | None,
+    scopes: ScopeReader | None,
+    c: Course,
+) -> dict[str, Any] | None:
+    """画面に出す章の文。長い章は、残っている続きのステップの文も合わせる（Issue #261）。"""
+    assert chapter.entry is not None
+    packs = chapter_parts(chapter, src, scopes, course_=c)
+    sent = src is not None
+    saved = _shown(
+        store, "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(packs[0], sent)
+    )
+    if not saved:
+        return None
+    steps = list(saved.get("steps", []))
+    for more in packs[1:]:
+        got = _shown(
+            store, "chapter_more", _more_key(repo, chapter.entry, more["part"]), _digest(more, sent)
+        )
+        if got:
+            steps += got.get("steps", [])
+    return {**saved, "steps": steps}
 
 
 def _recaps(
@@ -587,10 +717,7 @@ def _recaps(
             texts[chapter_id] = {}
             if ref is None or ref.entry is None:
                 return texts[chapter_id]
-            pack = chapter_pack(ref, src, scopes, course_=c)
-            saved = _shown(
-                store, "chapter", _key(repo, f"chapter:{ref.entry}"), _digest(pack, src is not None)
-            )
+            saved = _saved_steps(ref, store, repo, src, scopes, c)
             if saved:
                 node_of = {x.order: x.node_id for x in ref.steps}
                 for t in saved.get("steps", []):
@@ -647,10 +774,7 @@ def attach(
     if chapter.entry is None or code_map is None:
         return view
     c = course(code_map)
-    pack = chapter_pack(chapter, src, scopes, course_=c)
-    saved = _shown(
-        store, "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(pack, src is not None)
-    )
+    saved = _saved_steps(chapter, store, repo, src, scopes, c)
     if not saved:
         return view
     texts = {s["step"]: s for s in saved.get("steps", [])}

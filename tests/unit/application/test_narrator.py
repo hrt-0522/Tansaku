@@ -104,6 +104,8 @@ class FakeNarrator:
         self.runs.append({"system": system, "task": task, "schema": schema, "prompt": prompt})
         if task["kind"] == "book":
             return book_answer(task)
+        if task["kind"] == "chapter_more":
+            return {"steps": chapter_answer(task, False)["steps"]}
         bad = self.broken_once
         self.broken_once = False
         return chapter_answer(task, bad)
@@ -190,6 +192,57 @@ def test_文は章と各ステップに_AI_の印つきで付く(code_map: CodeM
     store.set_consent(REPO, False)
     again = uc.attach(view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
     assert "ai" not in again
+
+
+def test_長い章は_頼む数の上限ごとに分けて_全部のステップに文を付ける(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1 章で頼む数（MAX_ASKED）を超えたステップも、続きとして頼む（Issue #261）。"""
+    monkeypatch.setattr(uc, "MAX_ASKED", 1)
+    uc._wanted_seen.clear()
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = FakeNarrator()
+    _narrate(code_map, model, store)
+    c = course(code_map)
+    ch = next(x for x in c.chapters if x.kind == "feature" and x.title == "POST /orders")
+    more = [r for r in model.runs if r["task"]["kind"] == "chapter_more"]
+    mine = [r for r in more if r["task"]["entry"] == ch.entry]
+    assert mine and all(len(r["task"]["asked"]) == 1 for r in mine)
+    view = {
+        "id": ch.id,
+        "kind": "feature",
+        "steps": [{"order": s.order, "status": s.status} for s in ch.steps],
+    }
+    out = uc.attach(
+        view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader(), code_map=code_map
+    )
+    explain = [s for s in out["steps"] if s["status"] == "explain"]
+    assert len(explain) > 1
+    assert all("what" in s.get("ai", {}) for s in explain)
+    # 全部そろって、できた章に数える。もう一度作っても頼み直さない
+    got = uc.written(code_map, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
+    assert got["done"] == got["total"]
+    again = FakeNarrator()
+    _narrate(code_map, again, store)
+    assert again.runs == []
+    uc._wanted_seen.clear()
+
+
+def test_長い章の続きが欠けていたら_できた章に数えない(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(uc, "MAX_ASKED", 1)
+    uc._wanted_seen.clear()
+    store = MemoryInsightStore()
+    _narrate(code_map, FakeNarrator(), store)
+    for kind, key in list(store._items):
+        if kind == "chapter_more":
+            del store._items[(kind, key)]
+            break
+    got = uc.written(code_map, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
+    assert got["done"] == got["total"] - 1
+    uc._wanted_seen.clear()
 
 
 def test_無い名前を書いたら_誤りを添えて1回頼み直す(code_map: CodeMap) -> None:
@@ -540,3 +593,12 @@ def test_作り直しの間は_前のバージョンの解説を画面に出す(
     assert NR._get(store, "chapter", "r\0chapter:e", now) is None  # 作り直す
     store.put("chapter", "r\0chapter:e", now, {"intro": "新しい解説です。"})
     assert NR._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "新しい解説です。"}
+
+
+def test_章の並びが変わって説明した章の_id_がずれても_指紋は変わらない() -> None:
+    # Issue #261：explained_in は章の並びの番号。並びを変えると、どの章も作り直しになっていた
+    pack = {"asked": [1], "steps": [{"step": 2, "status": "explained", "explained_in": "f8"}]}
+    moved = {"asked": [1], "steps": [{"step": 2, "status": "explained", "explained_in": "f7"}]}
+    assert uc._digest(pack, True) == uc._digest(moved, True)
+    # 前のバージョンの指紋は、前と同じ作り方のまま（残っている文を画面に出すため）
+    assert uc._digest_for(pack, True, "narrator-8") != uc._digest_for(moved, True, "narrator-8")

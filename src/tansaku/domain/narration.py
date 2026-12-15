@@ -19,9 +19,14 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-8"  # 頼み方を変えたら上げる。上げると作り直す
-# 作り直しが終わるまで画面に出してよい、前のバージョン（新しい順。Issue #259）。上げたら 1 つ足す
-SHOWN_WHILE_REWRITING: tuple[str, ...] = tuple(f"narrator-{i}" for i in range(7, 0, -1))
+NARRATOR_VERSION = "narrator-9"  # 頼み方を変えたら上げる。上げると作り直す
+# 作り直しが終わるまで画面に出してよい、前のバージョン（新しい順。Issue #259）。
+# 今のバージョンから自動で作る（Issue #261）
+SHOWN_WHILE_REWRITING: tuple[str, ...] = tuple(
+    f"narrator-{i}" for i in range(int(NARRATOR_VERSION.rsplit("-", 1)[1]) - 1, 0, -1)
+)
+# このバージョンから、指紋に章の id（並びの番号）を入れない（Issue #261）
+STABLE_DIGEST_FROM = 9
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
@@ -89,6 +94,9 @@ CHAPTER_SPEC = Obj(
         "questions": List(Obj({"q": Text(200), "a": Text(500)}), 3),
     }
 )
+
+# 長い章の続き（Issue #261）。ステップの文だけを頼む
+MORE_SPEC = Obj({"steps": CHAPTER_SPEC.fields["steps"]})
 
 BOOK_SPEC = Obj(
     {
@@ -253,7 +261,18 @@ def _check(
 
 def check_chapter(raw: Any, asked: Sequence[int], known: set[str], *, final: bool) -> Checked:
     """機能の章の文。asked は説明を頼んだステップの番号。どれにも 1 つずつ答える。"""
-    got = _check(raw, CHAPTER_SPEC, known, {"steps": set(asked)}, final=final)
+    return _check_steps(raw, CHAPTER_SPEC, asked, known, final=final)
+
+
+def check_more(raw: Any, asked: Sequence[int], known: set[str], *, final: bool) -> Checked:
+    """長い章の続きの文（ステップだけ。Issue #261）。決まりは章のステップと同じ。"""
+    return _check_steps(raw, MORE_SPEC, asked, known, final=final)
+
+
+def _check_steps(
+    raw: Any, spec: Obj, asked: Sequence[int], known: set[str], *, final: bool
+) -> Checked:
+    got = _check(raw, spec, known, {"steps": set(asked)}, final=final)
     items = raw.get("steps") if isinstance(raw, dict) else None
     seen = [s.get("step") for s in items if isinstance(s, dict)] if isinstance(items, list) else []
     missing = [n for n in asked if n not in seen]
