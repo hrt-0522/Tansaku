@@ -215,22 +215,38 @@ def _add_definitions(
     if read is None or code_map is None:
         return
     picked = set(asked)
-    ids: list[str] = []
+    found: dict[str, str | None] = {}  # id → 別名なら文。クラスなら None（あとで本文を読む）
+    via: dict[str, str] = {}  # 親クラス・別名の印（Issue #270）
     for r in rows:
         if r["order"] not in picked:
             continue
         body = _lines(read, r["file"], r["line"], r["line_end"])
         if body is None:
             continue
-        for cid in defs.used_classes(code_map, r["node_id"], _LINE_NO.sub("", body)):
-            if cid not in ids:
-                ids.append(cid)
+        plain = _LINE_NO.sub("", body)
+        for aid, text in defs.used_aliases(code_map, r["node_id"], plain, read):
+            found.setdefault(aid, text)
+            via.setdefault(aid, "alias")
+        for cid in defs.used_classes(code_map, r["node_id"], plain):
+            if cid in found:
+                continue
+            found[cid] = None
+            for base in defs.bases_of(code_map, cid, read):
+                if base not in found:
+                    found[base] = None
+                    via[base] = "base"
+    ids = list(found)
     items = []
-    for cid in ids[:MAX_DEFS]:
-        span = defs.class_span(code_map, cid)
-        src = _lines(read, *span, DEF_LINES) if span is not None else None
-        if src is not None:
-            items.append({"id": cid, "source": src})
+    for did in ids[:MAX_DEFS]:
+        shown = found[did]
+        if shown is None:
+            span = defs.class_span(code_map, did)
+            shown = _lines(read, *span, DEF_LINES) if span is not None else None
+        if shown is not None:
+            item = {"id": did, "source": shown}
+            if did in via:
+                item["via"] = via[did]
+            items.append(item)
     pack["definitions"] = items
     if len(ids) > MAX_DEFS:
         pack["definitions_omitted"] = len(ids) - MAX_DEFS
@@ -365,6 +381,9 @@ def _digest_for(
 ) -> str:
     # 機能の名前（AI が後から付け直すもの）は指紋に入れない。名前が変わっても章の文は使い回す
     stable = {k: v for k, v in pack.items() if k != "feature"}
+    if _version_no(version) == 10 and "definitions" in stable:
+        # 親クラス・型の別名（Issue #270）は narrator-11 から
+        stable["definitions"] = [d for d in stable["definitions"] if "via" not in d]
     if _version_no(version) < 10:
         # 使う定義（Issue #267）は narrator-10 から。前のバージョンの指紋は前の材料のまま
         stable.pop("definitions", None)

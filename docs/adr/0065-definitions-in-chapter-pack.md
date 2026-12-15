@@ -26,3 +26,12 @@ meta: 2026-12-15・Issue #267
 
 template の 34 章で、1 章に平均 1.5 個の定義が添わる（例：POST /users/signup に UserRegister・UserCreate・User）。
 型の別名（`SessionDep` など、Annotated で作ったもの）は、まだ結ばない。
+
+## 追記（Issue #270）
+
+実物を見て、2 つ足した。narrator-11 に上げる。narrator-10 の指紋は、足す前の材料（`via` の付かない定義だけ）で作る。
+
+- 親クラス：渡すクラスの `class X(A, B)` の A・B を、そのクラスのモジュールから見える名前で結び、3 段までたどる（`via: base`）。`UserCreate(UserBase)` の email は `UserBase` にある
+- 型の別名：import した名前が地図の点でなく、モジュールの上の段の代入なら、その文（8 行まで）を渡す（`via: alias`）。例：`SessionDep = Annotated[Session, Depends(get_db)]`
+
+template の「POST /users/signup」の章には、`SessionDep`・`UserRegister`・`UserCreate`・`UserBase`・`User` が添わる。
