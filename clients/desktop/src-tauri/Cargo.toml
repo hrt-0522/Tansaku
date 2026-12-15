@@ -3,6 +3,7 @@ name = "tansaku-desktop"
 version = "0.0.1"
 description = "Tansaku Desktop：Engine を起こし、画面を窓に出す（ADR 0056）"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [build-dependencies]
