@@ -19,7 +19,7 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-8"  # 頼み方を変えたら上げる。上げると作り直す
+NARRATOR_VERSION = "narrator-7"  # 頼み方を変えたら上げる。上げると作り直す
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
