@@ -19,9 +19,9 @@ from typing import Any
 
 from tansaku.domain.insight import _JA, unknown_terms
 
-NARRATOR_VERSION = "narrator-7"  # 頼み方を変えたら上げる。上げると作り直す
-# 今のバージョンと同じに読んでよい、別のバージョン（一度 narrator-8 で作り直した章。Issue #255）
-ALSO_READABLE: tuple[str, ...] = ("narrator-8",)
+NARRATOR_VERSION = "narrator-8"  # 頼み方を変えたら上げる。上げると作り直す
+# 作り直しが終わるまで画面に出してよい、前のバージョン（新しい順。Issue #259）。上げたら 1 つ足す
+SHOWN_WHILE_REWRITING: tuple[str, ...] = tuple(f"narrator-{i}" for i in range(7, 0, -1))
 
 # 作りの話（読む人に関係ない）と、口語。どちらも書かせない
 IMPLEMENTATION_WORDS = (
