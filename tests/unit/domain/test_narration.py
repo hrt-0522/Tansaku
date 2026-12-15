@@ -214,3 +214,9 @@ def test_囲んだコードの中の名前は_名前の確かめに入れない(
 def test_Known_はソースに出てくる名前も知っている() -> None:
     k = N.Known({"a"}, SOURCE)
     assert "a" in k and "Order" in k and "ghost" not in k
+
+
+def test_頼み方のバージョンは_保存済みの解説と同じ_narrator_7() -> None:
+    # 上げると、作り直しが終わるまで今の章の解説が出なくなる（Issue #255）。
+    # 上げるのは、作り直しの間も前の解説を出せるようになってから。
+    assert N.NARRATOR_VERSION == "narrator-7"
