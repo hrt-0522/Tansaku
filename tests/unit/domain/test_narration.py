@@ -216,7 +216,6 @@ def test_Known_はソースに出てくる名前も知っている() -> None:
     assert "a" in k and "Order" in k and "ghost" not in k
 
 
-def test_頼み方のバージョンは_保存済みの解説と同じ_narrator_7() -> None:
-    # 上げると、作り直しが終わるまで今の章の解説が出なくなる（Issue #255）。
-    # 上げるのは、作り直しの間も前の解説を出せるようになってから。
-    assert N.NARRATOR_VERSION == "narrator-7"
+def test_前のバージョンは_今のバージョンより前のものをすべて持つ() -> None:
+    assert N.NARRATOR_VERSION == "narrator-8"
+    assert N.SHOWN_WHILE_REWRITING == tuple(f"narrator-{i}" for i in range(7, 0, -1))

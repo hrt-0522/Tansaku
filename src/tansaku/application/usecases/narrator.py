@@ -260,8 +260,8 @@ def book_pack(
     return pack
 
 
-# 今のバージョンの指紋 → 読んでもよい別のバージョンの指紋（Issue #255）
-_ALIAS: dict[str, tuple[str, ...]] = {}
+# 今のバージョンの指紋 → 前のバージョンの指紋（新しい順。Issue #259）
+_OLDER: dict[str, tuple[str, ...]] = {}
 
 
 def _digest_for(pack: dict[str, Any], sent: bool, version: str) -> str:
@@ -277,18 +277,23 @@ def _digest_for(pack: dict[str, Any], sent: bool, version: str) -> str:
 
 def _digest(pack: dict[str, Any], sent: bool) -> str:
     now = _digest_for(pack, sent, N.NARRATOR_VERSION)
-    if N.ALSO_READABLE:
-        _ALIAS[now] = tuple(_digest_for(pack, sent, v) for v in N.ALSO_READABLE)
+    if now not in _OLDER:
+        _OLDER[now] = tuple(_digest_for(pack, sent, v) for v in N.SHOWN_WHILE_REWRITING)
     return now
 
 
 def _get(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
-    """保存した文。今のバージョンで無ければ、読んでもよい別のバージョンのものを返す（Issue #255）。"""
+    """今のバージョンで書いた文。無ければ作り直す。"""
+    return store.get(kind, key, digest)
+
+
+def _shown(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
+    """画面に出す文。作り直しが終わるまでは、前のバージョンで書いた文を出す（Issue #259）。"""
     got = store.get(kind, key, digest)
-    for alt in _ALIAS.get(digest, ()):
+    for old in _OLDER.get(digest, ()):
         if got is not None:
             break
-        got = store.get(kind, key, alt)
+        got = store.get(kind, key, old)
     return got
 
 
@@ -583,7 +588,7 @@ def _recaps(
             if ref is None or ref.entry is None:
                 return texts[chapter_id]
             pack = chapter_pack(ref, src, scopes, course_=c)
-            saved = _get(
+            saved = _shown(
                 store, "chapter", _key(repo, f"chapter:{ref.entry}"), _digest(pack, src is not None)
             )
             if saved:
@@ -622,7 +627,7 @@ def attach(
         if code_map is None:
             return view
         c = course(code_map)
-        saved = _get(
+        saved = _shown(
             store,
             "book",
             _key(repo, "book"),
@@ -643,7 +648,7 @@ def attach(
         return view
     c = course(code_map)
     pack = chapter_pack(chapter, src, scopes, course_=c)
-    saved = _get(
+    saved = _shown(
         store, "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(pack, src is not None)
     )
     if not saved:

@@ -525,15 +525,18 @@ def test_Python_の組み込みの名前は_本当にある名前とみなす() 
     assert "ghost" not in known
 
 
-def test_narrator_8_で書いた解説も_そのまま読める() -> None:
-    # Issue #255：一度 narrator-8 で作り直した章も、戻したあとで消えないようにする
+def test_作り直しの間は_前のバージョンの解説を画面に出す() -> None:
+    # Issue #255・#259：頼み方のバージョンを上げても、画面の解説は消さない。作り直しはする
     from tansaku.adapters.store.memory import MemoryInsightStore
     from tansaku.application.usecases import narrator as NR
 
     store = MemoryInsightStore()
     pack = {"asked": [1], "steps": []}
-    old = NR._digest_for(pack, True, "narrator-8")
+    old = NR._digest_for(pack, True, "narrator-7")
     store.put("chapter", "r\0chapter:e", old, {"intro": "前の解説です。"})
     now = NR._digest(pack, True)
     assert now != old
-    assert NR._get(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
+    assert NR._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "前の解説です。"}
+    assert NR._get(store, "chapter", "r\0chapter:e", now) is None  # 作り直す
+    store.put("chapter", "r\0chapter:e", now, {"intro": "新しい解説です。"})
+    assert NR._shown(store, "chapter", "r\0chapter:e", now) == {"intro": "新しい解説です。"}
