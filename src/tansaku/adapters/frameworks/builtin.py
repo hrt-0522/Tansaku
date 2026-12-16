@@ -67,6 +67,11 @@ def _kw(call: Call, key: str) -> Expr | None:
 class FastAPIAdapter(_Adapter):
     name = "fastapi"
 
+    def prepare(self, facts: list[ModuleFacts], r: Resolver) -> None:
+        for module in ("fastapi", "fastapi.exceptions", "starlette.exceptions"):
+            for name in ("HTTPException", "WebSocketException"):
+                r.exception_classes.add(f"{module}.{name}")
+
     def _router_key(self, r: Resolver, expr: Expr, scope: str) -> str | None:
         """ルーターの変数を、どこで作られたかの名前（モジュール.変数）にそろえる。"""
         if isinstance(expr, Name):
@@ -140,7 +145,7 @@ class FastAPIAdapter(_Adapter):
             for d in m.defs:
                 if d.kind != "function":
                     continue
-                for dec in d.decorators:
+                for pos, dec in enumerate(d.decorators):
                     if not (
                         isinstance(dec, Call)
                         and isinstance(dec.func, Attr)
@@ -150,6 +155,10 @@ class FastAPIAdapter(_Adapter):
                     base = r.resolve_expr(dec.func.base, d.parent)
                     if not _fastapi_obj(base, _APP_TYPES, instance=True):
                         continue
+                    if pos in d.response_models:
+                        edges.append(
+                            r.type_edge(d, d.response_models[pos], EdgeKind.RESPONSE_MODEL)
+                        )
                     kw_path = _kw(dec, "path")
                     path = (
                         dec.args[0].value

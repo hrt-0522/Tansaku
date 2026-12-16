@@ -17,7 +17,7 @@ from tansaku.application.ports import (
 from tansaku.domain.map import CodeMap, MapKey, check_map
 from tansaku.languages.python.resolver import Resolver
 
-SCHEMA_VERSION = 2  # 2：外のつながりに target を足した
+SCHEMA_VERSION = 3  # 3：戻り値の型注釈・response_model・raise のつながりを足した
 """地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""
 
 

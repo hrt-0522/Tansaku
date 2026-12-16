@@ -32,7 +32,7 @@ export function IoView(props: Props) {
     return (
       <EntryPicker mapId={props.mapId} title="入出力と依存関係" what="機能" onPick={props.onPick}>
         <p className="muted">
-          入口を 1 つ選ぶと、その機能が受け取るもの（引数・依存）、通るモジュール（層ごと）、頼る外のライブラリを出します。
+          入口を 1 つ選ぶと、その機能が受け取るもの（引数・依存）、通るモジュール（層ごと）、頼る外のライブラリ、戻り値の型注釈や例外の記述を出します。
           流れを読んだあとに見ると、その機能の境目がわかります。
         </p>
       </EntryPicker>
@@ -57,7 +57,6 @@ function IoBody({ mapId, entry, onFlow, onClear }: Props & { entry: string }) {
       </div>
       <p className="read-lead">この機能に何が入ってきて、どこを通り、何に頼るか（機能の境目）を、上から順に見ます。</p>
       <TermList keys={["entry", "body", "inject", "module", "layer", "reach", "external", "unresolved"]} />
-      <p className="small muted">返すもの・投げる例外は、まだここには出ません。ソースで確かめてください。</p>
       <Status s={s}>{(io) => <IoBodyView io={io} />}</Status>
     </div>
   );
@@ -65,6 +64,7 @@ function IoBody({ mapId, entry, onFlow, onClear }: Props & { entry: string }) {
 
 // ① 受け取るもの → ② 通るモジュール（層の順）→ ③ 外のライブラリ の順に、1 本の流れで出す（Issue #133）
 function IoBodyView({ io }: { io: Io }) {
+  const outputs = io.outputs ?? [];
   const byLayer = ORDER.map((ly) => ({ ly, mods: io.modules.filter((m) => m.layer === ly) }))
     .concat([{ ly: "other", mods: io.modules.filter((m) => !ORDER.includes(m.layer)) }])
     .filter((g) => g.mods.length > 0);
@@ -121,9 +121,27 @@ function IoBodyView({ io }: { io: Io }) {
         ))}
         {io.unresolved > 0 && <p className="small muted">結べないつながり {io.unresolved} 本（流れの画面で見られます）</p>}
       </section>
+      <section className="read-sec">
+        <h2>④ 返すものと例外 <span className="small muted">{outputs.length}</span></h2>
+        <p className="small muted">
+          入口自身の型宣言と raise の記述です。実際に返る値の型や、例外が呼び出し元まで届くかは分かりません。
+        </p>
+        {outputs.length === 0 && <p className="small muted">この入口には表示できる記録がありません。</p>}
+        <ul className="read-rows">
+          {outputs.map((o, i) => (
+            <li key={i}>
+              <span className="pill">{OUTPUT_LABEL[o.kind]}</span>
+              <span className="mono grow">{o.raw}</span>
+              <Loc file={io.entry.file} line={o.line} />
+            </li>
+          ))}
+        </ul>
+      </section>
     </>
   );
 }
+
+const OUTPUT_LABEL = { returns: "戻り値の型注釈", response_model: "response_model", raises: "raise" };
 
 function External({ x }: { x: ExternalUse }) {
   const [all, setAll] = useState(false);

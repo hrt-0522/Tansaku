@@ -101,7 +101,8 @@ export type Received = {
 };
 export type ModuleUse = { module: string; layer: string; functions: number; file: string | null };
 export type ExternalUse = { package: string; calls: number; names: string[] };
-export type IoView = { entry: NodeInfo; receives: Received[]; modules: ModuleUse[]; externals: ExternalUse[]; unresolved: number };
+export type EntryOutput = { kind: "returns" | "response_model" | "raises"; raw: string; line: number };
+export type IoView = { entry: NodeInfo; outputs?: EntryOutput[]; receives: Received[]; modules: ModuleUse[]; externals: ExternalUse[]; unresolved: number };
 
 export type Folder = {
   path: string;

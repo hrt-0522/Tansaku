@@ -73,6 +73,13 @@ class Other:
 Expr = Name | Attr | Call | Subscript | Str | Concat | DictLit | Lit | Ann | Elem | Other
 
 
+@dataclass(frozen=True)
+class TypeFact:
+    text: str
+    line: int
+    name: Expr | None  # 単独の名前か修飾名だけを結ぶ。複合型の一部を全体とみなさない
+
+
 @dataclass
 class DefFact:
     qualname: str
@@ -88,6 +95,8 @@ class DefFact:
     returns: Expr | None = None  # 戻り値の型注釈
     signature_calls: list[Call] = field(default_factory=list)  # 既定値・型注釈の中の呼び出し
     redefines: str | None = None  # 同じ名前で定義し直したとき、最初の定義の qualname
+    return_annotation: TypeFact | None = None
+    response_models: dict[int, TypeFact] = field(default_factory=dict)  # デコレーターの位置ごと
 
 
 @dataclass
@@ -135,3 +144,4 @@ class ModuleFacts:
     calls: list[CallFact] = field(default_factory=list)
     assigns: list[AssignFact] = field(default_factory=list)
     refs: list[RefFact] = field(default_factory=list)
+    raises: list[RefFact] = field(default_factory=list)
