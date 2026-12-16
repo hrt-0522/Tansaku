@@ -28,6 +28,7 @@ test("受け取るもの・頼るモジュール・外のライブラリを出�
   const spy = vi.spyOn(api, "io").mockResolvedValue(io);
   render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} />);
   expect(await screen.findByText("UserIn")).toBeInTheDocument();
+  expect(screen.getByText("この入口には表示できる記録がありません。")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "本文の形" })).toBeInTheDocument();
   expect(screen.getByText("Depends()")).toBeInTheDocument();
   expect(screen.getAllByText("結べない")[0]).toBeInTheDocument();
@@ -82,4 +83,21 @@ test("入口を変えるで、一覧に戻る", async () => {
   render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} onClear={clear} />);
   await userEvent.click(await screen.findByRole("button", { name: "入口を変える" }));
   expect(clear).toHaveBeenCalled();
+});
+
+test("入口の戻り値注釈・response_model・明示した例外を元の行と出す", async () => {
+  vi.spyOn(api, "io").mockResolvedValue({
+    ...io,
+    outputs: [
+      { kind: "response_model", raw: "Public", line: 2 },
+      { kind: "returns", raw: "User | None", line: 3 },
+      { kind: "raises", raw: "errors.Missing", line: 7 },
+    ],
+  });
+  render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} />);
+  await screen.findByText("UserIn");
+  for (const text of ["response_model", "Public", "戻り値の型注釈", "User | None", "raise", "errors.Missing"]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  expect(screen.getByText(/a.py:7/)).toBeInTheDocument();
 });

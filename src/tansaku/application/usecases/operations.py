@@ -140,6 +140,7 @@ def io_view(code_map: CodeMap, entry: str) -> dict[str, Any]:
     by_id = {n.id: n for n in code_map.nodes}
     return {
         "entry": _node(by_id[entry]),
+        "outputs": [{"kind": str(e.kind), "raw": e.raw, "line": e.line} for e in io.outputs],
         "receives": [
             {
                 "kind": r.kind,

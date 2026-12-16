@@ -153,6 +153,7 @@ def test_入出力と依存(client: TestClient, map_id: str) -> None:
     res = client.get(f"/api/maps/{map_id}/io", params={"entry": f"{M}.main.create_order"})
     assert res.status_code == 200
     assert res.json()["receives"][0]["id"] == f"{M}.db.get_db"
+    assert res.json()["outputs"] == []
 
 
 def test_無い入口の入出力は_404(client: TestClient, map_id: str) -> None:

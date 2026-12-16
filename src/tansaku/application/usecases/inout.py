@@ -5,7 +5,7 @@
 - 外のライブラリ：届く関数から出る外のつながりを、指す名前の一番上でまとめる
 - 結べないつながりは数を返す（黙って落とさない）
 
-返すもの・投げる例外は、まだ地図に無い（Issue #81）。
+- 入口自身に書かれた戻り値の型注釈・response_model・raise を行順に出す
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ class EntryIO:
     modules: list[ModuleUse]
     externals: list[ExternalUse]
     unresolved: int
+    outputs: list[Edge]
 
 
 def entry_io(code_map: CodeMap, entry: str) -> EntryIO:
@@ -66,6 +67,14 @@ def entry_io(code_map: CodeMap, entry: str) -> EntryIO:
     return EntryIO(
         entry=entry,
         receives=_receives(out, entry),
+        outputs=sorted(
+            (
+                e
+                for e in out[entry]
+                if e.kind in (EdgeKind.RETURNS, EdgeKind.RESPONSE_MODEL, EdgeKind.RAISES) and e.raw
+            ),
+            key=lambda e: e.line,
+        ),
         modules=_modules(code_map, reached, by_id),
         externals=_externals(out, reached),
         unresolved=sum(

@@ -38,9 +38,15 @@ from tansaku.languages.python.facts import (
     Name,
     Str,
     Subscript,
+    TypeFact,
 )
 
 _BUILTINS = set(dir(builtins))
+_BUILTIN_EXCEPTIONS = {
+    f"builtins.{name}"
+    for name, obj in vars(builtins).items()
+    if isinstance(obj, type) and issubclass(obj, BaseException)
+}
 _MAX_DEPTH = 25
 # 要素の型を 1 つ目の引数に持つ入れ物
 _CONTAINERS = frozenset(
@@ -135,6 +141,8 @@ class Resolver:
     roots: set[str] = field(default_factory=set)
     # フレームワークのアダプターが教える引数の型（pytest の fixture など）。(関数, 引数) → R
     param_hints: dict[tuple[str, str], R] = field(default_factory=dict)
+    # 外の関数の戻り値を例外クラスと誤認しないよう、分かるクラス名だけを使う。
+    exception_classes: set[str] = field(default_factory=_BUILTIN_EXCEPTIONS.copy)
     _subs: dict[str, set[str]] | None = None
     _impls: dict[str, list[str]] = field(default_factory=dict)
 
@@ -710,6 +718,13 @@ class Resolver:
                     out.append((m.id, "protocol"))
         return sorted(set(out))
 
+    def type_edge(self, d: DefFact, fact: TypeFact, kind: EdgeKind) -> Edge:
+        if fact.name is not None:
+            r = self.resolve_expr(fact.name, d.parent)
+            if r.kind == "external" or (r.kind == "node" and self.is_class(r.id)):
+                return self.edges_for(d.qualname, r, kind, fact.text, fact.line)[0]
+        return Edge(d.qualname, None, kind, UNRESOLVED, "annotation", fact.text, fact.line)
+
     def build_graph(self) -> Graph:
         g = Graph()
         for m in self.modules.values():
@@ -731,6 +746,8 @@ class Resolver:
                 g.edges.append(
                     Edge(d.parent, d.qualname, CONTAINS, RESOLVED, None, None, d.line_start)
                 )
+                if d.return_annotation is not None:
+                    g.edges.append(self.type_edge(d, d.return_annotation, EdgeKind.RETURNS))
                 if d.redefines is not None:
                     # 名前はどの定義も指しうる（分岐の中の定義など）。最初の定義から結んで落とさない
                     g.edges.append(
@@ -766,6 +783,14 @@ class Resolver:
                 g.edges.append(self._import_edge(m.module, imp))
             for c in m.calls:
                 g.edges += self.callee_edges(c.scope, c.call, c.text, c.line)
+            for raised in m.raises:
+                r = self.resolve_expr(raised.expr, raised.scope)
+                if (r.kind == "node" and self.is_class(r.id)) or (
+                    r.kind == "external" and r.id in self.exception_classes
+                ):
+                    g.edges += self.edges_for(
+                        raised.scope, r, EdgeKind.RAISES, expr_text(raised.expr), raised.line
+                    )
             for ref in m.refs:
                 r = self.resolve_expr(ref.expr, ref.scope)
                 if r.kind == "node" and r.id in self.defs:  # 関数もクラスも、値として渡せる
