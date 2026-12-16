@@ -23,7 +23,7 @@ meta:
 | 項目 | 意味 |
 |---|---|
 | src・dst | 出る点と指す点。結べない・外のときは dst が空 |
-| kind | `contains`・`imports`・`calls`・`references`・`decorated_by`・`depends` |
+| kind | `contains`・`imports`・`calls`・`references`・`decorated_by`・`depends`・`returns`・`response_model`・`raises` |
 | status | `resolved`・`candidate`・`unresolved`・`external`（[ADR 0007](../adr/0007-edge-status.md)） |
 | reason | なぜその状態か（`getattr`・`dict_dispatch`・`inherited`・`super`・`llm` など）。定義し直しは、最初の定義から 2 つ目からの定義への `depends`・`resolved`・`redefinition` |
 | raw・line | 元の書き方と行（結べないつながりを見せるため） |
@@ -32,6 +32,12 @@ meta:
 | confidence | 確からしさ：`high`・`medium`・`low`（LLM が足したときに要る） |
 
 候補は、1 つの候補を 1 本のつながりにする。同じ呼び出しに候補が 3 つあれば、3 本になる。
+
+### 入口の宣言と例外（#81）
+
+- `returns` は関数の戻り値の型注釈、`response_model` は FastAPI のルートごとの明示的な指定。名前・修飾名・添字・和型・文字列・`None` などの表記と行を残す。単独のクラス名なら結び、複合型などは全体の表記を `raw` に残す（`unresolved`、理由 `annotation`）。動的な呼び出しを含む型式は扱わない
+- `raises` は `raise Error` や `raise pkg.Error(...)` と書いた場所からクラスへ結ぶ。引数や `from` の原因は含めない。外部は組み込み例外と FastAPI・Starlette の `HTTPException`・`WebSocketException` に限る。クラスと分からない式や裸の `raise` は対象外
+- これらは呼び出しの流れや依存の集計に含めない。捕捉される例外も記述として残す。実際の戻り値の型や例外の伝播は推測しない
 
 ## 3. 入口（EntryPoint）
 
@@ -102,6 +108,6 @@ SELECT c.title, p.n, p.text FROM insight_chapter_pitfalls p JOIN insight_chapter
 ## 7. 地図の鍵と版
 
 - 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
-- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 2（外のつながりに `target` を足した。[ADR 0038](../adr/0038-entry-io-from-map.md)）
+- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 3（入口の宣言と例外を追加）。版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
 - コミットの欄には、ワークスペースの中身の指紋（読む役が開くファイルの相対パスと中身の sha256）を入れる。リポジトリの欄は出どころにする（手元は元のフォルダの絶対パス、Git は `git:<ホスト>/<パス>`。[ADR 0041](../adr/0041-workspace-copy.md)）。同じ鍵の地図があれば作り直さず使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
 - 残す期間は、置き場の詳細設計で決める

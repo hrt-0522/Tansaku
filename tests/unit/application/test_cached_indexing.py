@@ -78,5 +78,5 @@ def test_指紋は場所に寄らず中身で決まる(repo: Path, tmp_path: Pat
     assert len(snap.fingerprint(repo)) == 64
 
 
-def test_形の版は2_外のつながりに_target_を足した() -> None:
-    assert SCHEMA_VERSION == 2
+def test_形の版は3_戻り値と例外のつながりを足した() -> None:
+    assert SCHEMA_VERSION == 3

@@ -15,6 +15,9 @@ class NodeKind(StrEnum):
 
 class EdgeKind(StrEnum):
     CONTAINS = "contains"  # 親 → 子（モジュール → 関数、クラス → メソッド、関数 → 中の関数）
+    RETURNS = "returns"
+    RESPONSE_MODEL = "response_model"
+    RAISES = "raises"
     IMPORTS = "imports"
     CALLS = "calls"
     REFERENCES = "references"  # 呼ばずに値として使う（辞書に入れる・引数で渡す）

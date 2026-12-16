@@ -27,6 +27,7 @@ from tansaku.languages.python.facts import (
     RefFact,
     Str,
     Subscript,
+    TypeFact,
 )
 from tansaku.languages.python.layout import (
     PROJECT_MARKERS,
@@ -146,6 +147,59 @@ def to_expr(node: Node | None) -> Expr:
     return Other(_text(node)[:80])
 
 
+def _static_type(node: Node) -> bool:
+    """型として書かれた名前・添字・和型だけを残す。式を評価しない。"""
+    if node.type in ("identifier", "none", "ellipsis"):
+        return True
+    if node.type == "string":
+        return not any(c.type == "interpolation" for c in node.named_children)
+    if node.type == "binary_operator":
+        if _text(node.child_by_field_name("operator")) != "|":
+            return False
+    elif node.type not in (
+        "type",
+        "attribute",
+        "generic_type",
+        "type_parameter",
+        "subscript",
+        "union_type",
+        "parenthesized_expression",
+    ):
+        return False
+    return all(_static_type(c) for c in node.named_children if c.type != "comment")
+
+
+def _type_fact(node: Node) -> TypeFact | None:
+    if node.has_error or not _static_type(node):
+        return None
+    inner = node
+    while inner.type in ("type", "parenthesized_expression") and inner.named_child_count == 1:
+        inner = inner.named_children[0]
+    name = to_expr(inner) if inner.type in ("identifier", "attribute") else None
+    return TypeFact(_text(node), node.start_point[0] + 1, name)
+
+
+def _raised_name(node: Node) -> Expr | None:
+    if node.has_error or not node.named_children:
+        return None
+    # to_expr は和型などを簡略化するため、先に元の構文を確かめる。
+    target = node.named_children[0]
+    while target.type == "parenthesized_expression" and target.named_child_count == 1:
+        target = target.named_children[0]
+    if target.type == "call":
+        func = target.child_by_field_name("function")
+        if func is None:
+            return None
+        target = func
+    base = target
+    while base.type == "attribute":
+        obj = base.child_by_field_name("object")
+        if obj is None:
+            return None
+        base = obj
+    return to_expr(target) if base.type == "identifier" else None
+
+
 def _is_main_guard(cond: Node | None) -> bool:
     if cond is None:
         return False
@@ -228,6 +282,12 @@ class _Visitor:
             expr_node = dec.named_children[0] if dec.named_children else None
             d.decorators.append(to_expr(expr_node))
             if expr_node is not None:
+                args = expr_node.child_by_field_name("arguments")
+                for arg in args.named_children if args is not None else []:
+                    if _text(arg.child_by_field_name("name")) == "response_model":
+                        value = arg.child_by_field_name("value")
+                        if value is not None and (model := _type_fact(value)):
+                            d.response_models[len(d.decorators) - 1] = model
                 # デコレーターの式は定義の外の段（scope）で評価される
                 self.visit(expr_node, scope, skip_ref=True)
                 self._collect_calls(expr_node, d.signature_calls)
@@ -258,6 +318,7 @@ class _Visitor:
             ret = node.child_by_field_name("return_type")
             if ret is not None:
                 d.returns = to_expr(ret)
+                d.return_annotation = _type_fact(ret)
         self.f.defs.append(d)
         body = node.child_by_field_name("body")
         if body is not None:
@@ -284,6 +345,9 @@ class _Visitor:
             if inner is not None:
                 self.definition(inner, scope, decs)
             return
+        if t == "raise_statement" and (name := _raised_name(node)):
+            self.f.raises.append(RefFact(scope, name, line))
+            # 通常の走査も続け、例外の生成や引数の呼び出しを従来どおり残す
         if t == "import_statement":
             self.import_stmt(node, scope)
             return
