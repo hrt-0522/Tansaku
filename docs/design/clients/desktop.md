@@ -102,7 +102,9 @@ uv run --project tools/desktop_build desktop-build scan      # .app に秘密の
 - それでも混ざらないように、`build` の最後と `install` の前に、.app の中のファイルを全部読んで確かめる（Issue #247）。探すのは、Anthropic のキー・setup token、GitHub のトークン、AWS のアクセスキー、秘密鍵の形と、入ってはいけないファイル（`.env`・`engine.json`・`maps.duckdb`・`workspaces`・`.netrc`・ssh の鍵・`.claude` など）。見つけたら止め、場所と種類だけを出す（値は出さない）
 
 - `build` の順番：画面を作る → Engine を PyInstaller でフォルダの形にまとめる（`build/desktop/`）→ `src-tauri/engine/` に置き換える → アイコンが無ければ作る → まとめた Engine を一時の置き場で起こして確かめる → Tauri で `.app` を作る。順番は `tools/desktop_build/tests/` で確かめる
-- まとめた Engine は大きい（Linux で試して 700 MB ほど。Agent SDK が持つ `claude` が 300 MB、pyarrow が 300 MB）。小さくするのはあとで
+- Engine には Agent SDK の実行ファイル `claude` を同梱する。利用者が Claude CLI を別にインストールする必要はない。開発用の `mypy`・`pytest`・`_pytest` は除く
+- 地図の一括保存には引き続き PyArrow を使う。[専用フック](../../../tools/desktop_build/hooks/hook-pyarrow.py) で全モジュールとデータの一括収集をやめ、`pyarrow.lib` から必要な共有ライブラリをたどる。PyArrow の使い方や版を変えたら、まとめた Engine で地図を登録し、再起動して読み直すところまで確かめる（`check` だけでは保存を試さない）
+- Linux x86_64（Python 3.13.5、PyInstaller 6.22.3）で同じ画面を使い、`build/desktop/dist/tansaku-engine/` の通常ファイルの合計を比べると、759.4 MB から 562.5 MB に減った（1 MB は 100 万バイト）。Mac の `.app` の容量と `desktop-build check` は Mac で別に確かめる（#242）
 
 - 要るもの：Rust（rustup）、Node 22、uv、Xcode のコマンドラインツール
 - できた `Tansaku.app` を `/Applications` に入れる。今の常駐サーバーからの移り方は [運用の手順](../../operations/runbook.md)

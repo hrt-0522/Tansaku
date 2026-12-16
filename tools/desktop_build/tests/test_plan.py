@@ -1,5 +1,6 @@
 """Desktop の .app を作る手順の順番と中身（ADR 0056）。"""
 
+import runpy
 from pathlib import Path
 
 from desktop_build.plan import ENGINE_NAME, build_plan, check_plan, install_plan
@@ -67,3 +68,20 @@ def test_入れるときは前のものを消してから_Applications_に写す
         ["rm", "-rf", "/Applications/Tansaku.app"],
         ["ditto", str(app), "/Applications/Tansaku.app"],
     ]
+
+
+def test_Engine_に開発用の型検査とテストの道具を入れない() -> None:
+    argv = build_plan(ROOT, have_icons=True)[1].argv
+    excluded = {argv[i + 1] for i, arg in enumerate(argv) if arg == "--exclude-module"}
+    assert {"mypy", "pytest", "_pytest"} <= excluded
+    assert not excluded.intersection({"claude_agent_sdk", "duckdb", "tree_sitter_python"})
+
+
+def test_Engine_は_PyArrow_を全収集しないフックを使う() -> None:
+    argv = build_plan(ROOT, have_icons=True)[1].argv
+    hooks = Path(argv[argv.index("--additional-hooks-dir") + 1])
+    assert hooks == ROOT / "tools/desktop_build/hooks"
+    hook = runpy.run_path(str(Path(__file__).parents[1] / "hooks/hook-pyarrow.py"))
+    assert hook["hiddenimports"] == ["pyarrow.lib"]
+    assert not hook.get("datas") and not hook.get("binaries")
+    assert "pyarrow" not in [argv[i + 1] for i, arg in enumerate(argv) if arg == "--exclude-module"]

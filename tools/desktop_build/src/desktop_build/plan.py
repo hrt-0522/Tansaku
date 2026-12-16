@@ -48,6 +48,9 @@ def _engine_step(root: Path) -> Step:
     argv += ["--noconfirm", "--clean", "--onedir", "--name", ENGINE_NAME]
     argv += ["--distpath", str(work / "dist"), "--workpath", str(work / "work")]
     argv += ["--specpath", str(work)]
+    argv += ["--additional-hooks-dir", str(root / "tools" / "desktop_build" / "hooks")]
+    for pkg in ("mypy", "pytest", "_pytest"):
+        argv += ["--exclude-module", pkg]
     for pkg in COLLECT_ALL:
         argv += ["--collect-all", pkg]
     for pkg in COLLECT_SUBMODULES:
