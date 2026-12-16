@@ -1,6 +1,5 @@
 .DS_Store
 .venv/
-.claude/settings.local.json
 __pycache__/
 .ruff_cache/
 .pytest_cache/
