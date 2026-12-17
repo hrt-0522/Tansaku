@@ -1,6 +1,7 @@
 """地図を使い回す：同じ中身なら作り直さず、変えたら作り直す（ADR 0026）。"""
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
 from tansaku.adapters.source.local import LocalSnapshot
 from tansaku.adapters.store.memory import MemoryGraphStore
-from tansaku.application.usecases.indexing import SCHEMA_VERSION, index_cached
+from tansaku.application.usecases.indexing import SCHEMA_VERSION, index_cached, map_key
 from tansaku.domain.map import CodeMap
 
 SAMPLE = Path(__file__).parents[2] / "fixtures" / "sample_repo"
@@ -78,5 +79,13 @@ def test_指紋は場所に寄らず中身で決まる(repo: Path, tmp_path: Pat
     assert len(snap.fingerprint(repo)) == 64
 
 
-def test_形の版は3_戻り値と例外のつながりを足した() -> None:
-    assert SCHEMA_VERSION == 3
+def test_版3の地図を残して版4で作り直す(repo: Path) -> None:
+    store, parser = MemoryGraphStore(), CountingParser()
+    key = map_key(repo, [], LocalSnapshot())
+    assert key.schema_version == SCHEMA_VERSION == 4
+    old = replace(key, schema_version=3)
+    store.save(old, CodeMap())
+    graph = run(repo, store, parser)
+    assert parser.calls == 1 and graph.nodes
+    assert store.load(old) == CodeMap()
+    assert store.load(key) == graph

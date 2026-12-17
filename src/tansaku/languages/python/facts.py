@@ -145,3 +145,4 @@ class ModuleFacts:
     assigns: list[AssignFact] = field(default_factory=list)
     refs: list[RefFact] = field(default_factory=list)
     raises: list[RefFact] = field(default_factory=list)
+    ambiguous_name: str | None = None  # 同一プロジェクト内で重なった、区別する前の名前

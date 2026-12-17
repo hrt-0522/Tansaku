@@ -18,6 +18,8 @@ meta:
 | name・path・line_start・line_end | 名前と、ファイルと行（どの点にもファイルと行を付ける） |
 | parent | 入れ物の点（モジュール → クラス → メソッド）。無ければ空 |
 
+同じプロジェクトの中でモジュール名が重なるときは、その名前の全ファイルをプロジェクト相対パスで区別する（[ADR 0070](../adr/0070-issue-292-module-collisions.md)）。たとえば `app.py` と `src/app.py` の `run` は `app//app.run` と `src/app//app.run` になる。`from app import run` のようにどちらか決められない import は `unresolved`（理由 `ambiguous_module`）とし、結び先を空にする。
+
 ## 2. つながり（Edge）
 
 | 項目 | 意味 |
@@ -108,6 +110,6 @@ SELECT c.title, p.n, p.text FROM insight_chapter_pitfalls p JOIN insight_chapter
 ## 7. 地図の鍵と版
 
 - 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
-- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 3（入口の宣言と例外を追加）。版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
+- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 4（同じプロジェクトの同名モジュールを区別）。版 3 で入口の宣言と例外を、版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
 - コミットの欄には、ワークスペースの中身の指紋（読む役が開くファイルの相対パスと中身の sha256）を入れる。リポジトリの欄は出どころにする（手元は元のフォルダの絶対パス、Git は `git:<ホスト>/<パス>`。[ADR 0041](../adr/0041-workspace-copy.md)）。同じ鍵の地図があれば作り直さず使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
 - 残す期間は、置き場の詳細設計で決める
