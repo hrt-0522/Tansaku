@@ -1,4 +1,4 @@
-"""頼みごとを、仕事の数だけ一斉に流す（Issue #268・ADR 0067・0074）。
+"""頼みごとを、仕事の数だけ一斉に流す（Issue #268・ADR 0067・0074・0075）。
 
 - 同時に流す数は、仕事の数に合わせて増える。ただし始めは START まで
 - AI の利用の上限に当たったら（LlmBusy）、同時に流す数を半分にし、少し待ってから同じ頼みを流し直す
@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from typing import TypeVar
 
 from tansaku.application.ports import LlmBusy
@@ -22,6 +24,37 @@ START = 32  # 始めに同時に流す数の上限（多くのリポジトリで
 WAIT = 20.0  # 込み合ったときに待つ秒（回を重ねるごとに伸ばす）
 MAX_WAIT = 5 * 60  # 枠が戻るまでこれより長いなら止める
 TRIES = 6
+POLL = 1.0
+STABLE = 10.0
+
+
+class MemoryLimit:
+    """ジョブ内で一度だけ圧力の変化を数える。AI の成功数とは独立。"""
+
+    def __init__(self) -> None:
+        self.limit = 4
+        self._normal_since: float | None = None
+        self._warning = False
+
+    def sample(self, level: int | None, now: float) -> int:
+        if level == 1:
+            if self._normal_since is None:
+                self._normal_since = now
+            elif now - self._normal_since >= STABLE:
+                self.limit = min(START, self.limit + 1)
+                self._normal_since = now
+        else:
+            self._normal_since = None
+            if level == 4:
+                self.limit = 0
+            elif level == 2:
+                if self.limit and not self._warning:
+                    self.limit = max(1, self.limit // 2)
+            else:
+                # 読めない間は、危険のまま永久に止まらないよう 1 件に絞る。
+                self.limit = 1
+        self._warning = level == 2
+        return self.limit
 
 
 def when_text(at: int, now: float | None = None) -> str:
@@ -64,6 +97,67 @@ class Pool:
         self._now = now
         self._stopped = False
         self._resume_at: int | None = None
+        self._memory: int | None = None
+        self._sending = 0
+
+    @asynccontextmanager
+    async def monitor(
+        self,
+        read: Callable[[], int | None] | None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> AsyncIterator[None]:
+        if read is None:
+            yield
+            return
+
+        memory = MemoryLimit()
+        # Codex が既定のワーカーをすべて使っていても監視を続ける。
+        worker = ThreadPoolExecutor(max_workers=1)
+        loop = asyncio.get_running_loop()
+
+        async def update() -> None:
+            try:
+                level = await loop.run_in_executor(worker, read)
+            except Exception:  # noqa: BLE001 取得の失敗で監視を止めない
+                level = None
+            async with self._cond:
+                previous = self._memory
+                self._memory = memory.sample(level, clock())
+                if previous is not None and self._memory > previous:
+                    self._cond.notify_all()
+
+        async def watch() -> None:
+            while True:
+                await sleep(POLL)
+                await update()
+
+        try:
+            await update()
+            task = asyncio.create_task(watch())
+            try:
+                yield
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        finally:
+            worker.shutdown(wait=False)
+            self._memory = None
+
+    @asynccontextmanager
+    async def sending(self) -> AsyncIterator[None]:
+        """全体像と、検証で同じ仕事の中から頼み直す場合も送信直前に確認する。"""
+        if self._memory is None:
+            yield
+            return
+        await self._acquire(sending=True)
+        try:
+            yield
+        finally:
+            async with self._cond:
+                self._sending -= 1
+                self._cond.notify_all()
 
     def _check_stopped(self) -> None:
         if self._stopped:
@@ -71,15 +165,26 @@ class Pool:
                 raise LlmExhausted(self._resume_at) from None
             raise LlmBusy("AI の利用の上限に達しました", exhausted=True) from None
 
-    async def _acquire(self) -> None:
+    async def _acquire(self, *, sending: bool = False) -> None:
+        # 仕事は検証を挟んで複数回送信することがある。縮小前に始めた仕事も
+        # 次の送信では新しい上限を守る。仕事と送信の数は足し合わせない。
+        def ready() -> bool:
+            count = self._sending if sending else self._active
+            return self._stopped or (
+                count < self.limit and (self._memory is None or count < self._memory)
+            )
+
         while True:
             async with self._cond:
-                await self._cond.wait_for(lambda: self._stopped or self._active < self.limit)
+                await self._cond.wait_for(ready)
                 self._check_stopped()
                 wait = self._resume_at - self._now() if self._resume_at else 0
                 if wait <= 0:
                     self._resume_at = None
-                    self._active += 1
+                    if sending:
+                        self._sending += 1
+                    else:
+                        self._active += 1
                     return
             await self._sleep(wait)
 

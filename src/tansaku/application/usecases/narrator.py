@@ -485,6 +485,7 @@ def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
 
 
 async def _ask(
+    pool: Pool,
     model: AgentModel,
     env: dict[str, str],
     rules: str,
@@ -498,14 +499,15 @@ async def _ask(
     for attempt in range(RETRIES + 1):
         if attempt:
             retried += 1
-        raw = await model.run(
-            system=P.SYSTEM,
-            prompt=_prompt(rules, task, problems),
-            tools=[],
-            env=env,
-            schema=schema,
-            max_turns=MAX_TURNS,
-        )
+        async with pool.sending():
+            raw = await model.run(
+                system=P.SYSTEM,
+                prompt=_prompt(rules, task, problems),
+                tools=[],
+                env=env,
+                schema=schema,
+                max_turns=MAX_TURNS,
+            )
         got = check(raw, attempt == RETRIES)
         if not got.problems:
             break
@@ -586,7 +588,7 @@ async def narrate(
         label: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         # 一斉に流す。利用の上限に当たったら、数を絞って頼み直す（Issue #268）
-        got, again = await pool.run(lambda: _ask(model, env, rules, task, schema, check))
+        got, again = await pool.run(lambda: _ask(pool, model, env, rules, task, schema, check))
         stats["retried"] += again
         stats["asked"] += 1
         if got.value is not None:

@@ -340,3 +340,53 @@ def test_Codexで解説中の切替を拒否しチャットの許可と解説を
     monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": True})
     assert c.post(url + "/chat", json=question).status_code == 200
     assert "read_source" in calls[-1]
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex"])
+def test_Macの危険時は送信を待ち回復後に保存する(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    from tansaku.adapters import memory_pressure
+    from tansaku.adapters.llm import codex
+    from tansaku.application.usecases import pool
+
+    seen = threading.Event()
+    resume = threading.Event()
+    reads = 0
+
+    def read() -> int | None:
+        nonlocal reads
+        reads += 1
+        if resume.is_set():
+            return None
+        if reads >= 2:
+            seen.set()
+        return 4
+
+    monkeypatch.setattr(memory_pressure, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(memory_pressure, "_read", read)
+    monkeypatch.setattr(pool, "POLL", 0.01)
+    monkeypatch.setattr(codex, "CodexModel", lambda _: model)
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": True})
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    if provider == "codex":
+        assert c.put("/api/settings/provider", json={"provider": provider}).status_code == 200
+    url = f"/api/maps/{mid}/insights"
+    try:
+        assert (
+            c.put(url + "/consent", json={"provider": provider, "allow": False}).status_code == 200
+        )
+        assert seen.wait(3) and model.calls == 0
+    finally:
+        resume.set()
+        _wait(c)
+    result = c.get(url).json()
+    assert result["status"] == "done" and result["modules"] and model.calls > 0
