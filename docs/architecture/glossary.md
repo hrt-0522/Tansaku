@@ -35,7 +35,7 @@ meta:
 | 結びつけ役 | 事実から、決まった手順だけで点とつながりを作るプログラム（[ADR 0006](../adr/0006-own-deterministic-resolver.md)） |
 | つながりの状態 | resolved（中に結べた）・candidate（候補）・unresolved（結べない）・external（外）（[ADR 0007](../adr/0007-edge-status.md)） |
 | アダプター（フレームワークの） | フレームワークごとに、入口を見つけ、フレームワークが隠すつながり（DI など）を結ぶもの。口は prepare（結ぶ前に型を教える）と detect（入口とつながりを足す）（[ADR 0009](../adr/0009-framework-adapters.md)） |
-| 名前の根 | モジュールの名前を作るもとのフォルダ。`pyproject.toml` などのあるフォルダと、その `src/`（[ADR 0012](../adr/0012-source-roots.md)） |
+| 名前の根 | モジュールの名前を作るもとのフォルダ。`pyproject.toml` などのあるフォルダと、その `src/`（[ADR 0012](../adr/0012-source-roots.md)）。先頭の `src/` だけを名前から外すので、`src.py` と `src/src.py` はどちらも `src` になる |
 | 読み込みの動き | 関数が動けばそのモジュールの直下のコードも動く、という Python の動き。抜けの検査に含める（[ADR 0010](../adr/0010-coverage-with-module-loading.md)） |
 | 役 | 索引役・解決役・設計読み役・案内役・監査役。アプリケーションの層のユースケースとして作る |
 | 口（ポート） | 中心と道具のあいだの約束。取り込み・読む役・フレームワーク・置き場・LLM（[層をまたぐ約束](contracts.md)） |

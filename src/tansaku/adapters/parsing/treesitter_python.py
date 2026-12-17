@@ -62,7 +62,7 @@ def _text(node: Node | None) -> str:
 
 def module_name(rel: Path) -> tuple[str, bool]:
     parts = list(rel.with_suffix("").parts)
-    if parts and parts[0] == "src":
+    if len(parts) > 1 and parts[0] == "src":
         parts = parts[1:]
     is_package = parts[-1] == "__init__"
     if is_package:

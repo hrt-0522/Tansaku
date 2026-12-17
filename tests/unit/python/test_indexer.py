@@ -151,3 +151,14 @@ def test_外のつながりは_指す名前を_target_に残す(graph: CodeMap) 
     assert [e.target for e in validate] == ["builtins.ValueError"]
     imports = {e.raw: e for e in _edges(graph, f"{M}.routers.items", "imports")}
     assert imports["fastapi.APIRouter"].target == "fastapi.APIRouter"
+
+
+def test_root_src_py_is_indexed_and_importable(tmp_path: Path) -> None:
+    (tmp_path / "src.py").write_text("def run(): pass\n", encoding="utf-8")
+    (tmp_path / "main.py").write_text("import src\ndef start(): src.run()\n", encoding="utf-8")
+
+    graph = index(tmp_path)
+
+    assert "src" in _node_ids(graph, "module")
+    assert "src.run" in _node_ids(graph, "function")
+    assert _resolved_dsts(graph, "main.start") == {"src.run"}
