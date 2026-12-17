@@ -27,7 +27,7 @@ test("許可が決まっていなければ、一度だけ聞き、選んだも�
   const put = vi.spyOn(api, "insightsConsent").mockResolvedValue({ ...base, consent: false, status: "running" });
   render(<Harness />);
   await userEvent.click(await screen.findByRole("button", { name: /名前とつながりだけで作る/ }));
-  expect(put).toHaveBeenCalledWith("m", false);
+  expect(put).toHaveBeenCalledWith("m", false, "claude");
   expect(await screen.findByText(/解説を作っています/)).toBeInTheDocument();
 });
 
@@ -120,6 +120,15 @@ test("章の文が途中までなら、何章できたかを出し、続きを�
   render(<Harness />);
   expect(await screen.findByText(/40 章のうち 16 章/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "続きを作る" }));
-  expect(start).toHaveBeenCalledWith("m");
+  expect(start).toHaveBeenCalledWith("m", "claude");
   expect(await screen.findByText(/解説を作っています/)).toBeInTheDocument();
+});
+
+test("Codex のソース送信許可を OpenAI 宛てと示し、送信先を固定する", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, provider: "codex" });
+  const put = vi.spyOn(api, "insightsConsent").mockResolvedValue({ ...base, provider: "codex", consent: true });
+  render(<Harness />);
+  expect(await screen.findByText(/Codex（OpenAI）に作らせますか/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "中身も読ませて作る" }));
+  expect(put).toHaveBeenCalledWith("m", true, "codex");
 });

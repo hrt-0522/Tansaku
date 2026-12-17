@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -66,6 +66,9 @@ from tansaku.entrypoints.composition import (
 )
 from tansaku.entrypoints.server.folders import PickerUnavailable, mac_choose_folder
 
+if TYPE_CHECKING:
+    from tansaku.adapters.llm.codex import CodexModel
+
 
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str) -> None:
@@ -116,7 +119,15 @@ class ReflexionRequest(BaseModel):
     arrows: list[Arrow]
 
 
+Provider = Literal["claude", "codex"]
+
+
+class ProviderRequest(BaseModel):
+    provider: Provider
+
+
 class ConsentRequest(BaseModel):
+    provider: Provider = "claude"
     allow: bool
 
 
@@ -135,6 +146,7 @@ class ChatTurn(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    provider: Provider = "claude"
     question: str
     context: dict[str, str | int | None] = {}
     history: list[ChatTurn] = []
@@ -286,6 +298,66 @@ def create_app(
     work_dir = Path(temporary.name) if temporary else workspaces_dir(cache_dir)
     maps: dict[str, _Loaded] = {}
     lock = threading.Lock()
+
+    selection = cache_dir / "provider" if cache_dir else None
+    provider = selection.read_text() if selection and selection.exists() else "claude"
+    if provider not in ("claude", "codex"):
+        raise ValueError("保存した送信先が不明です")
+    codex_home = (cache_dir or Path.home() / ".tansaku").absolute() / "codex"
+    switching = threading.RLock()
+    chats = 0
+    logging_in = False
+
+    def require_provider(expected: str) -> None:
+        if expected != provider:
+            raise ApiError(
+                409, "provider_changed", "送信先が変わりました。画面を再読み込みしてください"
+            )
+
+    def status() -> dict[str, Any]:
+        if logging_in:
+            return {
+                "provider": "codex",
+                "configured": False,
+                "kind": None,
+                "last4": None,
+                "setup": "ChatGPT にログイン中です",
+            }
+        if provider == "claude":
+            return cred.status(secrets)
+        from tansaku.adapters.llm.codex import status as codex_status
+
+        return codex_status(codex_home)
+
+    def codex_model() -> CodexModel:
+        from tansaku.adapters.llm.codex import CodexModel
+
+        return CodexModel(codex_home)
+
+    def repo_key(repo: str) -> str:
+        return repo if provider == "claude" else "codex:" + repo
+
+    @app.put("/api/settings/provider")
+    def select_provider(req: ProviderRequest) -> dict[str, Any]:
+        nonlocal provider
+        with switching, jobs.lock:
+            if req.provider != provider:
+                if (
+                    logging_in
+                    or chats
+                    or jobs.busy()
+                    or any(t.is_alive() for t in jobs.timers.values())
+                ):
+                    raise ApiError(
+                        409, "llm_busy", "ログイン・チャット・解説の完了または再開を待ってください"
+                    )
+                if selection:
+                    tmp = selection.with_suffix(".tmp")
+                    tmp.write_text(req.provider)
+                    tmp.replace(selection)
+                provider = req.provider
+                jobs.state.clear()
+            return {**status(), "provider": provider}
 
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -444,8 +516,9 @@ def create_app(
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
         # 許可を一度決めたリポジトリは、開くたびに裏で解説を作る（同じ中身なら使い回し）
-        if notes.consent(loaded.repo) is not None and cred.status(secrets)["configured"]:
-            start_insights(loaded)
+        with switching:
+            if notes.consent(repo_key(loaded.repo)) is not None and status()["configured"]:
+                start_insights(loaded)
         return head(loaded)
 
     @app.get("/api/maps")
@@ -519,6 +592,7 @@ def create_app(
             remove_workspace(work_dir, root, keep)
         if not any(r.key.repo == repo for r in rest) and not any(m.repo == repo for m in others):
             notes.forget_repo(repo)
+            notes.forget_repo("codex:" + repo)
         jobs.state.pop(map_id, None)
         return {"deleted": map_id}
 
@@ -576,12 +650,16 @@ def create_app(
         try:
             view = ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
             ch = next(c for c in course(loaded.code_map).chapters if c.id == chapter_id)
-            names = {k: v["name"] for k, v in (insight_view(loaded).get("features") or {}).items()}
+            with switching:
+                key = repo_key(loaded.repo)
+                names = {
+                    k: v["name"] for k, v in (insight_view(loaded).get("features") or {}).items()
+                }
             return narrator.attach(
                 view,
                 ch,
                 notes,
-                repo=loaded.repo,
+                repo=key,
                 read=read,
                 scopes=scopes,
                 code_map=loaded.code_map,
@@ -688,13 +766,16 @@ def create_app(
         return lambda rel: files.read_text(loaded.root, rel)
 
     def start_insights(loaded: _Loaded) -> None:
+        key = repo_key(loaded.repo)
+        use_codex = provider == "codex"
+
         async def work(progress: Any, steps: Any) -> None:
             await insights.build(
                 loaded.code_map,
-                architect_model or _default_architect(),
+                codex_model() if use_codex else architect_model or _default_architect(),
                 notes,
-                secrets,
-                repo=loaded.repo,
+                None if use_codex else secrets,
+                repo=key,
                 read=reader(loaded),
                 on_progress=progress,
                 on_steps=steps,
@@ -704,11 +785,15 @@ def create_app(
         jobs.start(loaded.id, work)
 
     def insight_view(loaded: _Loaded) -> dict[str, Any]:
+        with switching:
+            return _view(loaded)
+
+    def _view(loaded: _Loaded) -> dict[str, Any]:
         st = jobs.state.get(loaded.id)
         v = insights.view(
             loaded.code_map,
             notes,
-            repo=loaded.repo,
+            repo=repo_key(loaded.repo),
             read=reader(loaded),
             status=st["status"] if st else None,
             error=st["error"] if st else None,
@@ -717,6 +802,7 @@ def create_app(
         )
         if st and st["status"] == "running" and st["total"]:
             v["progress"] = {"done": st["done"], "total": st["total"]}
+        v["provider"] = provider
         return v
 
     @app.get("/api/maps/{map_id}/insights")
@@ -728,31 +814,43 @@ def create_app(
     def put_consent(map_id: str, req: ConsentRequest) -> dict[str, Any]:
         """このリポジトリのソースを LLM に送るかを決める。決めたら作り始める（認証があれば）。"""
         loaded = get(map_id)
-        notes.set_consent(loaded.repo, req.allow)
-        if cred.status(secrets)["configured"]:
-            start_insights(loaded)
-        return insight_view(loaded)
+        with switching:
+            require_provider(req.provider)
+            if jobs.running(map_id):
+                raise ApiError(409, "llm_busy", "解説の完了を待ってください")
+            notes.set_consent(repo_key(loaded.repo), req.allow)
+            if status()["configured"]:
+                start_insights(loaded)
+            return insight_view(loaded)
 
     @app.post("/api/maps/{map_id}/insights")
-    def post_insights(map_id: str) -> dict[str, Any]:
+    def post_insights(map_id: str, provider: Provider = "claude") -> dict[str, Any]:
         loaded = get(map_id)
-        if notes.consent(loaded.repo) is None:
-            raise ApiError(409, "consent_required", "ソースを LLM に送るかを先に決めてください")
-        if not cred.status(secrets)["configured"]:
-            raise ApiError(409, "no_credential", "LLM の認証が入っていません。設定で入れてください")
-        start_insights(loaded)
-        return insight_view(loaded)
+        with switching:
+            require_provider(provider)
+            if notes.consent(repo_key(loaded.repo)) is None:
+                raise ApiError(409, "consent_required", "ソースを LLM に送るかを先に決めてください")
+            if not status()["configured"]:
+                raise ApiError(409, "no_credential", "設定で送信先の認証を確認してください")
+            start_insights(loaded)
+            return insight_view(loaded)
 
     @app.post("/api/maps/{map_id}/chat")
     async def post_chat(map_id: str, req: ChatRequest) -> dict[str, Any]:
+        nonlocal chats
         loaded = get(map_id)
-        # 本文は、このリポジトリの送信許可が True のときだけ読ませる（U-03・Issue #263）
-        read = reader(loaded) if notes.consent(loaded.repo) is True else None
+        with switching:
+            require_provider(req.provider)
+            read = reader(loaded) if notes.consent(repo_key(loaded.repo)) is True else None
+            chats += 1
         try:
+            use_codex = req.provider == "codex"
+            if use_codex and not (await asyncio.to_thread(status))["configured"]:
+                raise cred.NoCredential("設定で Codex の ChatGPT ログインを確認してください")
             return await chat.ask(
                 loaded.code_map,
-                chat_model or _default_chat(),
-                secrets,
+                codex_model() if use_codex else chat_model or _default_chat(),
+                None if use_codex else secrets,
                 req.question,
                 context=dict(req.context),
                 history=[t.model_dump() for t in req.history],
@@ -765,20 +863,45 @@ def create_app(
         except ValueError as exc:
             raise ApiError(400, "invalid_request", str(exc)) from None
 
+        finally:
+            with switching:
+                chats -= 1
+
+    @app.post("/api/settings/codex/login")
+    def login_codex() -> dict[str, Any]:
+        from tansaku.adapters.llm.codex import status as codex_status
+
+        nonlocal logging_in
+        with switching:
+            require_provider("codex")
+            if logging_in or chats or jobs.busy():
+                raise ApiError(409, "llm_busy", "ログイン・チャット・解説の完了を待ってください")
+            logging_in = True
+        try:
+            return codex_status(codex_home, login=True)
+        finally:
+            with switching:
+                logging_in = False
+
     @app.get("/api/settings/llm")
     def get_llm() -> dict[str, Any]:
-        return cred.status(secrets)
+        with switching:
+            return status()
 
     @app.put("/api/settings/llm")
     def put_llm(req: LlmRequest) -> dict[str, Any]:
         try:
-            return cred.save(secrets, req.kind, req.value)
+            with switching:
+                require_provider("claude")
+                return cred.save(secrets, req.kind, req.value)
         except cred.InvalidCredential as exc:
             raise ApiError(400, "invalid_credential", str(exc)) from None
 
     @app.delete("/api/settings/llm")
     def delete_llm() -> dict[str, Any]:
-        return cred.clear(secrets)
+        with switching:
+            require_provider("claude")
+            return cred.clear(secrets)
 
     memory_progress = MemoryGraphStore()  # 置き場を持たないときだけ使う
 

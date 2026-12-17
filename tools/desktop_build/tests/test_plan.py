@@ -85,3 +85,10 @@ def test_Engine_は_PyArrow_を全収集しないフックを使う() -> None:
     assert hook["hiddenimports"] == ["pyarrow.lib"]
     assert not hook.get("datas") and not hook.get("binaries")
     assert "pyarrow" not in [argv[i + 1] for i, arg in enumerate(argv) if arg == "--exclude-module"]
+
+
+def test_Codexの公式SDKと固定版とライセンスを入れる() -> None:
+    argv = build_plan(ROOT, have_icons=True)[1].argv
+    for package in ("openai_codex", "codex_cli_bin", "openai-codex", "openai-codex-cli-bin"):
+        assert package in argv
+    assert any("Apache-2.0" in arg for arg in argv)

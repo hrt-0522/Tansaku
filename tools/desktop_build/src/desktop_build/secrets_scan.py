@@ -24,6 +24,8 @@ SECRETS: tuple[tuple[str, re.Pattern[bytes]], ...] = (
     ("秘密鍵", re.compile(rb"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]")),
 )
 FORBIDDEN = (
+    ".codex",
+    "auth.json",
     ".env",
     ".env.*",
     "engine.json",
