@@ -37,6 +37,7 @@ def test_止まっている間は_自動で続きを作る時刻を知らせる(
     assert st["status"] == "failed"
     assert st["resume_at"] == later
     assert "自動で続きを作ります" in st["error"]
+    assert "Claude" not in st["error"]
     jobs.cancel_resume("m")
 
 

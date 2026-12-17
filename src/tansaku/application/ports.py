@@ -64,14 +64,17 @@ class LlmFailed(RuntimeError):
 
 
 class LlmBusy(LlmFailed):
-    """Claude の利用の上限に当たった（Issue #268）。数を絞って頼み直せば通ることがある。
+    """LLM の利用の上限に当たった（Issue #268）。数を絞って頼み直せば通ることがある。
 
     resets_at は、使える枠が戻る時刻（UNIX 時間）。分かれば入る。
     """
 
-    def __init__(self, message: str, *, resets_at: int | None = None) -> None:
+    def __init__(
+        self, message: str, *, resets_at: int | None = None, exhausted: bool = False
+    ) -> None:
         super().__init__(message)
         self.resets_at = resets_at
+        self.exhausted = exhausted  # 時刻が不明でも、枠切れが確定している
 
 
 class ChatModel(Protocol):

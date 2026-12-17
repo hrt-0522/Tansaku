@@ -11,7 +11,7 @@ import webbrowser
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -19,16 +19,26 @@ from codex_cli_bin import bundled_codex_path  # type: ignore[import-untyped]
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from openai_codex import CodexConfig, Thread, __version__
 from openai_codex.client import CodexClient
+from openai_codex.errors import JsonRpcError
 from openai_codex.generated.v2_all import (
+    AccountRateLimitsUpdatedNotification,
     AgentMessageDeltaNotification,
+    CodexErrorInfo,
+    CodexErrorInfoValue,
+    ErrorNotification,
+    HttpConnectionFailedCodexErrorInfo,
     ItemCompletedNotification,
     PlanDeltaNotification,
     ReasoningSummaryTextDeltaNotification,
     ReasoningTextDeltaNotification,
+    ResponseStreamConnectionFailedCodexErrorInfo,
+    ResponseStreamDisconnectedCodexErrorInfo,
+    ResponseTooManyFailedAttemptsCodexErrorInfo,
     TurnCompletedNotification,
 )
+from openai_codex.models import Notification
 
-from tansaku.application.ports import LlmFailed, ToolSpec
+from tansaku.application.ports import LlmBusy, LlmFailed, ToolSpec
 
 VERSION = "0.178.0"
 SYSTEM_CONFIG = Path("/etc/codex/config.toml")
@@ -123,6 +133,30 @@ def _config(binary: Path, home: Path, root: Path) -> CodexConfig:
     return CodexConfig(codex_bin=str(binary), cwd=str(work), launch_args_override=tuple(args))
 
 
+class _Client(CodexClient):
+    # 0.178.0 は account の通知を turn.stream() に渡さない。振り分け前に
+    # この短命なセッションの Codex 枠だけ記録し、通知単独では停止しない。
+    resets_at: int | None = None
+
+    def _coerce_notification(self, method: str, params: object) -> Notification:
+        event = super()._coerce_notification(method, params)
+        if isinstance(event.payload, AccountRateLimitsUpdatedNotification):
+            limits = event.payload.rate_limits
+            if limits.limit_id in (None, "codex"):
+                self.resets_at = max(
+                    (
+                        w.resets_at
+                        for w in (limits.primary, limits.secondary)
+                        if w is not None
+                        and w.used_percent >= 100
+                        and w.resets_at is not None
+                        and time() < w.resets_at < 10_000_000_000
+                    ),
+                    default=None,
+                )
+        return event
+
+
 @contextmanager
 def _session(
     home: Path, timeout: float = 180, *, login: bool = False
@@ -153,7 +187,7 @@ def _session(
             rejected.set()
             return {"decision": "decline"}
 
-        with CodexClient(cfg, approval_handler=deny) as client:
+        with _Client(cfg, approval_handler=deny) as client:
             timer = threading.Timer(timeout, client.close)
             timer.start()
             try:
@@ -178,9 +212,11 @@ def _session(
                     raise LlmFailed(UNSUPPORTED)
                 if rejected.is_set():
                     raise LlmFailed(FAIL)
-                yield client, str(cfg.cwd), timer
-                if rejected.is_set():
-                    raise LlmFailed(FAIL)
+                try:
+                    yield client, str(cfg.cwd), timer
+                finally:
+                    if rejected.is_set():
+                        raise LlmFailed(FAIL) from None
             finally:
                 timer.cancel()
                 timer.join()
@@ -317,13 +353,67 @@ def _responded(payload: object) -> bool:
     return False
 
 
+class _Busy(LlmBusy):
+    """アダプターが安全な文で作ったものだけを通す。"""
+
+    def __init__(self, *, exhausted: bool = False, resets_at: int | None = None) -> None:
+        super().__init__(
+            "Codex が混み合っているか、利用の上限に達しました",
+            exhausted=exhausted,
+            resets_at=resets_at,
+        )
+
+
+def _failure(info: CodexErrorInfo | None, client: CodexClient | None = None) -> LlmFailed:
+    at = client.resets_at if isinstance(client, _Client) else None
+    if at is not None and at <= time():
+        at = None
+    value = info.root if info else None
+    if value == CodexErrorInfoValue.usage_limit_exceeded:
+        return _Busy(exhausted=True, resets_at=at)
+    if value == CodexErrorInfoValue.rate_limit_exceeded:
+        return _Busy(resets_at=at)
+    if value == CodexErrorInfoValue.server_overloaded:
+        return _Busy()
+    status = None
+    if isinstance(value, HttpConnectionFailedCodexErrorInfo):
+        status = value.http_connection_failed.http_status_code
+    elif isinstance(value, ResponseStreamConnectionFailedCodexErrorInfo):
+        status = value.response_stream_connection_failed.http_status_code
+    elif isinstance(value, ResponseStreamDisconnectedCodexErrorInfo):
+        status = value.response_stream_disconnected.http_status_code
+    elif isinstance(value, ResponseTooManyFailedAttemptsCodexErrorInfo):
+        status = value.response_too_many_failed_attempts.http_status_code
+    if status == 429:
+        return _Busy(resets_at=at)
+    return _Busy() if status in (503, 529) else LlmFailed(FAIL)
+
+
+def _rpc_failure(exc: JsonRpcError) -> LlmFailed:
+    # RetryLimitExceededError はメッセージだけでも生成される。型だけでは再送しない。
+    if not -32099 <= exc.code <= -32000:
+        return LlmFailed(FAIL)
+    data = exc.data
+    if isinstance(data, dict):
+        data = data.get("codexErrorInfo", data.get("codex_error_info", data.get("errorInfo")))
+    if data == "server_overloaded":
+        return _Busy()
+    if data in ("serverOverloaded", "rateLimitExceeded", "usageLimitExceeded"):
+        return _failure(CodexErrorInfo.model_validate(data))
+    return LlmFailed(FAIL)
+
+
 def _turn(thread: Thread, prompt: str, shape: dict[str, Any], client: CodexClient) -> str:
     with _watch(client) as renew:
-        return _read_turn(thread, prompt, shape, renew)
+        return _read_turn(thread, prompt, shape, renew, client)
 
 
 def _read_turn(
-    thread: Thread, prompt: str, shape: dict[str, Any], renew: Callable[[], None]
+    thread: Thread,
+    prompt: str,
+    shape: dict[str, Any],
+    renew: Callable[[], None],
+    client: CodexClient,
 ) -> str:
     """モデルの変更通知や外部操作があれば、次の照会へ進まない。"""
     turn = thread.turn(prompt, model=MODEL, output_schema=shape)
@@ -332,6 +422,10 @@ def _read_turn(
         if event.method == "model/rerouted":
             raise LlmFailed(FAIL)
         payload = event.payload
+        if isinstance(payload, ErrorNotification) and not payload.will_retry:
+            if payload.thread_id != thread.id or payload.turn_id != turn.id:
+                raise LlmFailed(FAIL)
+            raise _failure(payload.error.codex_error_info, client)
         if _responded(payload):
             renew()
         if isinstance(payload, ItemCompletedNotification):
@@ -344,6 +438,13 @@ def _read_turn(
                 answer = item.text
         if isinstance(payload, TurnCompletedNotification):
             result = payload.turn
+            if (
+                result.id == turn.id
+                and result.status.value == "failed"
+                and result.error
+                and payload.thread_id == thread.id
+            ):
+                raise _failure(result.error.codex_error_info, client)
             if (
                 result.id == turn.id
                 and result.status.value == "completed"
@@ -359,7 +460,6 @@ def _read_turn(
 class CodexModel:
     def __init__(self, home: Path) -> None:
         self.home = home
-        self.slots = asyncio.Semaphore(2)
 
     async def ask(
         self, *, system: str, prompt: str, tools: list[ToolSpec], env: dict[str, str]
@@ -370,9 +470,12 @@ class CodexModel:
             "required": ["answer"],
             "additionalProperties": False,
         }
-        result = await self.run(
-            system=system, prompt=prompt, tools=tools, env=env, schema=schema, max_turns=12
-        )
+        try:
+            result = await self.run(
+                system=system, prompt=prompt, tools=tools, env=env, schema=schema, max_turns=12
+            )
+        except LlmBusy:
+            raise LlmFailed(FAIL) from None
         return str(result["answer"])
 
     async def run(
@@ -388,9 +491,10 @@ class CodexModel:
         if env:
             raise LlmFailed(FAIL)
         try:
-            async with self.slots:
-                return await asyncio.to_thread(self._run, system, prompt, tools, schema, max_turns)
-        except _IdleTimeout:
+            return await asyncio.to_thread(self._run, system, prompt, tools, schema, max_turns)
+        except JsonRpcError as exc:
+            raise _rpc_failure(exc) from None
+        except (_IdleTimeout, _Busy):
             raise
         except Exception:  # noqa: BLE001 SDK 例外の文・子の標準エラーは公開しない
             raise LlmFailed(FAIL) from None

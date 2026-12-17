@@ -87,3 +87,50 @@ def test_枠が戻る時刻は_今日なら時刻だけ_別の日なら日付と
     later = int(time.mktime((2026, 12, 18, 9, 30, 0, 0, 0, -1)))
     assert when_text(same, now) == "15:00 "
     assert when_text(later, now) == "12/18（金）09:30 "
+
+
+def test_枠切れ後は待ち行列から送らない() -> None:
+    calls = 0
+
+    async def busy() -> None:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0)
+        raise LlmBusy("枠", resets_at=1000)
+
+    async def run() -> None:
+        pool = Pool(start=2, now=lambda: 0)
+        results = await asyncio.gather(*(pool.run(busy) for _ in range(8)), return_exceptions=True)
+        assert all(isinstance(r, LlmExhausted) for r in results)
+
+    asyncio.run(run())
+    assert calls == 2
+
+
+def test_標準の上限は32件() -> None:
+    w = Work()
+    assert _run(Pool(), w, 40) == [1] * 40
+    assert w.most == 32
+
+
+def test_近い回復時刻まで未開始の仕事も待つ() -> None:
+    now = 100
+    sent: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        await asyncio.sleep(0)
+        now += int(seconds)
+
+    async def ask() -> int:
+        sent.append(now)
+        if len(sent) == 1:
+            raise LlmBusy("枠", resets_at=180)
+        return 1
+
+    async def run() -> None:
+        pool = Pool(start=1, now=lambda: now, sleep=sleep)
+        assert list(await asyncio.gather(pool.run(ask), pool.run(ask))) == [1, 1]
+
+    asyncio.run(run())
+    assert len(sent) == 3 and min(sent[1:]) >= 180

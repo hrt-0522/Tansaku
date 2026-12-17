@@ -1,7 +1,7 @@
-"""頼みごとを、仕事の数だけ一斉に流す（Issue #268・ADR 0066）。
+"""頼みごとを、仕事の数だけ一斉に流す（Issue #268・ADR 0067・0074）。
 
 - 同時に流す数は、仕事の数に合わせて増える。ただし始めは START まで
-- Claude の利用の上限に当たったら（LlmBusy）、同時に流す数を半分にし、少し待ってから同じ頼みを流し直す
+- AI の利用の上限に当たったら（LlmBusy）、同時に流す数を半分にし、少し待ってから同じ頼みを流し直す
 - うまく流れたら、少しずつ数を戻す
 - 使える枠が MAX_WAIT より先まで戻らないなら、止めて「何時から続きを作れるか」を知らせる（LlmExhausted）
 - 頼み直しは TRIES 回まで。抜けを黙って出さない（落ちたら知らせる）
@@ -40,8 +40,9 @@ class LlmExhausted(LlmBusy):
 
     def __init__(self, resets_at: int) -> None:
         super().__init__(
-            f"Claude の利用の上限に達しました。{when_text(resets_at)}から続きを作れます",
+            f"AI の利用の上限に達しました。{when_text(resets_at)}から続きを作れます",
             resets_at=resets_at,
+            exhausted=True,
         )
 
 
@@ -61,41 +62,65 @@ class Pool:
         self._cond = asyncio.Condition()
         self._sleep = sleep
         self._now = now
+        self._stopped = False
+        self._resume_at: int | None = None
+
+    def _check_stopped(self) -> None:
+        if self._stopped:
+            if self._resume_at is not None:
+                raise LlmExhausted(self._resume_at) from None
+            raise LlmBusy("AI の利用の上限に達しました", exhausted=True) from None
+
+    async def _acquire(self) -> None:
+        while True:
+            async with self._cond:
+                await self._cond.wait_for(lambda: self._stopped or self._active < self.limit)
+                self._check_stopped()
+                wait = self._resume_at - self._now() if self._resume_at else 0
+                if wait <= 0:
+                    self._resume_at = None
+                    self._active += 1
+                    return
+            await self._sleep(wait)
 
     async def run(self, fn: Callable[[], Awaitable[T]]) -> T:
         last: LlmBusy | None = None
         for attempt in range(TRIES):
-            async with self._cond:
-                await self._cond.wait_for(lambda: self._active < self.limit)
-                self._active += 1
+            await self._acquire()
             try:
                 got = await fn()
             except LlmBusy as e:
                 last = e
-                await self._release(busy=True)
-                if e.resets_at is not None and e.resets_at - self._now() > MAX_WAIT:
-                    raise LlmExhausted(e.resets_at) from None
+                await self._release(busy=e)
+                self._check_stopped()
                 wait = WAIT * (attempt + 1)
                 if e.resets_at is not None:
                     wait = max(wait, e.resets_at - self._now())
                 await self._sleep(wait)
                 continue
             except BaseException:
-                await self._release(busy=False)
+                await self._release()
                 raise
-            await self._release(busy=False)
+            await self._release(success=True)
             return got
         assert last is not None
         raise last
 
-    async def _release(self, *, busy: bool) -> None:
+    async def _release(self, *, busy: LlmBusy | None = None, success: bool = False) -> None:
         async with self._cond:
             self._active -= 1
             if busy:
                 self.limit = max(1, self.limit // 2)
                 self.lowest = min(self.lowest, self.limit)
                 self._ok = 0
-            else:
+                # 実行中の仕事は保存まで進め、未開始の仕事と再試行を同時に止める。
+                if busy.resets_at is not None:
+                    self._resume_at = max(self._resume_at or 0, busy.resets_at)
+                    if self._resume_at - self._now() > MAX_WAIT:
+                        self._stopped = True
+                elif busy.exhausted:
+                    self._stopped = True
+            elif success:
                 self._ok += 1
                 if self.limit < self.start and self._ok >= self.limit:
                     self.limit += 1
