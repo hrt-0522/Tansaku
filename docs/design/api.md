@@ -61,13 +61,15 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `GET /api/maps/{id}/inside?node=` | 関数・クラスの中身（ADR 0048）。関数は `{kind: "function", node, owner, params, locals, attrs: [{name, assigned, used, method}], returns}`、クラスは `{kind: "class", node, bases, methods: [{id, name, line, line_end, params}], class_vars, attrs: [{name, annotation, set_in: [{line, method}], used}]}`。変数は `{name, kind, line, annotation, default, assigned, used}`。関数・クラスでない点・無い点は `node_not_found`（404） | `code.inside`（読む役は `scope_python.py`） |
 | `GET /api/maps/{id}/unresolved?offset=&limit=` | 結べない呼び出しの一覧：呼ぶ関数・元の書き方・理由の符号と説明（`explain`。プログラムの決まった文）・場所 | `code.unresolved` |
 | `GET /api/maps/{id}/layer-graph` | 層どうしの依存：`layers`（高さ `rank`・モジュール数）と `edges`（`src`・`dst`・本数・向き `direction`：`down`・`skip`・`reverse`・`side`・`free`・例 5 つまで）。テスト・見本は除く | `code.layer_graph` |
-| `POST /api/maps/{id}/chat` | 本文 `{"question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）から答える。このリポジトリの送信許可が True のときだけ、本文を読む道具 `read_source` も渡す（ADR 0035・0040・0063）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか）・`source_sent`（本文を読める状態で答えたか） | `chat.ask`（`usecases/chat.py`） |
-| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
-| `PUT /api/maps/{id}/insights/consent` | 本文 `{"allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
-| `POST /api/maps/{id}/insights` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
-| `GET /api/settings/llm` | LLM の認証が入っているか。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
-| `PUT /api/settings/llm` | 本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
-| `DELETE /api/settings/llm` | LLM の認証を消す | `credentials.clear` |
+| `POST /api/maps/{id}/chat` | 本文 `{"provider", "question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）から答える。このリポジトリの送信許可が True のときだけ、本文を読む道具 `read_source` も渡す（ADR 0035・0040・0063）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか）・`source_sent`（本文を読める状態で答えたか） | `chat.ask`（`usecases/chat.py`） |
+| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
+| `PUT /api/maps/{id}/insights/consent` | 本文 `{"provider", "allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
+| `POST /api/maps/{id}/insights?provider=…` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
+| `PUT /api/settings/provider` | `{"provider":"claude"}` または `{"provider":"codex"}` を保存。選択と認証状態を返す。チャット・許可・解説再開で送信先を省略すると従来どおり claude 扱い | [ADR 0071](../adr/0071-codex-provider.md) |
+| `POST /api/settings/codex/login` | Codex 選択中にブラウザで ChatGPT 認証。終了時に状態を返す | `codex.status` |
+| `GET /api/settings/llm` | Codex は provider=codex、kind・last4 は null、未接続時は setup とログイン可能なら can_login=true。Claude は従来の形。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
+| `PUT /api/settings/llm` | Claude 選択中のみ。本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
+| `DELETE /api/settings/llm` | Claude 選択中のみ。Claude の認証を消す | `credentials.clear` |
 | `GET /api/maps/{id}/progress` | 地図ごとの学んだ記録（ガイドの進み具合・答え・たどった道、ロードマップの読んだ印。Issue #112）。`{"items": {"<鍵>": <値>}, "updated_at": {"<鍵>": "<ISO>"}}`。サーバーの裏の DuckDB に残し、サーバーを立て直しても残る | `progress.read`（`usecases/progress.py`） |
 | `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`・`course.read`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
 | `DELETE /api/maps/{id}/progress/{key}` | その鍵の記録を消す | `progress.delete` |
@@ -103,6 +105,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `zoom_not_ready` | 400 | 段 3（変数）を頼んだ。地図に値の流れを足すまで出せない |
 | `cache_busy` | 503 | 地図のファイル（`maps.duckdb`）を、ほかの Tansaku のプロセスが使っている。10 秒まで待ってやり直してから返す（Issue #90） |
 | `no_credential` | 409 | LLM の認証が入っていない。チャットと解説は LLM を呼ばない（手元のログインに落ちない） |
+| `provider_changed` / `llm_busy` | 409 | 古い送信先での要求、または処理中の切替。送信を止める |
 | `consent_required` | 409 | このリポジトリのソースを LLM に送るかを、まだ決めていない（ADR 0044） |
 | `llm_failed` | 502 | LLM が答えを返せなかった（回数の上限・つながらないなど）。文に認証の値は入れない |
 | `invalid_credential` | 400 | 入れた LLM の認証がおかしい。文に値は入れない |

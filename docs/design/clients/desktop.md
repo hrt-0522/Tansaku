@@ -98,14 +98,21 @@ uv run --project tools/desktop_build desktop-build check     # まとめた Engi
 uv run --project tools/desktop_build desktop-build scan      # .app に秘密の値が入っていないかだけ
 ```
 
-- 秘密の値は .app に入れない。LLM の認証（setup token・API キー）と Git の鍵は、使う人の Mac のキーチェーンにだけ残す（ADR 0034）。地図・ワークスペース・`engine.json` も、データの置き場にあり .app の外
+- 秘密の値は .app に入れない。Claude の認証（setup token・API キー）と Git の鍵は、使う人の Mac のキーチェーンにだけ残す（ADR 0034）。地図・ワークスペース・`engine.json` も、データの置き場にあり .app の外
 - それでも混ざらないように、`build` の最後と `install` の前に、.app の中のファイルを全部読んで確かめる（Issue #247）。探すのは、Anthropic のキー・setup token、GitHub のトークン、AWS のアクセスキー、秘密鍵の形と、入ってはいけないファイル（`.env`・`engine.json`・`maps.duckdb`・`workspaces`・`.netrc`・ssh の鍵・`.claude` など）。見つけたら止め、場所と種類だけを出す（値は出さない）
 
 - `build` の順番：画面を作る → Engine を PyInstaller でフォルダの形にまとめる（`build/desktop/`）→ `src-tauri/engine/` に置き換える → アイコンが無ければ作る → まとめた Engine を一時の置き場で起こして確かめる → Tauri で `.app` を作る。順番は `tools/desktop_build/tests/` で確かめる
-- Engine には Agent SDK の実行ファイル `claude` を同梱する。利用者が Claude CLI を別にインストールする必要はない。開発用の `mypy`・`pytest`・`_pytest` は除く
+- Engine には Agent SDK の実行ファイル `claude` を同梱する。[Codex](../../adr/0071-codex-provider.md) も公式 Python SDK と付属 CLI を同梱し、どちらも別途 CLI の導入は不要。ChatGPT 認証は同梱 CLI がデータ領域の codex で管理する。開発用の `mypy`・`pytest`・`_pytest` は除く
 - 地図の一括保存には引き続き PyArrow を使う。[専用フック](../../../tools/desktop_build/hooks/hook-pyarrow.py) で全モジュールとデータの一括収集をやめ、`pyarrow.lib` から必要な共有ライブラリをたどる。PyArrow の使い方や版を変えたら、まとめた Engine で地図を登録し、再起動して読み直すところまで確かめる（`check` だけでは保存を試さない）
 - Linux x86_64（Python 3.13.5、PyInstaller 6.22.3）で同じ画面を使い、`build/desktop/dist/tansaku-engine/` の通常ファイルの合計を比べると、759.4 MB から 562.5 MB に減った（1 MB は 100 万バイト）。Mac の `.app` の容量と `desktop-build check` は Mac で別に確かめる（#242）
 
 - 要るもの：Rust（rustup）、Node 22、uv、Xcode のコマンドラインツール
 - できた `Tansaku.app` を `/Applications` に入れる。今の常駐サーバーからの移り方は [運用の手順](../../operations/runbook.md)
 - 署名は今はその場の署名（ad-hoc）。ほかの人に配る前に Developer ID と公証にする（Issue #229）
+
+
+## Codex の配布検査
+
+`desktop-build check` は空のデータ領域を HOME と PATH にして Engine を起動し、同梱 SDK と CLI で未認証・ログイン可能の応答が返ること、実行権限、Apache 2.0 ライセンスを確認する。配布物の検査では auth.json と .codex も拒否する。[操作手順](../../operations/ai-provider.md)
+
+Issue #295 の Linux x86_64 での参考値。Python 3.13.5、PyInstaller 6.22.3、署名なしの onedir で通常ファイルのサイズを合計した。変更前 afc825f は 562,517,499 バイト、変更後は 1,015,581,983 バイト、増加は 453,064,484 バイト（432.1 MiB）。macOS の .app や圧縮後の配布サイズは別途実測が必要。

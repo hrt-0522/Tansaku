@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from pathlib import Path
 
 from desktop_build.plan import Step
 
@@ -35,11 +37,29 @@ def _status(url: str, token: str | None) -> int:
         return e.code
 
 
+def _codex_ready(base: str, token: str) -> bool:
+    # 空のデータ領域。実行権限・同梱 SDK・App Server の初期化と未認証応答まで。
+    req = urllib.request.Request(
+        base + "/api/settings/provider",
+        data=b'{"provider":"codex"}',
+        method="PUT",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as response:
+        result = json.load(response)
+    return (
+        result["provider"] == "codex"
+        and result["configured"] is False
+        and result.get("can_login") is True
+    )
+
+
 def run_check(step: Step, timeout: float = 120) -> list[str]:
     """問題があれば、その説明を返す（空なら通った）。"""
     with tempfile.TemporaryDirectory(prefix="tansaku-check-") as data:
         proc = subprocess.Popen(
             [*step.argv, "--data-dir", data],
+            env={"HOME": data, "PATH": data},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -63,6 +83,16 @@ def run_check(step: Step, timeout: float = 120) -> list[str]:
                 problems.append("合い言葉付きの /api/health が 200 にならない")
             if _status(f"{base}/index.html", None) != 200:
                 problems.append("画面（/index.html）を配っていない")
+            internal = Path(step.argv[0]).parent / "_internal"
+            if not (internal / "licenses/codex/Apache-2.0.txt").is_file():
+                problems.append("Codex のライセンスが無い")
+            if not os.access(internal / "codex_cli_bin/bin/codex", os.X_OK):
+                problems.append("同梱の Codex に実行権限が無い")
+            try:
+                if not _codex_ready(base, token):
+                    problems.append("同梱 SDK が Codex の未認証状態を確認できない")
+            except (OSError, ValueError, KeyError):
+                problems.append("Codex の確認に失敗")
         proc.stdin.close()
         try:
             proc.wait(10)

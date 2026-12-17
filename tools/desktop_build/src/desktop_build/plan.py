@@ -16,9 +16,23 @@ ENGINE_NAME = "tansaku-engine"
 APP_NAME = "Tansaku.app"
 
 # 中で動的に読み込むものや、パッケージの中のデータ（Agent SDK の claude・言語の文法・DuckDB の拡張）
-COLLECT_ALL = ("claude_agent_sdk", "tree_sitter_python", "tree_sitter", "duckdb")
+COLLECT_ALL = (
+    "openai_codex",
+    "codex_cli_bin",
+    "claude_agent_sdk",
+    "tree_sitter_python",
+    "tree_sitter",
+    "duckdb",
+)
 COLLECT_SUBMODULES = ("keyring", "uvicorn")
-COPY_METADATA = ("claude-agent-sdk", "fastapi", "uvicorn", "keyring")
+COPY_METADATA = (
+    "openai-codex",
+    "openai-codex-cli-bin",
+    "claude-agent-sdk",
+    "fastapi",
+    "uvicorn",
+    "keyring",
+)
 
 
 @dataclass(frozen=True)
@@ -58,6 +72,7 @@ def _engine_step(root: Path) -> Step:
     for dist in COPY_METADATA:
         argv += ["--copy-metadata", dist]
     argv += ["--add-data", f"{web}:tansaku/entrypoints/server/web"]
+    argv += ["--add-data", f"{root / 'tools/desktop_build/Apache-2.0.txt'}:licenses/codex"]
     argv += [str(root / "tools" / "desktop_build" / "engine_entry.py")]
     return Step("engine", root, argv)
 

@@ -89,7 +89,8 @@ export type Violation = { src: string; dst: string; src_layer: string; dst_layer
 export type LayersView = { layers: Layer[]; violations: Violation[] };
 
 export type LlmKind = "setup_token" | "api_key";
-export type LlmStatus = { configured: boolean; kind: LlmKind | null; last4: string | null };
+export type Provider = "claude" | "codex";
+export type LlmStatus = { provider?: Provider; setup?: string; can_login?: boolean; configured: boolean; kind: LlmKind | null; last4: string | null };
 export type Received = {
   kind: "body" | "depends";
   id: string | null;
@@ -205,6 +206,7 @@ export type InsightStep = {
   total: number | null;
 };
 export type Insights = {
+  provider?: Provider;
   consent: boolean | null;
   status: "idle" | "running" | "done" | "partial" | "failed";
   steps?: InsightStep[];
@@ -382,15 +384,17 @@ export const api = {
   reflexion: (id: string, body: { groups: { name: string; places: string[] }[]; arrows: { src: string; dst: string }[] }) =>
     call<Reflexion>(`/api/maps/${id}/reflexion`, { method: "POST", body: JSON.stringify(body) }),
   source: (id: string, file: string, start?: number) => call<SourceLines>(`/api/maps/${id}/source${q({ file, start })}`),
-  chat: (id: string, body: { question: string; context: ChatContext; history: ChatTurn[] }) =>
+  chat: (id: string, body: { provider?: Provider; question: string; context: ChatContext; history: ChatTurn[] }) =>
     call<ChatAnswer>(`/api/maps/${id}/chat`, { method: "POST", body: JSON.stringify(body) }),
   progress: (id: string) => call<Progress>(`/api/maps/${id}/progress`),
   putProgress: (id: string, key: string, value: unknown) =>
     call<Progress>(`/api/maps/${id}/progress/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   insights: (id: string) => call<Insights>(`/api/maps/${id}/insights`),
-  insightsConsent: (id: string, allow: boolean) =>
-    call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow }) }),
-  startInsights: (id: string) => call<Insights>(`/api/maps/${id}/insights`, { method: "POST" }),
+  insightsConsent: (id: string, allow: boolean, provider: Provider = "claude") =>
+    call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow, provider }) }),
+  startInsights: (id: string, provider: Provider = "claude") => call<Insights>(`/api/maps/${id}/insights?provider=${provider}`, { method: "POST" }),
+  loginCodex: () => call<LlmStatus>("/api/settings/codex/login", { method: "POST" }),
+  selectProvider: (provider: Provider) => call<LlmStatus>("/api/settings/provider", { method: "PUT", body: JSON.stringify({ provider }) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),
   saveLlm: (kind: LlmKind, value: string) =>
     call<LlmStatus>("/api/settings/llm", { method: "PUT", body: JSON.stringify({ kind, value }) }),

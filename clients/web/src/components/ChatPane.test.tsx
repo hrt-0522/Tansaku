@@ -25,7 +25,7 @@ test("聞くと、今見ているものを添えて送り、答えに AI の印�
   render(<ChatPane mapId="m" label="app.api.r › 段 1" context={ctx} onSettings={() => {}} />);
   await userEvent.type(screen.getByLabelText("質問"), "何を呼ぶ？");
   await userEvent.click(screen.getByRole("button", { name: "送る" }));
-  expect(spy).toHaveBeenCalledWith("m", { question: "何を呼ぶ？", context: ctx, history: [] });
+  expect(spy).toHaveBeenCalledWith("m", { provider: "claude", question: "何を呼ぶ？", context: ctx, history: [] });
   expect(await screen.findByText(/crud.c を呼びます/)).toBeInTheDocument();
   expect(screen.getByText("何を呼ぶ？")).toBeInTheDocument();
   expect(screen.queryByText("AI の言葉")).not.toBeInTheDocument();
@@ -44,6 +44,7 @@ test("2 回目は前のやり取りを添える", async () => {
   await userEvent.type(screen.getByLabelText("質問"), "二つ目");
   await userEvent.click(screen.getByRole("button", { name: "送る" }));
   expect(spy).toHaveBeenLastCalledWith("m", {
+    provider: "claude",
     question: "二つ目",
     context: ctx,
     history: [
@@ -90,4 +91,14 @@ test("送る許可が無ければ、コードの中身は読まないと知ら�
   vi.spyOn(api, "insights").mockResolvedValue({ source_sent: false } as Awaited<ReturnType<typeof api.insights>>);
   render(<ChatPane mapId="m" label="x" context={ctx} onSettings={() => {}} />);
   expect(await screen.findByText(/コードの中身は読みません/)).toBeInTheDocument();
+});
+
+test("Codex のチャットは送信先を明示する", async () => {
+  vi.spyOn(api, "llm").mockResolvedValue({ provider: "codex", configured: true, kind: null, last4: null });
+  const chat = vi.spyOn(api, "chat").mockRejectedValue(new Error("未接続"));
+  render(<ChatPane mapId="m" label="x" context={ctx} />);
+  await screen.findByText("Codex と話す");
+  await userEvent.type(screen.getByLabelText("質問"), "質問");
+  await userEvent.click(screen.getByRole("button", { name: "送る" }));
+  expect(chat).toHaveBeenCalledWith("m", { question: "質問", provider: "codex", context: ctx, history: [] });
 });

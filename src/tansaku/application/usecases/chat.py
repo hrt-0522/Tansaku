@@ -232,7 +232,7 @@ def _ids(value: Any, known: set[str], out: set[str]) -> None:
 async def ask(
     code_map: CodeMap,
     model: ChatModel,
-    store: CredentialStore,
+    store: CredentialStore | None,
     question: str,
     *,
     context: dict[str, Any] | None = None,
@@ -243,7 +243,7 @@ async def ask(
     q = question.strip()
     if not q or len(q) > MAX_QUESTION:
         raise ValueError(f"質問は 1〜{MAX_QUESTION} 文字にしてください")
-    env = cred.sdk_env(store)  # 無ければ NoCredential。LLM は呼ばない
+    env = cred.sdk_env(store) if store is not None else {}  # 無ければ NoCredential。LLM は呼ばない
     log: list[dict[str, Any]] = []
     tools = chat_tools(code_map, log, read)
     system = SYSTEM if read is None else SYSTEM_WITH_SOURCE

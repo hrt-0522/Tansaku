@@ -143,7 +143,7 @@ export function App() {
           <>
             <Splitter label="右のチャットの幅" value={chatW} min={CHAT_W.min} max={CHAT_W.max} onChange={setChatW} reverse />
             <div className="pane" style={{ width: chatW }}>
-              <ChatPane
+              <ChatPane key={route.mapId}
                 mapId={route.mapId}
                 label={context}
                 context={{ view: route.view, entry: route.entry, zoom: route.zoom }}
@@ -153,7 +153,7 @@ export function App() {
             </div>
           </>
         ) : (
-          <button className="chat-fab" onClick={() => showChat(true)} aria-label="Claude と話すを開く" title="Claude と話す">
+          <button className="chat-fab" onClick={() => showChat(true)} aria-label="チャットを開く" title="チャット">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M4 5h16v11H9l-5 4z" strokeLinejoin="round" />
             </svg>
