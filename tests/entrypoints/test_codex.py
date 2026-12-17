@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,8 @@ from openai_codex.api import TurnHandle
 from openai_codex.models import Notification
 
 from tansaku.adapters.llm import codex
-from tansaku.application.ports import LlmFailed, ToolSpec
+from tansaku.application.ports import LlmBusy, LlmFailed, ToolSpec
+from tansaku.application.usecases.pool import Pool
 
 SERVER = r"""
 import json, os, sys, pathlib, time
@@ -63,8 +65,33 @@ for line in sys.stdin:
         (home/"turn-model").write_text(str(p.get("model")))
         n+=1
         (home/str(n)).write_text(p["input"][0]["text"])
+        if (home/"barrier").exists():
+            (home/f"active-{os.getpid()}").touch()
+            deadline=time.monotonic()+5
+            while not (home/"release").exists():
+                if time.monotonic()>deadline: raise TimeoutError
+                time.sleep(0.01)
+        if (home/"rpc").exists():
+            send(id=req["id"],error=json.loads((home/"rpc").read_text()))
+            continue
         turn=dict(id=str(n),items=[],status="inProgress")
         send(id=req["id"],result=dict(turn=turn))
+        if (home/"limits").exists():
+            send(method="account/rateLimits/updated",
+                 params=dict(rateLimits=json.loads((home/"limits").read_text())))
+        if (home/"failure").exists():
+            mode,info=json.loads((home/"failure").read_text())
+            error=dict(message="秘密 429 retry limit",codexErrorInfo=info)
+            if mode=="completed":
+                turn.update(status="failed",error=error)
+                send(method="turn/completed",params=dict(threadId="t",turn=turn))
+                continue
+            send(method="error",params=dict(threadId="t",turnId=str(n),error=error,
+                 willRetry=mode=="retry"))
+            if mode=="error":
+                turn.update(status="failed")
+                send(method="turn/completed",params=dict(threadId="t",turn=turn))
+                continue
         if (home/"continuous").exists():
             for method in ("item/agentMessage/delta","item/reasoning/textDelta","item/reasoning/summaryTextDelta"):
                 send(method=method,params=dict(threadId="t",turnId=str(n),itemId="a",delta="文",contentIndex=0,summaryIndex=0))
@@ -277,3 +304,158 @@ def test_SDKが届ける断片で生成を続け終了時に監視を残さな�
         assert now == 500
     assert len(watchers) == 1
     assert not any(t.is_alive() for t in watchers)
+
+
+async def explain(model: codex.CodexModel) -> dict[str, Any]:
+    return await model.run(system="", prompt="章", tools=[], env={}, schema={}, max_turns=1)
+
+
+def test_同じCodexで4件のターンが同時に応答を待てる(home: Path) -> None:
+    answers(home, {"ok": True})
+    (home / "barrier").touch()
+    model = codex.CodexModel(home)
+
+    async def run() -> None:
+        pool = Pool()
+        batch = asyncio.gather(*(pool.run(lambda: explain(model)) for _ in range(4)))
+        deadline = time.monotonic() + 4
+        while len(list(home.glob("active-*"))) < 4 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        active = len(list(home.glob("active-*")))
+        (home / "release").touch()
+        assert await batch == [{"ok": True}] * 4
+        assert active == 4
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["completed", "error"])
+@pytest.mark.parametrize(
+    "info",
+    [
+        "serverOverloaded",
+        "rateLimitExceeded",
+        "usageLimitExceeded",
+        {"responseTooManyFailedAttempts": {"httpStatusCode": 429}},
+    ],
+)
+def test_確定した混雑だけ解説で知らせる(home: Path, mode: str, info: object) -> None:
+    (home / "failure").write_text(json.dumps([mode, info]))
+    model = codex.CodexModel(home)
+    with pytest.raises(LlmBusy, match="Codex") as caught:
+        asyncio.run(explain(model))
+    assert caught.value.resets_at is None
+    assert "秘密" not in str(caught.value)
+    with pytest.raises(LlmFailed) as chat:
+        asyncio.run(model.ask(system="", prompt="質問", tools=[], env={}))
+    assert str(chat.value) == codex.FAIL
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        "unauthorized",
+        "modelNotFound",
+        "sandboxError",
+        "other",
+        "projectSpendLimitExceeded",
+        {"httpConnectionFailed": {"httpStatusCode": 403}},
+        None,
+    ],
+)
+def test_通常の失敗は文にかかわらず頼み直さない(home: Path, info: object) -> None:
+    (home / "failure").write_text(json.dumps(["completed", info]))
+    with pytest.raises(LlmFailed) as caught:
+        asyncio.run(explain(codex.CodexModel(home)))
+    assert type(caught.value) is LlmFailed and str(caught.value) == codex.FAIL
+
+
+def test_SDKが再試行する通知と利用率だけでは絞らない(home: Path) -> None:
+    (home / "failure").write_text(json.dumps(["retry", "rateLimitExceeded"]))
+    (home / "limits").write_text(json.dumps({"primary": {"usedPercent": 100}}))
+    answers(home, {"ok": True})
+    assert asyncio.run(explain(codex.CodexModel(home))) == {"ok": True}
+
+
+@pytest.mark.parametrize("factor", [1, 1000])
+def test_使い切った枠の回復は未来のUNIX秒だけを使う(home: Path, factor: int) -> None:
+    at = int(time.time()) + 3600
+    (home / "failure").write_text(json.dumps(["completed", "usageLimitExceeded"]))
+    (home / "limits").write_text(
+        json.dumps(
+            {
+                "primary": {"usedPercent": 50, "resetsAt": at + 500},
+                "secondary": {"usedPercent": 100, "resetsAt": at * factor},
+            }
+        )
+    )
+    with pytest.raises(LlmBusy) as caught:
+        asyncio.run(explain(codex.CodexModel(home)))
+    assert caught.value.resets_at == (at if factor == 1 else None)
+
+
+@pytest.mark.parametrize("overloaded", [True, False])
+def test_RPCで再試行上限の文だけでは混雑としない(home: Path, overloaded: bool) -> None:
+    data = {"codex_error_info": "server_overloaded"} if overloaded else {}
+    (home / "rpc").write_text(
+        json.dumps({"code": -32000, "message": "秘密 retry limit", "data": data})
+    )
+    with pytest.raises(LlmFailed) as caught:
+        asyncio.run(explain(codex.CodexModel(home)))
+    assert isinstance(caught.value, LlmBusy) == overloaded
+    assert "秘密" not in str(caught.value)
+
+
+def test_混雑で半減し同じ解説を再試行して成功で一つずつ戻す(home: Path) -> None:
+    failure = home / "failure"
+    failure.write_text(json.dumps(["completed", "serverOverloaded"]))
+    answers(home, {"ok": True})
+    model = codex.CodexModel(home)
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        assert pool.limit == 2
+        failure.write_text(json.dumps(["retry", "serverOverloaded"]))
+
+    pool = Pool(start=4, sleep=sleep)
+
+    async def run() -> None:
+        for expected in (2, 3, 3, 3, 4):
+            assert await pool.run(lambda: explain(model)) == {"ok": True}
+            assert pool.limit == expected
+
+    asyncio.run(run())
+    assert waits == [20] and pool.lowest == 2
+
+
+def test_回復時刻不明の枠切れは再送せず自動再開に渡す(home: Path) -> None:
+    (home / "failure").write_text(json.dumps(["error", "usageLimitExceeded"]))
+    model = codex.CodexModel(home)
+    calls = 0
+
+    async def ask() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        return await explain(model)
+
+    async def unexpected(_: float) -> None:
+        pytest.fail("枠切れで再試行した")
+
+    async def run() -> None:
+        pool = Pool(start=1, sleep=unexpected)
+        results = await asyncio.gather(pool.run(ask), pool.run(ask), return_exceptions=True)
+        assert all(isinstance(r, LlmBusy) and r.resets_at is None for r in results)
+
+    asyncio.run(run())
+    assert calls == 1
+
+
+def test_過負荷に別の利用枠の時刻を付けない(home: Path) -> None:
+    (home / "failure").write_text(json.dumps(["completed", "serverOverloaded"]))
+    (home / "limits").write_text(
+        json.dumps({"primary": {"usedPercent": 100, "resetsAt": int(time.time()) + 3600}})
+    )
+    with pytest.raises(LlmBusy) as caught:
+        asyncio.run(explain(codex.CodexModel(home)))
+    assert caught.value.resets_at is None

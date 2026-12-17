@@ -27,3 +27,5 @@ meta: 2026-12-17・Issue #295
 サイズは増えるが、別途 CLI の導入が不要で、確認した組み合わせを配布できる。[Desktop の検査](../design/clients/desktop.md)と[操作手順](../operations/ai-provider.md)を参照。
 
 生成の時間制限だけは [ADR 0073](0073-codex-idle-timeout.md) で変更した。
+
+自動解説の同時実行数と混雑時の扱いは [ADR 0074](0074-codex-adaptive-parallelism.md) で変更した。

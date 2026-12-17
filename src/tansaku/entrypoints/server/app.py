@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -49,7 +50,7 @@ from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
 from tansaku.application.usecases import progress as prog
 from tansaku.application.usecases.course import course
-from tansaku.application.usecases.pool import when_text
+from tansaku.application.usecases.pool import START, when_text
 from tansaku.application.usecases.source_tool import Reader
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
@@ -238,7 +239,7 @@ class InsightJobs:
                     when = when_text(at)
                     self.state[map_id].update(
                         status="failed",
-                        error=f"Claude の利用の上限に達しました。{when}に自動で続きを作ります"
+                        error=f"AI の利用上限に達したか、混み合っています。{when}に自動で続きを作ります"
                         "（アプリを開いている間。「続きを作る」でも始められます）",
                         resume_at=at,
                     )
@@ -770,6 +771,11 @@ def create_app(
         use_codex = provider == "codex"
 
         async def work(progress: Any, steps: Any) -> None:
+            if use_codex:
+                # ジョブ専用の asyncio.run が終了時に回収する。Pool の後ろで再び待たせない。
+                asyncio.get_running_loop().set_default_executor(
+                    ThreadPoolExecutor(max_workers=START)
+                )
             await insights.build(
                 loaded.code_map,
                 codex_model() if use_codex else architect_model or _default_architect(),
