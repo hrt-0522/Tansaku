@@ -99,6 +99,7 @@ Application Creator の ADR と同じ形にする。
 | [0073](0073-codex-idle-timeout.md) | Codex はモデルの応答が 110 秒間途切れたら生成を止める | 決めた | 2026-12-17 |
 | [0074](0074-codex-adaptive-parallelism.md) | Codex の自動解説も共通の Pool で並列数を調整する | Mac の初期値と上限は [0075](0075-macos-memory-pressure.md) で変更 | 2026-12-17 |
 | [0075](0075-macos-memory-pressure.md) | Mac のメモリプレッシャーに応じて自動解説の並列数を調整する | 決めた | 2026-12-17 |
+| [0076](0076-large-chapter-prompts.md) | 巨大な章は全件の呼出順を残して送信量を抑える | 決めた | 2026-12-17 |
 
 ## 企画とスパイクの判断との対応
 
