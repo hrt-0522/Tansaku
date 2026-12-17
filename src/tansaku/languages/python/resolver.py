@@ -138,6 +138,7 @@ class Resolver:
     scopes: dict[str, dict[str, list[_Binding]]] = field(default_factory=dict)
     stars: dict[str, list[str]] = field(default_factory=dict)
     class_attrs: dict[str, dict[str, AssignFact]] = field(default_factory=dict)
+    ambiguous_modules: set[str] = field(default_factory=set)
     roots: set[str] = field(default_factory=set)
     # フレームワークのアダプターが教える引数の型（pytest の fixture など）。(関数, 引数) → R
     param_hints: dict[tuple[str, str], R] = field(default_factory=dict)
@@ -150,6 +151,8 @@ class Resolver:
     def build(cls, facts: list[ModuleFacts]) -> Resolver:
         r = cls()
         for m in facts:
+            if m.ambiguous_name:
+                r.ambiguous_modules.add(m.ambiguous_name)
             r.modules[m.module] = m
             r.roots.add(m.module.split(".")[0])
             r.scopes.setdefault(m.module, {})
@@ -257,6 +260,8 @@ class Resolver:
                 return self.resolve_binding(b, s, depth + 1)
         mod = self.module_of(scope)
         for star in self.stars.get(mod, []):
+            if self._is_ambiguous(star):
+                return _unres("ambiguous_module")
             if star in self.modules:
                 r = self.module_binding(star, n, depth + 1)
                 if r.kind != "unresolved":
@@ -418,9 +423,20 @@ class Resolver:
         # 型注釈が無ければ、要素の型は分からない。外の入れ物を回しても、中身が中のものかもしれない
         return _unres("loop_variable")
 
+    def _is_ambiguous(self, target: str) -> bool:
+        if not self.ambiguous_modules:
+            return False
+        while target:
+            if target in self.ambiguous_modules:
+                return True
+            target = target.rpartition(".")[0]
+        return False
+
     def resolve_target(self, dotted: str, depth: int = 0) -> R:
         if depth > _MAX_DEPTH:
             return _unres("depth")
+        if self._is_ambiguous(dotted):
+            return _unres("ambiguous_module")
         if dotted in self.modules or dotted in self.defs:
             return R("node", id=dotted)
         parts = dotted.split(".")
@@ -436,10 +452,12 @@ class Resolver:
         return _unres("missing_module")
 
     def module_binding(self, module: str, name: str, depth: int = 0) -> R:
+        sub = f"{module}.{name}"
+        if sub in self.ambiguous_modules:
+            return _unres("ambiguous_module")
         b = self._binding(module, name)
         if b is not None:
             return self.resolve_binding(b, module, depth + 1)
-        sub = f"{module}.{name}"
         if sub in self.modules:
             return R("node", id=sub)
         for star in self.stars.get(module, []):
@@ -452,6 +470,8 @@ class Resolver:
     def member(self, r: R, attr: str, depth: int = 0) -> R:
         if depth > _MAX_DEPTH:
             return _unres("depth")
+        if r.reason == "ambiguous_module":
+            return r
         if r.kind == "node" and r.id in self.modules:
             return self.module_binding(r.id, attr, depth + 1)
         if r.kind == "super":  # super().x は、継いだクラスから探す
@@ -809,6 +829,8 @@ class Resolver:
 
     def _import_edge(self, module: str, imp: ImportFact) -> Edge:
         t = imp.target
+        if self._is_ambiguous(t):
+            return Edge(module, None, IMPORTS, UNRESOLVED, "ambiguous_module", imp.raw, imp.line)
         if t in self.modules or t in self.defs:
             return Edge(module, t, IMPORTS, RESOLVED, None, imp.raw, imp.line)
         parts = t.split(".")
