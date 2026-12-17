@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from tansaku.adapters import memory_pressure
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
 from tansaku.adapters.source.local import LocalSourceFiles
@@ -784,6 +785,7 @@ def create_app(
                 repo=key,
                 read=reader(loaded),
                 on_progress=progress,
+                pressure=memory_pressure.reader(),
                 on_steps=steps,
                 scopes=scopes,
             )

@@ -291,6 +291,7 @@ def plan_note(plan: dict[str, int]) -> str:
 
 
 async def _ask_modules(
+    pool: Pool,
     code_map: CodeMap,
     model: AgentModel,
     env: dict[str, str],
@@ -309,14 +310,15 @@ async def _ask_modules(
         if attempt:
             retried += len(todo)
         task = {"kind": "modules", "modules": [module_pack(code_map, m, read) for m in todo]}
-        raw = await model.run(
-            system=P.SYSTEM,
-            prompt=_prompt(P.MODULE_RULES, task, problems),
-            tools=_tools(code_map, read),
-            env=env,
-            schema=P.MODULES_SCHEMA,
-            max_turns=MAX_TURNS,
-        )
+        async with pool.sending():
+            raw = await model.run(
+                system=P.SYSTEM,
+                prompt=_prompt(P.MODULE_RULES, task, problems),
+                tools=_tools(code_map, read),
+                env=env,
+                schema=P.MODULES_SCHEMA,
+                max_turns=MAX_TURNS,
+            )
         got = D.check_modules(
             raw, todo, code_map, may_layer=may_layer, final=attempt == RETRIES, known=known
         )
@@ -335,6 +337,7 @@ async def build(
     creds: CredentialStore | None,
     *,
     repo: str,
+    pressure: Callable[[], int | None] | None = None,
     read: Reader,
     on_progress: Callable[[int, int], None] | None = None,
     on_steps: Callable[[list[dict[str, Any]]], None] | None = None,
@@ -347,18 +350,21 @@ async def build(
     """
     steps = Steps(on_steps)
     try:
-        return await _build(
-            code_map,
-            model,
-            store,
-            creds,
-            steps,
-            repo=repo,
-            read=read,
-            on_progress=on_progress,
-            max_modules=max_modules,
-            scopes=scopes,
-        )
+        pool = Pool()
+        async with pool.monitor(pressure):
+            return await _build(
+                code_map,
+                model,
+                store,
+                creds,
+                steps,
+                pool,
+                repo=repo,
+                read=read,
+                on_progress=on_progress,
+                max_modules=max_modules,
+                scopes=scopes,
+            )
     except BaseException:
         steps.fail_running()
         raise
@@ -370,6 +376,7 @@ async def _build(
     store: InsightStore,
     creds: CredentialStore | None,
     steps: Steps,
+    pool: Pool,
     *,
     repo: str,
     read: Reader,
@@ -428,13 +435,12 @@ async def _build(
         steps.set("verify", "done", note="前に照らした答えを使います")
     # 頼みごとは一斉に流す。利用の上限に当たったら絞って頼み直す（Issue #265・#268）。
     # どれかが落ちても、ほかは作り終えて残す。落ちたものは最後に知らせる
-    pool = Pool()
     sent = 0
 
     async def one(batch: list[str]) -> None:
         nonlocal sent, checked, retried, dropped_all, done
         kept, dropped, again = await pool.run(
-            lambda: _ask_modules(code_map, model, env, batch, src, known)
+            lambda: _ask_modules(pool, code_map, model, env, batch, src, known)
         )
         sent += 1
         steps.set(
@@ -493,14 +499,15 @@ async def _build(
         problems: list[str] = []
         result = D.CheckedOverview()
         for attempt in range(RETRIES + 1):
-            raw = await model.run(
-                system=P.SYSTEM,
-                prompt=_prompt(P.OVERVIEW_RULES, task, problems),
-                tools=_tools(code_map, src),
-                env=env,
-                schema=P.OVERVIEW_SCHEMA,
-                max_turns=MAX_TURNS,
-            )
+            async with pool.sending():
+                raw = await model.run(
+                    system=P.SYSTEM,
+                    prompt=_prompt(P.OVERVIEW_RULES, task, problems),
+                    tools=_tools(code_map, src),
+                    env=env,
+                    schema=P.OVERVIEW_SCHEMA,
+                    max_turns=MAX_TURNS,
+                )
             result = D.check_overview(raw, code_map, fids, final=attempt == RETRIES, known=known)
             if not result.problems:
                 break
