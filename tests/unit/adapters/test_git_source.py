@@ -173,3 +173,65 @@ def test_誤りの文は鍵を伏せて最初の_fatal_を出す() -> None:
         "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\n"
     )
     assert isinstance(ssh, GitAuthFailed)
+
+
+def test_同じrefの取得で前の本文を上書きしない(tmp_path: Path, upstream: Path) -> None:
+    src = source(tmp_path)
+    before = src.prepare(spec(upstream, "main"))
+    write(upstream, "app/main.py", "print('next')\n")
+    git(upstream, "commit", "-qam", "next")
+    after = src.prepare(spec(upstream, "main"))
+    assert (after.root / "app/main.py").read_text() == "print('next')\n"
+    assert (before.root / "app/main.py").read_text() == "print('v2')\n"
+
+
+def test_同じrefで保存に失敗した後も前のコミットと本文を開く(
+    tmp_path: Path, upstream: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    import tansaku.entrypoints.server.app as server
+    from tansaku.adapters.secrets.memory import MemoryCredentialStore
+    from tansaku.application.ports import StoreBusy
+
+    data = tmp_path / "data"
+    remote = GitRemoteSource(data / "workspaces", protocols=("file",))
+    body = {"source": "https://example.invalid/demo", "ref": "main"}
+    monkeypatch.setattr(server, "classify_source", lambda *_: spec(upstream, "main"))
+
+    def client() -> TestClient:
+        return TestClient(
+            server.create_app(data, credentials=MemoryCredentialStore(), remote=remote)
+        )
+
+    c = client()
+    first = c.post("/api/maps", json=body).json()
+    base = "/api/maps/" + first["id"]
+    write(upstream, "app/main.py", "print('next')\n")
+    git(upstream, "commit", "-qam", "next")
+
+    def busy(*args: object) -> None:
+        raise StoreBusy("busy")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(server, "index_and_remember", busy)
+        assert c.post("/api/maps", json=body).status_code == 503
+    for reader in (c, client()):
+        assert reader.get(base).json() == first
+        res = reader.get(f"{base}/source", params={"file": "app/main.py"})
+        assert res.json()["lines"] == ["print('v2')"]
+    updated = c.post("/api/maps", json=body).json()
+    assert updated["id"] == first["id"]
+    assert updated["origin"]["commit"] == git(upstream, "rev-parse", "HEAD")
+    assert client().get(f"{base}/source", params={"file": "app/main.py"}).json()["lines"] == [
+        "print('next')"
+    ]
+
+
+def test_全体の上限を超えた取得で新しいcloneを残さない(tmp_path: Path, upstream: Path) -> None:
+    from tansaku.application.ports import RepoTooLarge
+
+    with pytest.raises(RepoTooLarge):
+        source(tmp_path, max_total_bytes=1).prepare(spec(upstream))
+    assert not list((tmp_path / "work").glob("*/clone"))
+    assert (upstream / "app/main.py").read_text() == "print('v2')\n"
