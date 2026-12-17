@@ -56,7 +56,7 @@ Tansaku そのものを作るための文書。置き方は Textbook Creator（`
 | 運用 | 障害の振り返り | 起きたこと・原因・直したこと | ポストモーテム | まだ：起きたら（`operations/incidents/`） |
 | 運用 | リリースとバージョン | バージョンの付け方と変更の記録 | ― | まだ：最初の版を出す前（`development/releases.md`） |
 | 利用者向け | 使い方 | 利用者向けの手引き | ― | まだ：最初の版を出す前 |
-| 利用者向け | README | 入れ方・動かし方 | ― | [README.md](../README.md)（入れ方と動かし方：まだ：最初の版） |
+| 利用者向け | README | 入れ方・動かし方 | ― | [README.md](../README.md) |
 | 開発 | 開発の決まり | Issue・ブランチ・コミット・PR・CI | ― | [development/contributing.md](development/contributing.md)・[CLAUDE.md](../CLAUDE.md) |
 | 開発 | 文書の決まり | 鮮度の分け方と、この目次 | ― | [README.md](README.md)（この文書） |
 | 開発 | 依存とライセンス | 使っている部品とライセンス | ― | まだ：基本設計（`development/dependencies.md`。[要件定義書 U-08](product/requirements.md#11-未決事項)） |
