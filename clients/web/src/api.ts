@@ -90,7 +90,7 @@ export type LayersView = { layers: Layer[]; violations: Violation[] };
 
 export type LlmKind = "setup_token" | "api_key";
 export type Provider = "claude" | "codex";
-export type LlmStatus = { provider?: Provider; setup?: string; can_login?: boolean; configured: boolean; kind: LlmKind | null; last4: string | null };
+export type LlmStatus = { provider?: Provider; model?: string; setup?: string; can_login?: boolean; configured: boolean; kind: LlmKind | null; last4: string | null };
 export type Received = {
   kind: "body" | "depends";
   id: string | null;

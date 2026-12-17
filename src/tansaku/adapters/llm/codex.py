@@ -18,14 +18,15 @@ from codex_cli_bin import bundled_codex_path  # type: ignore[import-untyped]
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from openai_codex import CodexConfig, Thread, __version__
 from openai_codex.client import CodexClient
+from openai_codex.generated.v2_all import ItemCompletedNotification, TurnCompletedNotification
 
 from tansaku.application.ports import LlmFailed, ToolSpec
 
 VERSION = "0.178.0"
 SYSTEM_CONFIG = Path("/etc/codex/config.toml")
-MODEL = "gpt-5.5"
+MODEL = "gpt-6.2-sol"
 LIMIT = 512_000
-FAIL = "Codex から安全に回答を取得できませんでした。設定で接続を確認してください"
+FAIL = f"Codex（{MODEL}）から回答を取得できませんでした。設定とモデルの利用可否を確認してください"
 LOGIN = "同梱の Codex で ChatGPT にログインしてください"
 UNSUPPORTED = "同梱した Codex の起動・隔離を確認できません。専用設定を確認し、Tansaku を再インストールしてください"
 OFF = (
@@ -176,7 +177,13 @@ def _session(
 
 
 def status(home: Path, *, login: bool = False) -> dict[str, Any]:
-    out: dict[str, Any] = {"provider": "codex", "configured": False, "kind": None, "last4": None}
+    out: dict[str, Any] = {
+        "provider": "codex",
+        "model": MODEL,
+        "configured": False,
+        "kind": None,
+        "last4": None,
+    }
     try:
         with _session(home, 180 if login else 10, login=login):
             out["configured"] = True
@@ -228,6 +235,36 @@ def _shape(schema: dict[str, Any], tools: list[ToolSpec]) -> dict[str, Any]:
         "required": ["result"],
         "additionalProperties": False,
     }
+
+
+def _turn(thread: Thread, prompt: str, shape: dict[str, Any]) -> str:
+    """モデルの変更通知や外部操作があれば、次の照会へ進まない。"""
+    turn = thread.turn(prompt, model=MODEL, output_schema=shape)
+    answer = None
+    for event in turn.stream():
+        if event.method == "model/rerouted":
+            raise LlmFailed(FAIL)
+        payload = event.payload
+        if isinstance(payload, ItemCompletedNotification):
+            item = payload.item.root
+            if item.type not in {"userMessage", "agentMessage", "reasoning"}:
+                raise LlmFailed(FAIL)
+            if item.type == "agentMessage" and (
+                item.phase is None or item.phase.value == "final_answer"
+            ):
+                answer = item.text
+        if isinstance(payload, TurnCompletedNotification):
+            result = payload.turn
+            if (
+                result.id == turn.id
+                and result.status.value == "completed"
+                and result.error is None
+                and answer
+                and len(answer.encode()) <= LIMIT
+            ):
+                return answer
+            break
+    raise LlmFailed(FAIL)
 
 
 class CodexModel:
@@ -299,6 +336,8 @@ class CodexModel:
             if (
                 started.model_provider != "openai"
                 or started.model != MODEL
+                or started.thread.model not in (None, MODEL)
+                or started.thread.model_provider != "openai"
                 or started.instruction_sources
                 or started.approval_policy.model_dump(mode="json") != "never"
                 or started.sandbox.root.type != "readOnly"
@@ -311,19 +350,7 @@ class CodexModel:
             for _ in range(min(max_turns, 16)):
                 if remaining < 0:
                     break
-                result = thread.run(prompt, output_schema=shape)
-                if (
-                    result.status.value != "completed"
-                    or result.error
-                    or not result.final_response
-                    or len(result.final_response.encode()) > LIMIT
-                    or any(
-                        i.root.type not in {"userMessage", "agentMessage", "reasoning"}
-                        for i in result.items
-                    )
-                ):
-                    break
-                answer = json.loads(result.final_response)
+                answer = json.loads(_turn(thread, prompt, shape))
                 Draft202012Validator(shape).validate(answer)
                 data = dict(answer["result"])
                 if "tool" not in data:

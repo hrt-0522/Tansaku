@@ -116,4 +116,16 @@ uv run --project tools/desktop_build desktop-build scan      # .app に秘密の
 
 `desktop-build check` は空のデータ領域を HOME と PATH にして Engine を起動し、同梱 SDK と CLI で未認証・ログイン可能の応答が返ること、実行権限、Apache 2.0 ライセンスを確認する。配布物の検査では auth.json と .codex も拒否する。[操作手順](../../operations/ai-provider.md)
 
-Issue #295 の Linux x86_64 での参考値。Python 3.13.5、PyInstaller 6.22.3、署名なしの onedir で通常ファイルのサイズを合計した。変更前 afc825f は 562,517,499 バイト、変更後は 1,015,581,983 バイト、増加は 453,064,484 バイト（432.1 MiB）。macOS の .app や圧縮後の配布サイズは別途実測が必要。
+Issue #295 の Linux x86_64 での実測。main（e481e92）と統合後のブランチを Python 3.13.5、PyInstaller 6.22.3、署名なしの onedir でビルドし、通常ファイルのサイズを合計した。562,521,531 バイトから 1,015,586,878 バイトに増えた。macOS の .app や圧縮配布時のサイズは異なる。
+
+| 増加分 | MiB |
+|---|---:|
+| codex | 294.26 |
+| codex-exec-server | 75.28 |
+| codex-code-mode-host | 56.20 |
+| rg | 4.98 |
+| bwrap | 0.47 |
+| SDK・メタデータ・Engine・Web・ライセンスなど | 0.89 |
+| 合計（453,065,347 バイト） | 432.08 |
+
+通常ファイルを SHA-256 で照合した。同一の実行バイナリは重複していない。CLI 付属の補助ファイルは固定バージョンの構成を維持するため同梱する。モデルからの利用可否は [ADR 0071](../../adr/0071-codex-provider.md) の設定で制限する。

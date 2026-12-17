@@ -47,18 +47,23 @@ for line in sys.stdin:
     elif method=="thread/start":
         assert p["ephemeral"] and p["sandbox"]=="read-only" and p["approvalPolicy"]=="never"
         assert p["cwd"]==os.getcwd() and p["modelProvider"]=="openai"
+        (home/"models").write_text(json.dumps([catalog["slug"],p["model"]]))
         (home/"instructions").write_text(p["baseInstructions"])
         thread=dict(id="t",sessionId="s",cliVersion="0.178.0",createdAt=0,updatedAt=0,
                     cwd=os.getcwd(),ephemeral=True,modelProvider="openai",preview="",
                     source="vscode",status=dict(type="idle"),turns=[])
         result=dict(thread=thread,approvalPolicy="never",approvalsReviewer="user",cwd=os.getcwd(),
-          model=p["model"],modelProvider="openai",sandbox=dict(type="readOnly",networkAccess=False))
+          model="unexpected" if (home/"mismatch").exists() else p["model"],modelProvider="openai",sandbox=dict(type="readOnly",networkAccess=False))
     elif method=="turn/start":
         assert p["outputSchema"]["additionalProperties"] is False
+        (home/"turn-model").write_text(str(p.get("model")))
         n+=1
         (home/str(n)).write_text(p["input"][0]["text"])
         turn=dict(id=str(n),items=[],status="inProgress")
         send(id=req["id"],result=dict(turn=turn))
+        if (home/"reroute").exists():
+            send(method="model/rerouted",params=dict(threadId="t",turnId=str(n),
+                 fromModel=p["model"],toModel="unexpected",reason="highRiskCyberActivity"))
         msg=(home/"answers").read_text().splitlines()[n-1]
         send(method="item/completed",params=dict(threadId="t",turnId=str(n),completedAtMs=1,
              item=dict(id="a",type="agentMessage",text=msg)))
@@ -177,3 +182,27 @@ def test_解説の構造を守り照会上限で終了する(home: Path) -> None
     with pytest.raises(LlmFailed):
         run()
     assert not (home / "2").exists()
+
+
+def test_固定カタログとSDKの送信モデルを確認する(home: Path) -> None:
+    answers(home, {"answer": "日本語"})
+    model = codex.CodexModel(home)
+    asyncio.run(model.ask(system="", prompt="質問", tools=[], env={}))
+    assert json.loads((home / "models").read_text()) == ["gpt-6.2-sol", "gpt-6.2-sol"]
+    assert (home / "turn-model").read_text() == "gpt-6.2-sol"
+    assert codex.status(home)["model"] == "gpt-6.2-sol"
+
+
+def test_別モデルが選ばれたら質問を送らない(home: Path) -> None:
+    (home / "mismatch").touch()
+    answers(home, {"answer": "別のモデル"})
+    with pytest.raises(LlmFailed):
+        asyncio.run(codex.CodexModel(home).ask(system="", prompt="質問", tools=[], env={}))
+    assert not (home / "1").exists()
+
+
+def test_ターン中のモデル変更通知も受け付けない(home: Path) -> None:
+    (home / "reroute").touch()
+    answers(home, {"answer": "別モデルからの返事"})
+    with pytest.raises(LlmFailed):
+        asyncio.run(codex.CodexModel(home).ask(system="", prompt="質問", tools=[], env={}))

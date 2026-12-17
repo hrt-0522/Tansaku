@@ -49,6 +49,7 @@ def _codex_ready(base: str, token: str) -> bool:
         result = json.load(response)
     return (
         result["provider"] == "codex"
+        and result.get("model") == "gpt-6.2-sol"
         and result["configured"] is False
         and result.get("can_login") is True
     )

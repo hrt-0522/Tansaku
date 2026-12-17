@@ -59,6 +59,7 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
       <div className="chat-head">
         <div className="row">
           <strong>{name} と話す</strong>
+          {auth?.model && <span className="small muted">{auth.model}</span>}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="チャットを閉じる" title="閉じる">
               ×

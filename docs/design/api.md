@@ -68,7 +68,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `POST /api/maps/{id}/insights?provider=…` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
 | `PUT /api/settings/provider` | `{"provider":"claude"}` または `{"provider":"codex"}` を保存。選択と認証状態を返す。チャット・許可・解説再開で送信先を省略すると従来どおり claude 扱い | [ADR 0071](../adr/0071-codex-provider.md) |
 | `POST /api/settings/codex/login` | Codex 選択中にブラウザで ChatGPT 認証。終了時に状態を返す | `codex.status` |
-| `GET /api/settings/llm` | Codex は provider=codex、kind・last4 は null、未接続時は setup とログイン可能なら can_login=true。Claude は従来の形。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
+| `GET /api/settings/llm` | Codex は provider=codex、model=gpt-6.2-sol、kind・last4 は null、未接続時は setup とログイン可能なら can_login=true。Claude は従来の形。`{configured, kind, last4}`。値そのものは返さない（ADR 0034） | `credentials.status` |
 | `PUT /api/settings/llm` | Claude 選択中のみ。本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | Claude 選択中のみ。Claude の認証を消す | `credentials.clear` |
 | `GET /api/maps/{id}/progress` | 地図ごとの学んだ記録（ガイドの進み具合・答え・たどった道、ロードマップの読んだ印。Issue #112）。`{"items": {"<鍵>": <値>}, "updated_at": {"<鍵>": "<ISO>"}}`。サーバーの裏の DuckDB に残し、サーバーを立て直しても残る | `progress.read`（`usecases/progress.py`） |

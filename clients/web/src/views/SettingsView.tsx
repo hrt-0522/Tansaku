@@ -92,7 +92,7 @@ export function SettingsView() {
           <select disabled={busy} value={codex ? "codex" : "claude"}
             onChange={(e) => void select(e.target.value as Provider)}>
             <option value="claude">Claude Opus 5.5（既定）</option>
-            <option value="codex">Codex（ChatGPT）</option>
+            <option value="codex">Codex（ChatGPT・gpt-6.2-sol）</option>
           </select>
         </label>
         <p className="muted">チャットと自動解説に使います。切り替えると会話を閉じます。コードを送る許可は送信先ごとに確認します。</p>
@@ -100,8 +100,8 @@ export function SettingsView() {
       </div>
       {codex ? (
         <section className="card settings">
-          <h2>Codex（OpenAI）</h2>
-          <p>ChatGPT の利用枠を使います。API キーは使用しません。</p>
+          <h2>Codex（OpenAI・{status?.model ?? "gpt-6.2-sol"}）</h2>
+          <p>ChatGPT の利用枠を使います。API キーは使用しません。利用できない場合は、他のモデルに切り替えず停止します。</p>
           <p>{status?.configured ? "ChatGPT にログイン済みです" : status?.setup}</p>
           {status?.can_login && (
             <>
