@@ -72,7 +72,11 @@ const SKIP = (mapId: string) => `tansaku:insights-skip:${mapId}`;
 
 export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state: InsightsState; onSettings: () => void }) {
   const d = state.data;
-  const [skipped, setSkipped] = useState(() => sessionStorage.getItem(SKIP(mapId)) === "1");
+  const provider = d?.provider ?? "claude";
+  const destination = provider === "codex" ? "Codex（OpenAI）" : "Claude（Anthropic）";
+  const skipKey = SKIP(provider + ":" + mapId);
+  const [skipped, setSkipped] = useState<string>();
+
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [noKey, setNoKey] = useState(false);
@@ -105,25 +109,25 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
     </button>
   );
   if (d.consent === null) {
-    if (skipped) return null;
+    if (skipped === skipKey || sessionStorage.getItem(skipKey) === "1") return null;
     return (
       <div className="insights-bar ask" role="region" aria-label="AI の解説">
         <p className="ask-q">
-          <strong>このリポジトリ向けの解説を、Claude に作らせますか？</strong>
+          <strong>このリポジトリ向けの解説を、{destination}に作らせますか？</strong>
           <span className="small muted">章ごとに「このリポジトリでは」の説明が付きます。</span>
         </p>
         <div className="row">
-          <button className="primary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, false))}>
+          <button className="primary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, false, provider))}>
             名前とつながりだけで作る
           </button>
-          <button className="secondary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, true))}>
+          <button className="secondary" disabled={busy} onClick={() => run(() => api.insightsConsent(mapId, true, provider))}>
             中身も読ませて作る
           </button>
           <button
             className="linklike small"
             onClick={() => {
-              sessionStorage.setItem(SKIP(mapId), "1");
-              setSkipped(true);
+              sessionStorage.setItem(skipKey, "1");
+              setSkipped(skipKey);
             }}
           >
             今は決めない
@@ -133,7 +137,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
           <summary>送るものの違い</summary>
           <ul>
             <li>名前とつながりだけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
-            <li>コードの中身も読ませる：説明がくわしくなります。ソースが Claude（Anthropic）に送られます。</li>
+            <li>コードの中身も読ませる：説明がくわしくなります。ソースが {destination} に送られます。</li>
             <li>一度決めると、次からは開くたびに裏で作ります。</li>
           </ul>
         </details>
@@ -161,7 +165,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       <div className="insights-bar warn with-steps" role="status">
         <div className="insights-row">
           <span>解説を作れませんでした：{d.error ?? "理由が分かりません"}</span>
-          <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId))}>
+          <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
             作り直す
           </button>
           {settings}
@@ -177,7 +181,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
         <span>
           教科書の AI の説明は、途中までできています{ch ? `（${ch.total} 章のうち ${ch.done} 章）` : ""}。
         </span>
-        <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId))}>
+        <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
           続きを作る
         </button>
         {err && <span className="error small">{err}</span>}
@@ -189,13 +193,13 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       <div className="insights-bar" role="status">
         {noKey ? (
           <>
-            <span>AI の解説を作るには、設定で Claude とつなぐ（setup token か API キーを入れる）ことが要ります。</span>
+            <span>AI の解説を作るには、設定で {destination} とつなぐことが要ります。</span>
             {settings}
           </>
         ) : (
           <>
             <span>AI の解説はまだありません。</span>
-            <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId))}>
+            <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
               作る
             </button>
           </>

@@ -55,3 +55,35 @@ test("認証を確かめられないときは、今の認証の箱にそう書�
   render(<SettingsView />);
   expect(await screen.findByText(/今の認証を確かめられませんでした/)).toBeInTheDocument();
 });
+
+test("Codex では ChatGPT ログインを案内し、Claude の値を扱わない", async () => {
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: false, kind: null, last4: null, provider: "codex", setup: "未認証", can_login: true });
+  render(<SettingsView />);
+  expect(await screen.findByLabelText("送信先")).toHaveValue("codex");
+  expect(screen.getByRole("heading", { name: /gpt-6.2-sol/ })).toBeInTheDocument();
+  const login = vi.spyOn(api, "loginCodex").mockResolvedValue({ provider: "codex", configured: false, kind: null, last4: null, can_login: true });
+  await userEvent.click(screen.getByRole("button", { name: "ChatGPT でログイン" }));
+  expect(login).toHaveBeenCalledOnce();
+  expect(await screen.findByText(/ログインが完了しませんでした/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("値")).toBeNull();
+});
+
+test("解説中に切り替えを断られたら、Claude のまま理由を出す", async () => {
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: true, kind: "setup_token", last4: "ABCD" });
+  const select = vi.spyOn(api, "selectProvider").mockRejectedValue(new Error("解説の完了を待ってください"));
+  render(<SettingsView />);
+  await screen.findByText(/…ABCD/);
+  await userEvent.selectOptions(screen.getByLabelText("送信先"), "codex");
+  expect(select).toHaveBeenCalledWith("codex");
+  expect(await screen.findByText("解説の完了を待ってください")).toBeInTheDocument();
+  expect(screen.getByLabelText("送信先")).toHaveValue("claude");
+});
+
+test("認証後も Codex の固定モデルと自動切替しないことを示す", async () => {
+  vi.spyOn(api, "llm").mockResolvedValue({ provider: "codex", model: "gpt-6.2-sol", configured: true, last4: null, kind: null });
+  render(<SettingsView />);
+  expect(await screen.findByText("ChatGPT にログイン済みです")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /gpt-6.2-sol/ })).toBeInTheDocument();
+  expect(screen.getByText(/他のモデルに切り替えず停止/)).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "Claude Opus 5.5（既定）" })).toBeInTheDocument();
+});

@@ -74,7 +74,7 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
         aria-current={current === "settings" ? "page" : undefined}
         onClick={() => onSelect("settings")}
       >
-        <span className="nav-label">設定（Claude とつなぐ）</span>
+        <span className="nav-label">設定（AI の送信先）</span>
       </button>
       <p className="nav-foot">
         迷ったら「ロードマップ」の第 0 章から。

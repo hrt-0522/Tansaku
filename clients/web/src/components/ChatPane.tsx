@@ -15,6 +15,7 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
   useEffect(() => {
     api.llm().then(setAuth, () => setAuth({ configured: false, kind: null, last4: null }));
   }, []);
+  const name = auth?.provider === "codex" ? "Codex" : "Claude";
   const noAuth = auth !== undefined && !auth.configured;
   // このリポジトリのコードを送る許可があるか。分からないあいだは何も言わない
   const [reads, setReads] = useState<boolean>();
@@ -34,7 +35,7 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
   const send = async (ev: FormEvent) => {
     ev.preventDefault();
     const question = q.trim();
-    if (!question || busy) return;
+    if (!question || busy || !auth?.configured) return;
     const history: ChatTurn[] = msgs
       .filter((m): m is Exclude<Msg, { role: "error" }> => m.role !== "error")
       .slice(-HISTORY)
@@ -43,7 +44,7 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
     setMsgs((m) => [...m, { role: "user", text: question }]);
     setBusy(true);
     try {
-      const a = await api.chat(mapId, { question, context, history });
+      const a = await api.chat(mapId, { question, context, history, provider: auth.provider ?? "claude" });
       setMsgs((m) => [...m, { role: "assistant", text: a.answer, a }]);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "unknown";
@@ -54,10 +55,11 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
   };
 
   return (
-    <aside className="chat" aria-label="Claude と話す">
+    <aside className="chat" aria-label={name + " と話す"}>
       <div className="chat-head">
         <div className="row">
-          <strong>Claude と話す</strong>
+          <strong>{name} と話す</strong>
+          {auth?.model && <span className="small muted">{auth.model}</span>}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="チャットを閉じる" title="閉じる">
               ×
@@ -70,7 +72,7 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
       <div className="chat-body">
         {noAuth && (
           <div className="notice">
-            <p className="small">まだ Claude とつながっていません。設定で、Claude の setup token か API キーを入れると話せます。</p>
+            <p className="small">{name === "Codex" ? auth?.setup : "まだ Claude とつながっていません。設定で、Claude の setup token か API キーを入れると話せます。"}</p>
             {onSettings && (
               <button className="secondary" onClick={onSettings}>
                 設定を開く
@@ -103,7 +105,7 @@ export function ChatPane({ mapId, label, context, onSettings, onClose }: Props) 
           maxLength={2000}
           disabled={noAuth}
         />
-        <button type="submit" disabled={busy || noAuth || q.trim() === ""}>
+        <button type="submit" disabled={busy || !auth?.configured || q.trim() === ""}>
           送る
         </button>
       </form>

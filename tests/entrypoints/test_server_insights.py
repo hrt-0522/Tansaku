@@ -249,3 +249,94 @@ def test_解説を作っているあいだは_health_が_busy_を返す(tmp_path
     gate.set()
     jobs.wait()
     assert c.get("/api/health").json() == {"status": "ok", "busy": False}
+
+
+def test_送信先を再起動後も保ち_許可と履歴を分ける(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "tansaku.adapters.llm.codex.bundled_codex_path", lambda: tmp_path / "missing"
+    )
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    url = f"/api/maps/{mid}"
+    c.put(url + "/insights/consent", json={"allow": True})
+    _wait(c)
+    assert c.get(url + "/insights").json()["modules"]
+    switch = "/api/settings/provider"
+    assert c.put(switch, json={"provider": "codex"}).status_code == 200
+    c = _client(tmp_path, secrets, model)
+    status = c.get("/api/settings/llm").json()
+    assert status["provider"] == "codex" and not status["configured"]
+    assert status["last4"] is None
+    v = c.get(url + "/insights").json()
+    assert v["consent"] is None and not v["modules"]
+    assert c.put(url + "/insights/consent", json={"allow": True}).status_code == 409
+    assert c.post(url + "/chat", json={"question": "古い画面"}).status_code == 409
+    res = c.post(url + "/chat", json={"question": "質問", "provider": "codex"})
+    assert res.json()["error"]["code"] == "no_credential"
+    assert c.put(switch, json={"provider": "claude"}).json()["last4"] == "ABCD"
+    assert c.get(url + "/insights").json()["modules"]
+
+
+def test_Codexで解説中の切替を拒否しチャットの許可と解説を分ける(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    from tansaku.adapters.llm import codex
+
+    entered = threading.Event()
+    finish = threading.Event()
+    calls: list[list[str]] = []
+
+    class FakeCodex(FakeArchitect):
+        async def ask(self, **kwargs: Any) -> str:
+            assert kwargs["env"] == {}
+            calls.append([t.name for t in kwargs["tools"]])
+            return "Codex の答え"
+
+        async def run(self, **kwargs: Any) -> dict[str, Any]:
+            assert kwargs["env"] == {}
+            assert all(t.name != "read_source" for t in kwargs["tools"])
+            entered.set()
+            assert finish.wait(10)
+            return await super().run(**kwargs)
+
+    fake = FakeCodex()
+    monkeypatch.setattr(codex, "CodexModel", lambda _: fake)
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": True})
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    url = f"/api/maps/{mid}"
+    switch = "/api/settings/provider"
+    assert c.put(switch, json={"provider": "codex"}).status_code == 200
+    assert c.delete("/api/settings/llm").status_code == 409
+    question = {"question": "質問", "provider": "codex"}
+    assert c.post(url + "/chat", json=question).json()["answer"] == "Codex の答え"
+    assert "read_source" not in calls[-1]
+    try:
+        c.put(url + "/insights/consent", json={"provider": "codex", "allow": False})
+        assert entered.wait(5)
+        assert c.put(switch, json={"provider": "claude"}).status_code == 409
+    finally:
+        finish.set()
+    _wait(c)
+    assert model.calls == 0 and fake.calls > 0
+    assert c.get(url + "/insights").json()["modules"]
+    assert c.put(switch, json={"provider": "claude"}).json()["last4"] == "ABCD"
+    assert c.post(url + "/chat", json=question).status_code == 409
+    assert not c.get(url + "/insights").json()["modules"]
+    assert c.get(url + "/insights").json()["consent"] is None
+    c.put(switch, json={"provider": "codex"})
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": False})
+    c.put(url + "/insights/consent", json={"provider": "codex", "allow": True})
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": True})
+    assert c.post(url + "/chat", json=question).status_code == 200
+    assert "read_source" in calls[-1]

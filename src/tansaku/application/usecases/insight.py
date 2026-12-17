@@ -57,10 +57,10 @@ _READMES = ("README.md", "README.rst", "README.txt", "README")
 _STEPS = (
     ("consent", "許可と鍵を確かめる"),
     ("plan", "読むモジュールと順番を決め、材料を作る"),
-    ("modules", "Claude が全部のモジュールを一斉に解説する"),
+    ("modules", "AI が全部のモジュールを一斉に解説する"),
     ("verify", "解説がこのリポジトリと合うか確かめる（外れたら 1 回だけ頼み直す）"),
     ("overview", "全体像と機能の名前を書く"),
-    ("chapters", "Claude が教科書の章ごとに、各ステップを説明する"),
+    ("chapters", "AI が教科書の章ごとに、各ステップを説明する"),
     ("save", "保存してガイドに出す"),
 )
 
@@ -332,7 +332,7 @@ async def build(
     code_map: CodeMap,
     model: AgentModel,
     store: InsightStore,
-    creds: CredentialStore,
+    creds: CredentialStore | None,
     *,
     repo: str,
     read: Reader,
@@ -368,7 +368,7 @@ async def _build(
     code_map: CodeMap,
     model: AgentModel,
     store: InsightStore,
-    creds: CredentialStore,
+    creds: CredentialStore | None,
     steps: Steps,
     *,
     repo: str,
@@ -381,7 +381,7 @@ async def _build(
     allow = store.consent(repo)
     if allow is None:
         raise ConsentRequired(repo)
-    env = cred.sdk_env(creds)
+    env = cred.sdk_env(creds) if creds is not None else {}
     steps.set(
         "consent",
         "done",
@@ -423,7 +423,7 @@ async def _build(
             "done",
             done=len(planned),
             total=len(planned),
-            note="すべて前の解説を使い回し（Claude は呼びません）",
+            note="すべて前の解説を使い回し（AI は呼びません）",
         )
         steps.set("verify", "done", note="前に照らした答えを使います")
     # 頼みごとは一斉に流す。利用の上限に当たったら絞って頼み直す（Issue #265・#268）。
@@ -481,7 +481,7 @@ async def _build(
     readme = _readme(src)
     odigest = _overview_digest(list(digests.values()), readme)
     if store.get("overview", _key(repo, "repo"), odigest) is not None:
-        steps.set("overview", "done", note="前の全体像を使い回し（Claude は呼びません）")
+        steps.set("overview", "done", note="前の全体像を使い回し（AI は呼びません）")
     else:
         roles: dict[str, str] = {}
         for mod in planned:
