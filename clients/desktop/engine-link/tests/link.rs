@@ -1,9 +1,10 @@
 //! Engine とのつなぎ方の単体テスト（ADR 0056、docs/design/clients/desktop.md）。
 
-use std::io::{Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::thread;
+use std::time::Duration;
 
 use engine_link::{
     data_dir_for, engine_args, parse_line, read_runfile, reusable, session_url, EngineEvent,
@@ -108,22 +109,62 @@ fn mac_の置き場() {
     );
 }
 
+fn read_headers(reader: impl Read) -> io::Result<String> {
+    let mut buf = [0u8; 2048];
+    let mut reader = BufReader::new(reader.take(buf.len() as u64));
+    for end in 1..=buf.len() {
+        reader.read_exact(&mut buf[end - 1..end])?;
+        if buf[..end].ends_with(b"\r\n\r\n") {
+            return Ok(String::from_utf8_lossy(&buf[..end]).into_owned());
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        "要求ヘッダが長すぎます",
+    ))
+}
+
+#[test]
+fn ヘッダと終端が分割されても最後まで読む() {
+    let first = "GET /api/health HTTP/1.1\r\nAuthor";
+    let second = "ization: Bearer tok\r\n\r";
+    let input = first.as_bytes().chain(second.as_bytes()).chain(&b"\n"[..]);
+    assert_eq!(read_headers(input).unwrap(), format!("{first}{second}\n"));
+}
+
+#[test]
+fn ヘッダ途中の切断は失敗する() {
+    let input = "GET /api/health HTTP/1.1\r\n";
+    assert_eq!(
+        read_headers(input.as_bytes()).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+}
+
+#[test]
+fn 終端のない要求は上限で失敗する() {
+    assert_eq!(
+        read_headers(&[b'x'; 2049][..]).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}
+
 /// 1 回だけ答える小さな HTTP のサーバー。受けた要求を返す。
 fn one_shot(status: &'static str) -> (u16, thread::JoinHandle<String>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let h = thread::spawn(move || {
         let (mut s, _) = l.accept().unwrap();
-        let mut buf = [0u8; 2048];
-        let n = s.read(&mut buf).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let request = read_headers(&mut s).unwrap();
         let body = r#"{"status":"ok"}"#;
-        write!(
-            s,
+        // クライアントは先頭 16 バイトで判定して閉じるので、応答をまとめて送る。
+        let response = format!(
             "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
-        )
-        .unwrap();
-        String::from_utf8_lossy(&buf[..n]).to_string()
+        );
+        s.write_all(response.as_bytes()).unwrap();
+        request
     });
     (port, h)
 }
@@ -137,8 +178,9 @@ fn 合い言葉で_health_に答えれば使える() {
         token: "tok".into(),
         version: "0.0.1".into(),
     };
-    assert!(reusable(&info, |_| true));
+    let usable = reusable(&info, |_| true);
     let req = h.join().unwrap();
+    assert!(usable);
     assert!(req.starts_with("GET /api/health HTTP/1.1"));
     assert!(req.contains("Authorization: Bearer tok"));
     assert!(req.contains(&format!("Host: 127.0.0.1:{port}")));
@@ -153,8 +195,10 @@ fn health_が_401_なら使わない() {
         token: "tok".into(),
         version: "0.0.1".into(),
     };
-    assert!(!reusable(&info, |_| true));
-    h.join().unwrap();
+    let usable = reusable(&info, |_| true);
+    let req = h.join().unwrap();
+    assert!(!usable);
+    assert!(req.starts_with("GET /api/health HTTP/1.1"));
 }
 
 #[test]
