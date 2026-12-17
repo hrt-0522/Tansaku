@@ -25,3 +25,5 @@ meta: 2026-12-17・Issue #295
 [SDK の案内](https://developers.openai.com/codex/sdk/)と配布パッケージの説明・型定義を参照先とする。更新時は付属 CLI の login、exec、app-server の help と SDK の API を確認する。空の認証領域とローカルの模擬応答で、生成要求の tools と指示を点検する。今回の模擬送信ではリクエスト本文の model が `gpt-6.2-sol`、出力は strict な JSON Schema だった。対話用 message_user のみが残り、スキル一覧は無く、外部操作の道具は無かった。対話の要求にも承認を与えない。実アカウントのプランやモデルの利用可否は未検証。
 
 サイズは増えるが、別途 CLI の導入が不要で、確認した組み合わせを配布できる。[Desktop の検査](../design/clients/desktop.md)と[操作手順](../operations/ai-provider.md)を参照。
+
+生成の時間制限だけは [ADR 0073](0073-codex-idle-timeout.md) で変更した。

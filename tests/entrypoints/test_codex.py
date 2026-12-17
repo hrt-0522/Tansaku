@@ -3,10 +3,14 @@
 import asyncio
 import json
 import sys
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from openai_codex.api import TurnHandle
+from openai_codex.models import Notification
 
 from tansaku.adapters.llm import codex
 from tansaku.application.ports import LlmFailed, ToolSpec
@@ -61,6 +65,15 @@ for line in sys.stdin:
         (home/str(n)).write_text(p["input"][0]["text"])
         turn=dict(id=str(n),items=[],status="inProgress")
         send(id=req["id"],result=dict(turn=turn))
+        if (home/"continuous").exists():
+            for method in ("item/agentMessage/delta","item/reasoning/textDelta","item/reasoning/summaryTextDelta"):
+                send(method=method,params=dict(threadId="t",turnId=str(n),itemId="a",delta="文",contentIndex=0,summaryIndex=0))
+        if (home/"delta").exists():
+            send(method="item/agentMessage/delta",params=dict(threadId="t",turnId=str(n),itemId="a",delta="秘密"))
+        if (home/("block"+str(n))).exists():
+            print("秘密",file=sys.stderr,flush=True)
+            time.sleep(2)
+            (home/"wait-finished").touch()
         if (home/"reroute").exists():
             send(method="model/rerouted",params=dict(threadId="t",turnId=str(n),
                  fromModel=p["model"],toModel="unexpected",reason="highRiskCyberActivity"))
@@ -206,3 +219,61 @@ def test_ターン中のモデル変更通知も受け付けない(home: Path) -
     answers(home, {"answer": "別モデルからの返事"})
     with pytest.raises(LlmFailed):
         asyncio.run(codex.CodexModel(home).ask(system="", prompt="質問", tools=[], env={}))
+
+
+@pytest.mark.parametrize(("delta", "turn"), [(False, 1), (True, 1), (False, 2)])
+def test_通知待ちで止まったSDKを解放する(
+    home: Path, monkeypatch: pytest.MonkeyPatch, delta: bool, turn: int
+) -> None:
+    monkeypatch.setattr(codex, "IDLE_SECONDS", 0.2)
+    (home / f"block{turn}").touch()
+    if delta:
+        (home / "delta").touch()
+    answers(home, {"tool": "entries", "arguments": "{}"}, {"answer": "答え"})
+    spec = ToolSpec("entries", "入口", {"type": "object"}, lambda a: {"total": 7})
+    model = codex.CodexModel(home)
+    with pytest.raises(LlmFailed, match="110") as caught:
+        if delta:
+            asyncio.run(
+                model.run(system="", prompt="解説", tools=[], env={}, schema={}, max_turns=1)
+            )
+        else:
+            asyncio.run(model.ask(system="", prompt="質問", tools=[spec], env={}))
+    assert "秘密" not in str(caught.value)
+    assert (home / str(turn)).exists()
+    assert not (home / "wait-finished").exists()
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_SDKが届ける断片で生成を続け終了時に監視を残さない(
+    home: Path, monkeypatch: pytest.MonkeyPatch, failure: bool
+) -> None:
+    (home / "continuous").touch()
+    answers(home, {"answer": "答え"})
+    if failure:
+        (home / "reroute").touch()
+    now = 0
+    stream = TurnHandle.stream
+    watchers: set[threading.Thread] = set()
+    before = set(threading.enumerate())
+
+    def timed(handle: TurnHandle) -> Iterator[Notification]:
+        nonlocal now
+        for event in stream(handle):
+            new = set(threading.enumerate()) - before
+            assert not any(isinstance(t, threading.Timer) for t in new)
+            watchers.update(t for t in new if t.name == "codex-idle")
+            now += 100
+            yield event
+
+    monkeypatch.setattr(codex, "monotonic", lambda: now)
+    monkeypatch.setattr(TurnHandle, "stream", timed)
+    ask = codex.CodexModel(home).ask(system="", prompt="質問", tools=[], env={})
+    if failure:
+        with pytest.raises(LlmFailed, match="モデル"):
+            asyncio.run(ask)
+    else:
+        assert asyncio.run(ask) == "答え"
+        assert now == 500
+    assert len(watchers) == 1
+    assert not any(t.is_alive() for t in watchers)

@@ -8,9 +8,10 @@ import os
 import tempfile
 import threading
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -18,7 +19,14 @@ from codex_cli_bin import bundled_codex_path  # type: ignore[import-untyped]
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from openai_codex import CodexConfig, Thread, __version__
 from openai_codex.client import CodexClient
-from openai_codex.generated.v2_all import ItemCompletedNotification, TurnCompletedNotification
+from openai_codex.generated.v2_all import (
+    AgentMessageDeltaNotification,
+    ItemCompletedNotification,
+    PlanDeltaNotification,
+    ReasoningSummaryTextDeltaNotification,
+    ReasoningTextDeltaNotification,
+    TurnCompletedNotification,
+)
 
 from tansaku.application.ports import LlmFailed, ToolSpec
 
@@ -26,6 +34,7 @@ VERSION = "0.178.0"
 SYSTEM_CONFIG = Path("/etc/codex/config.toml")
 MODEL = "gpt-6.2-sol"
 LIMIT = 512_000
+IDLE_SECONDS = 110
 FAIL = f"Codex（{MODEL}）から回答を取得できませんでした。設定とモデルの利用可否を確認してください"
 LOGIN = "同梱の Codex で ChatGPT にログインしてください"
 UNSUPPORTED = "同梱した Codex の起動・隔離を確認できません。専用設定を確認し、Tansaku を再インストールしてください"
@@ -116,8 +125,8 @@ def _config(binary: Path, home: Path, root: Path) -> CodexConfig:
 
 @contextmanager
 def _session(
-    home: Path, timeout: float, *, login: bool = False
-) -> Iterator[tuple[CodexClient, str]]:
+    home: Path, timeout: float = 180, *, login: bool = False
+) -> Iterator[tuple[CodexClient, str, threading.Timer]]:
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     if __version__ != VERSION or home.is_symlink() or (login and SYSTEM_CONFIG.exists()):
         raise LlmFailed(UNSUPPORTED)
@@ -169,11 +178,12 @@ def _session(
                     raise LlmFailed(UNSUPPORTED)
                 if rejected.is_set():
                     raise LlmFailed(FAIL)
-                yield client, str(cfg.cwd)
+                yield client, str(cfg.cwd), timer
                 if rejected.is_set():
                     raise LlmFailed(FAIL)
             finally:
                 timer.cancel()
+                timer.join()
 
 
 def status(home: Path, *, login: bool = False) -> dict[str, Any]:
@@ -237,7 +247,84 @@ def _shape(schema: dict[str, Any], tools: list[ToolSpec]) -> dict[str, Any]:
     }
 
 
-def _turn(thread: Thread, prompt: str, shape: dict[str, Any]) -> str:
+class _IdleTimeout(LlmFailed):
+    pass
+
+
+@contextmanager
+def _watch(client: CodexClient) -> Iterator[Callable[[], None]]:
+    """ターンごとに 1 本だけ監視する。SDK の stream は通知がないと戻らない。"""
+    condition = threading.Condition()
+    deadline = monotonic() + IDLE_SECONDS
+    stopped = expired = False
+
+    def renew() -> None:
+        nonlocal deadline
+        with condition:
+            now = monotonic()
+            if expired or now >= deadline:
+                raise _IdleTimeout
+            # 期限は延びるだけなので、監視側は元の期限に起きて再計算できる。
+            deadline = now + IDLE_SECONDS
+
+    def watch() -> None:
+        nonlocal expired
+        with condition:
+            while not stopped:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    expired = True
+                    break
+                condition.wait(remaining)
+            else:
+                return
+        # App Server を閉じると SDK の読み取り側が通知・RPC の待機を解除する。
+        client.close()
+
+    worker = threading.Thread(target=watch, name="codex-idle")
+    worker.start()
+    try:
+        yield renew
+    finally:
+        with condition:
+            stopped = True
+            expired = expired or monotonic() >= deadline
+            condition.notify()
+        worker.join()
+        if expired:
+            raise _IdleTimeout(
+                "Codex から 110 秒間応答がなかったため、処理を終了しました。もう一度お試しください。"
+            ) from None
+
+
+def _responded(payload: object) -> bool:
+    if isinstance(
+        payload,
+        (
+            AgentMessageDeltaNotification,
+            PlanDeltaNotification,
+            ReasoningSummaryTextDeltaNotification,
+            ReasoningTextDeltaNotification,
+        ),
+    ):
+        return bool(payload.delta.strip())
+    if isinstance(payload, ItemCompletedNotification):
+        item = payload.item.root
+        if item.type == "agentMessage":
+            return bool(item.text.strip())
+        if item.type == "reasoning":
+            return any(part.strip() for part in (item.content or []) + (item.summary or []))
+    return False
+
+
+def _turn(thread: Thread, prompt: str, shape: dict[str, Any], client: CodexClient) -> str:
+    with _watch(client) as renew:
+        return _read_turn(thread, prompt, shape, renew)
+
+
+def _read_turn(
+    thread: Thread, prompt: str, shape: dict[str, Any], renew: Callable[[], None]
+) -> str:
     """モデルの変更通知や外部操作があれば、次の照会へ進まない。"""
     turn = thread.turn(prompt, model=MODEL, output_schema=shape)
     answer = None
@@ -245,6 +332,8 @@ def _turn(thread: Thread, prompt: str, shape: dict[str, Any]) -> str:
         if event.method == "model/rerouted":
             raise LlmFailed(FAIL)
         payload = event.payload
+        if _responded(payload):
+            renew()
         if isinstance(payload, ItemCompletedNotification):
             item = payload.item.root
             if item.type not in {"userMessage", "agentMessage", "reasoning"}:
@@ -301,6 +390,8 @@ class CodexModel:
         try:
             async with self.slots:
                 return await asyncio.to_thread(self._run, system, prompt, tools, schema, max_turns)
+        except _IdleTimeout:
+            raise
         except Exception:  # noqa: BLE001 SDK 例外の文・子の標準エラーは公開しない
             raise LlmFailed(FAIL) from None
 
@@ -320,7 +411,7 @@ class CodexModel:
             + _dump([(t.name, t.description, t.input_schema) for t in tools])
         )
         remaining = LIMIT - len(prompt.encode())
-        with _session(self.home, 180) as (client, cwd):
+        with _session(self.home) as (client, cwd, setup_timer):
             started = client.thread_start(
                 {
                     "cwd": cwd,
@@ -346,11 +437,14 @@ class CodexModel:
                 or Path(started.cwd.root).resolve() != Path(cwd).resolve()
             ):
                 raise LlmFailed(FAIL)
+            # 起動・認証の制限を生成や地図照会に持ち越さない。
+            setup_timer.cancel()
+            setup_timer.join()
             thread = Thread(client, started.thread.id)
             for _ in range(min(max_turns, 16)):
                 if remaining < 0:
                     break
-                answer = json.loads(_turn(thread, prompt, shape))
+                answer = json.loads(_turn(thread, prompt, shape, client))
                 Draft202012Validator(shape).validate(answer)
                 data = dict(answer["result"])
                 if "tool" not in data:
