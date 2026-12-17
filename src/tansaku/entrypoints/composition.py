@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from tansaku.adapters.frameworks.builtin import (
 from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
 from tansaku.adapters.source.git import GitRemoteSource
 from tansaku.adapters.source.local import LocalCopySource, LocalSnapshot
+from tansaku.adapters.source.workspace import Lease, locked, retire
 from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
 from tansaku.application.ports import (
     FrameworkAdapter,
@@ -182,7 +184,11 @@ def index_and_remember(
             summary=summarize(code_map),
             updated_at=datetime.now().astimezone().isoformat(timespec="seconds"),
         )
-        store.remember(rec)
+        previous = store.record(record_id)
+        with ws.lease.saving() if isinstance(ws.lease, Lease) else nullcontext():
+            store.remember(rec)
+        if previous is not None and previous.root != rec.root:
+            retire(workspaces_dir(data), Path(previous.root))
         return code_map, rec
     finally:
         store.close()
@@ -220,10 +226,10 @@ def remove_workspace(base: Path, root: Path, keep: list[Path]) -> bool:
         kk = Path(os.path.abspath(k))
         if kk == slot_dir or slot_dir in kk.parents:
             return False
-    shutil.rmtree(slot_dir)
-    lock = abs_base / f".{slot_dir.name}.lock"
-    if lock.is_file():
-        lock.unlink()
+    with locked(abs_base / f".{slot_dir.name}.lock"):
+        if any(slot_dir.glob("gen-*")):  # 旧形式を消すときも、並行して準備中の世代を守る
+            return False
+        shutil.rmtree(slot_dir)
     return True
 
 

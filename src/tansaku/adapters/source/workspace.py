@@ -8,12 +8,15 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import re
 import shutil
-import time
+import weakref
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
+from uuid import uuid4
 
 from tansaku.application.ports import RepoTooLarge
 from tansaku.domain.intake import MAX_FILE_BYTES, REASONS, exclusion_reason
@@ -22,7 +25,7 @@ MAX_REPO_BYTES = 1024 * 1024 * 1024
 """1 つのワークスペースに書く大きさの上限（1 GiB）。"""
 MAX_FILES = 200_000
 MAX_TOTAL_BYTES = 10 * 1024 * 1024 * 1024
-"""置き場（workspaces/）全体の上限（10 GiB）。超えたら、長く使っていないものから消す。"""
+"""置き場（workspaces/）全体の上限（10 GiB）。未使用の世代だけを回収する。"""
 SAMPLES = 20
 
 
@@ -61,20 +64,29 @@ def _safe_rel(rel: str) -> PurePosixPath | None:
 
 
 def write_workspace(
-    dest: Path,
+    home: Path,
+    name: str,
     items: Iterable[Item],
     report: Report,
     *,
     max_file_bytes: int = MAX_FILE_BYTES,
     max_repo_bytes: int = MAX_REPO_BYTES,
+    max_total_bytes: int = MAX_TOTAL_BYTES,
     max_files: int = MAX_FILES,
-) -> Path:
-    """items を dest に書く。dest に前のものがあれば、書き終えてから入れ替える。"""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f".tmp-{os.getpid()}-{time.monotonic_ns()}"
-    build = tmp / dest.name
-    build.mkdir(parents=True)
+) -> tuple[Path, Lease]:
+    """新しい世代だけに書く。公開中のパスは動かさない（Issue #293）。"""
+    if name in ("", ".", "..") or Path(name).name != name:
+        raise ValueError("不正なワークスペース名")
+    if home.is_symlink():
+        raise PermissionError(home)
+    generation = home / f"gen-{uuid4().hex}"
+    build = generation / "ws" / name
+    generation.mkdir(parents=True)
     try:
+        # 書き込み途中でも、ほかの取り込みによる回収から保護する。
+        with locked(home.parent / ".capacity.lock"):
+            lease = Lease(generation, create=True)
+        build.mkdir(parents=True)
         for it in items:
             rel = _safe_rel(it.rel)
             if rel is None:
@@ -111,14 +123,15 @@ def write_workspace(
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(data)
             out.chmod(0o444)
-        old = dest.parent / f".old-{os.getpid()}-{time.monotonic_ns()}"
-        if dest.exists():
-            dest.rename(old)
-        build.rename(dest)
-        _rmtree(old)
-        return dest
-    finally:
-        _rmtree(tmp)
+        with locked(home.parent / ".capacity.lock"):
+            if _size(home.parent) > max_total_bytes:
+                _prune_unused(home.parent)
+                if _size(home.parent) > max_total_bytes:
+                    raise RepoTooLarge("ワークスペース全体の容量の上限を超えました")
+        return build, lease
+    except BaseException:
+        _rmtree(generation)
+        raise
 
 
 def _rmtree(p: Path) -> None:
@@ -149,32 +162,83 @@ def _size(p: Path) -> int:
     return total
 
 
-def touch(slot_dir: Path) -> None:
-    slot_dir.mkdir(parents=True, exist_ok=True)
-    (slot_dir / ".used").touch()
+class Lease:
+    """解析・閲覧・裏の解説が参照する間、別プロセスの回収も防ぐ。"""
 
+    def __init__(self, generation: Path, *, create: bool = False) -> None:
+        file = (generation / ".lease").open("xb" if create else "rb")
+        fcntl.flock(file, fcntl.LOCK_SH)
+        self._generation = generation
+        weakref.finalize(self, _release, generation, file)
 
-def prune(base: Path, keep: Path, max_total_bytes: int = MAX_TOTAL_BYTES) -> list[Path]:
-    """置き場全体が上限を超えたら、長く使っていないものから消す。keep は消さない。"""
-    if not base.is_dir():
-        return []
-    slots = [d for d in base.iterdir() if d.is_dir() and not d.name.startswith(".")]
-    sizes = {d: _size(d) for d in slots}
-    total = sum(sizes.values())
-    removed: list[Path] = []
-
-    def used(d: Path) -> float:
+    @contextmanager
+    def saving(self) -> Iterator[None]:
+        """記録の確定に先立って終了時の回収を止める。保存失敗時は元に戻す。"""
+        marker = self._generation / ".saved"
+        marker.touch(exist_ok=False)
         try:
-            return (d / ".used").stat().st_mtime
-        except OSError:
-            return 0.0
+            yield
+        except BaseException:
+            with suppress(OSError):
+                marker.unlink()
+            raise
 
-    for d in sorted(slots, key=used):
-        if total <= max_total_bytes:
-            break
-        if d == keep:
+
+def _release(generation: Path, file: BinaryIO) -> None:
+    file.close()
+    _collect(generation)
+
+
+def _collect(generation: Path) -> None:
+    """他の読み手がなく、永続化もされていない自前の世代だけを消す。"""
+    if (
+        generation.parent.is_symlink()
+        or generation.is_symlink()
+        or (generation / ".lease").is_symlink()
+    ):
+        return
+    with suppress(OSError), (generation / ".lease").open("rb") as file:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not (generation / ".saved").exists():
+            _rmtree(generation)
+
+
+def _prune_unused(base: Path) -> None:
+    """異常終了で残ったコピーを回収する。旧形式・他のフォルダは対象外。"""
+    for home in base.iterdir():
+        if home.is_symlink() or not re.fullmatch("[0-9a-f]{16}", home.name):
             continue
-        _rmtree(d)
-        total -= sizes[d]
-        removed.append(d)
-    return removed
+        for generation in home.glob("gen-*"):
+            if re.fullmatch("gen-[0-9a-f]{32}", generation.name):
+                _collect(generation)
+
+
+def _managed(base: Path, root: Path) -> Path | None:
+    generation = root.parent.parent
+    home = generation.parent
+    if (
+        home.parent != base
+        or root.parent.name != "ws"
+        or not re.fullmatch("[0-9a-f]{16}", home.name)
+        or not re.fullmatch("gen-[0-9a-f]{32}", generation.name)
+        or home.is_symlink()
+        or generation.is_symlink()
+    ):
+        return None
+    return generation
+
+
+def hold(base: Path, root: Path) -> Lease | None:
+    generation = _managed(base, root)
+    return Lease(generation) if generation else None
+
+
+def retire(base: Path, root: Path) -> bool:
+    """新しい記録が確定した後、旧世代を最後の読み手に返す。"""
+    generation = _managed(base, root)
+    if generation is None:
+        return False
+    with suppress(OSError):
+        (generation / ".saved").unlink(missing_ok=True)
+        _collect(generation)
+    return True
