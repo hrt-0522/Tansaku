@@ -25,9 +25,7 @@ from tansaku.adapters.source.workspace import (
     Item,
     Report,
     locked,
-    prune,
     slot,
-    touch,
     write_workspace,
 )
 from tansaku.application.ports import (
@@ -218,7 +216,7 @@ class _CatFile:
 class GitRemoteSource:
     """Git の URL から、置き場の裸のリポジトリに浅く fetch し、ワークスペースを書く。
 
-    置き場の形：<base>/<key の指紋>/clone（裸のリポジトリ）と ws-<ref の指紋>/<名前>/。
+    置き場の形：<base>/<key の指紋>/clone（裸のリポジトリ）と gen-<世代>/ws/<名前>/。
     """
 
     def __init__(
@@ -245,9 +243,11 @@ class GitRemoteSource:
         runner = GitRunner(self.protocols, git_env(token, spec.host))
         home = self.base / slot("git:" + spec.key)
         with locked(self.base / f".{home.name}.lock"):
-            touch(home)
             clone = home / "clone"
-            if not (clone / "HEAD").exists():
+            if home.is_symlink() or clone.is_symlink():
+                raise PermissionError(clone)
+            fresh = not (clone / "HEAD").exists()
+            if fresh:
                 _rm(clone)
                 clone.mkdir(parents=True)
                 runner.run(clone, "init", "-q", "--bare", "--template=")
@@ -285,20 +285,26 @@ class GitRemoteSource:
                     )
                     for mode, typ, sha, size, path in _tree(runner, clone, commit)
                 )
-                root = write_workspace(
-                    home / f"ws-{slot(spec.ref or '')[:8]}" / spec.name,
+                root, lease = write_workspace(
+                    home,
+                    spec.name,
                     items,
                     report,
                     max_file_bytes=self.max_file_bytes,
                     max_repo_bytes=self.max_repo_bytes,
+                    max_total_bytes=self.max_total_bytes,
                 )
+            except RepoTooLarge:
+                if fresh:
+                    _rm(clone)  # 今回作った取得用のキャッシュだけを戻す
+                raise
             finally:
                 cat.close()
             if _size(clone) > self.max_repo_bytes:
                 _rm(clone)  # 次は取り直す（浅い fetch を重ねて膨らんだとき）
-        prune(self.base, home, self.max_total_bytes)
         return Workspace(
             root=root,
+            lease=lease,
             repo="git:" + spec.key,
             origin=Origin(
                 kind="git",

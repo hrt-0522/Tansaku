@@ -18,6 +18,7 @@ uv run tansaku serve              # http://127.0.0.1:8765（--port で変える�
 - 127.0.0.1 だけで待つ。ほかの機械からは読めない
 - OpenAPI は `GET /openapi.json`、読める形は `GET /docs`（FastAPI が出す）
 - 取り込み元は、置き場の `workspaces/` にコピーしてから読む。元のフォルダは書き換えない（[ADR 0041](../adr/0041-workspace-copy.md)）
+- 同じフォルダや Git の同じ ref を再取り込みすると、地図の ID と進捗を保ち、取得・解析・記録が成功した時点で地図と本文を一緒に更新する。失敗時は再起動後も前回の組を読める。コピーの場所 `root` は成功ごとに変わる（[ADR 0069](../adr/0069-issue-293-consistent-reimport.md)）。
 - 地図は CLI と同じ置き場（`--data-dir`・`TANSAKU_DATA_DIR`・リポジトリの `data/`）の DuckDB に残し、中身が同じなら使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)・[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）
 - 作った画面のファイルが `entrypoints/server/web/` にあれば、`/` で配る（[ADR 0033](../adr/0033-web-client-tech.md)）
 
@@ -94,7 +95,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `path_not_found` | 400 | `POST /api/maps` のフォルダが無い |
 | `invalid_source` | 400 | 受けない取り込み元（`http://`・`file://`・鍵入りの URL・おかしな ref・手元のフォルダに ref など）か、`source` も `path` も無い |
 | `git_auth_failed` | 401 | リポジトリが無いか、非公開で鍵が無い・違う |
-| `repo_too_large` | 413 | 取り込むものが上限（1 GiB・20 万ファイル）を超えた |
+| `repo_too_large` | 413 | 取り込むものが上限（1 GiB・20 万ファイル、置き場全体で 10 GiB）を超えた |
 | `fetch_failed` | 502 | 取り込めなかった（つながらない・ref が無い・時間切れ）。文の URL の利用者の部分は伏せる |
 | `git_unavailable` | 503 | git のコマンドが無い |
 | `progress_too_large` | 413 | 学んだ記録の値が 256 KiB を超えた |

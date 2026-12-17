@@ -157,3 +157,25 @@ def test_作業ツリーで消した追跡ファイルは入れず数えもし�
     ws = LocalCopySource(tmp_path / "work").prepare(LocalSpec(str(repo)))
     assert not (ws.root / ".gitignore").exists()
     assert all(".gitignore" not in v for v in ws.origin.samples.values())
+
+
+def test_全体の上限で使用中と無関係なフォルダを消さない(tmp_path: Path) -> None:
+    base = tmp_path / "work"
+    src = tmp_path / "src"
+    src.mkdir()
+    path = src / "main.py"
+    path.write_text("x = 1\n")
+    other = base / "other"
+    other.mkdir(parents=True)
+    (other / "mine").write_text("keep")
+    adapter = LocalCopySource(base, max_total_bytes=12)
+    first = adapter.prepare(LocalSpec(str(src)))
+    path.write_text("x = 2\n")
+    with pytest.raises(RepoTooLarge):
+        adapter.prepare(LocalSpec(str(src)))
+    assert (first.root / "main.py").read_text() == "x = 1\n"
+    assert (other / "mine").read_text() == "keep"
+    assert path.read_text() == "x = 2\n"
+    del first
+    next_ws = adapter.prepare(LocalSpec(str(src)))
+    assert (next_ws.root / "main.py").read_text() == "x = 2\n"

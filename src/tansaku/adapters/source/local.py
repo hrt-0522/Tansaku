@@ -18,9 +18,7 @@ from tansaku.adapters.source.workspace import (
     Item,
     Report,
     locked,
-    prune,
     slot,
-    touch,
     write_workspace,
 )
 from tansaku.application.ports import FetchFailed, GitUnavailable, Origin, Workspace
@@ -97,17 +95,18 @@ class LocalCopySource:
         rels = listed if listed is not None else _walk(src, report)
         items = (it for it in (_item(src, rel) for rel in rels) if it is not None)
         with locked(self.base / f".{home.name}.lock"):
-            touch(home)
-            root = write_workspace(
-                home / "ws" / (src.name or "root"),
+            root, lease = write_workspace(
+                home,
+                src.name or "root",
                 items,
                 report,
                 max_file_bytes=self.max_file_bytes,
                 max_repo_bytes=self.max_repo_bytes,
+                max_total_bytes=self.max_total_bytes,
             )
-        prune(self.base, home, self.max_total_bytes)
         return Workspace(
             root=root,
+            lease=lease,
             repo=str(src),
             origin=Origin(
                 kind="local",
