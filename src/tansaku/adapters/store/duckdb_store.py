@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS edges (
     raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR, target VARCHAR
 );
 ALTER TABLE edges ADD COLUMN IF NOT EXISTS target VARCHAR;
+ALTER TABLE edges ADD COLUMN IF NOT EXISTS route_methods VARCHAR[];
+ALTER TABLE edges ADD COLUMN IF NOT EXISTS route_path VARCHAR;
 CREATE TABLE IF NOT EXISTS sources (
     id VARCHAR PRIMARY KEY, root VARCHAR, kind VARCHAR, source VARCHAR, ref VARCHAR,
     commit_id VARCHAR, excluded JSON, samples JSON,
@@ -68,6 +70,8 @@ _EDGE_COLS = [
     "origin",
     "confidence",
     "target",
+    "route_methods",
+    "route_path",
 ]
 _ENTRY_COLS = ["node_id", "framework", "kind", "method", "path"]
 _TABLES = ("nodes", "edges", "entry_points")
@@ -148,6 +152,8 @@ class DuckDbGraphStore:
                 Origin(r[7]),
                 Confidence(r[8]) if r[8] is not None else None,
                 r[9],
+                tuple(r[10]) if r[10] else None,
+                r[11],
             )
             for r in self._select("edges", mid, _EDGE_COLS)
         ]

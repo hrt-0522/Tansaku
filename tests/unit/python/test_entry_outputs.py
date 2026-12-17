@@ -50,7 +50,13 @@ async def read() -> list[User] | None:
     assert loaded is not None and legacy is not None
     view = io_view(loaded, "api.read")
     assert view["outputs"] == [
-        {"kind": "response_model", "raw": "list[Public]", "line": 9},
+        {
+            "kind": "response_model",
+            "raw": "list[Public]",
+            "line": 9,
+            "methods": ["GET"],
+            "path": "/",
+        },
         {"kind": "returns", "raw": "list[User] | None", "line": 10},
         {"kind": "raises", "raw": "Missing", "line": 17},
         {"kind": "raises", "raw": "errors.Bad", "line": 20},
@@ -101,8 +107,152 @@ def read() -> Model:
     ]
     assert any(e.kind == "response_model" and e.dst == "api.Model" for e in graph.edges)
     assert io_view(graph, "api.read")["outputs"] == [
-        {"kind": "response_model", "raw": "Model", "line": 4},
-        {"kind": "response_model", "raw": "None", "line": 5},
+        {"kind": "response_model", "raw": "Model", "line": 4, "methods": ["GET"], "path": "/"},
+        {"kind": "response_model", "raw": "None", "line": 5, "methods": ["POST"], "path": "/"},
         {"kind": "returns", "raw": "Model", "line": 6},
         {"kind": "raises", "raw": "HTTPError", "line": 7},
+    ]
+
+
+def test_デコレータごとのメソッドとパスを保存して復元する(tmp_path: Path) -> None:
+    (tmp_path / "api.py").write_text("""from fastapi import FastAPI, APIRouter
+app = FastAPI()
+router = APIRouter(prefix="/users")
+@router.get(
+    "/{id}",
+    response_model=Public,
+)
+@router.post(path="/new", response_model=None)
+@router.api_route("/", methods=["put", "PATCH"], response_model=Public)
+def read() -> User:
+    raise ValueError
+app.include_router(router, prefix="/v1")
+""")
+    graph = index(tmp_path)
+    expected = [
+        {
+            "kind": "response_model",
+            "line": 6,
+            "raw": "Public",
+            "methods": ["GET"],
+            "path": "/v1/users/{id}",
+        },
+        {
+            "kind": "response_model",
+            "line": 8,
+            "raw": "None",
+            "methods": ["POST"],
+            "path": "/v1/users/new",
+        },
+        {
+            "kind": "response_model",
+            "line": 9,
+            "raw": "Public",
+            "methods": ["PUT", "PATCH"],
+            "path": "/v1/users/",
+        },
+        {"kind": "returns", "line": 10, "raw": "User"},
+        {"kind": "raises", "line": 11, "raw": "ValueError"},
+    ]
+    assert io_view(graph, "api.read")["outputs"] == expected
+    key = MapKey("repo", "c", SCHEMA_VERSION, ())
+    store = DuckDbGraphStore()
+    try:
+        store.save(key, graph)
+        loaded = store.load(key)
+        assert loaded is not None
+        assert io_view(loaded, "api.read")["outputs"] == expected
+    finally:
+        store.close()
+
+
+def test_動的な指定や複数の登録からルートを推測しない(tmp_path: Path) -> None:
+    (tmp_path / "api.py").write_text("""from fastapi import FastAPI, APIRouter
+app = FastAPI()
+router = APIRouter(prefix=PREFIX)
+other = APIRouter()
+shared = APIRouter()
+app.include_router(other, prefix=base)
+app.include_router(shared, prefix="/a")
+app.include_router(shared, prefix="/b")
+@app.get(f"/{path}", response_model=A)
+@app.api_route("/a", methods=["GET", method], response_model=B)
+@app.api_route("/b", methods=verbs, response_model=C)
+@app.api_route("/c", response_model=D)
+@router.post("/x", response_model=E)
+@other.get("/y", response_model=F)
+@shared.get("/z", response_model=G)
+@app.api_route("/d", methods={"GET"} | verbs, response_model=H)
+def read(): pass
+""")
+    assert io_view(index(tmp_path), "api.read")["outputs"] == [
+        {"kind": "response_model", "raw": raw, "line": line}
+        for line, raw in enumerate("ABCDEFGH", 9)
+    ]
+
+
+def test_版4の列しかない地図は入口から対応を補わない(tmp_path: Path) -> None:
+    import duckdb
+
+    from tansaku.adapters.store.duckdb_store import map_id
+
+    path = tmp_path / "old.db"
+    key = MapKey("repo", "c", 4, ())
+    mid = map_id(key)
+    with duckdb.connect(str(path)) as con:
+        con.execute("""CREATE TABLE edges (
+            map_id VARCHAR, src VARCHAR, dst VARCHAR, kind VARCHAR, status VARCHAR, reason VARCHAR,
+            raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR, target VARCHAR)""")
+        con.execute(
+            """INSERT INTO edges VALUES
+            (?, 'api.read', NULL, 'response_model', 'unresolved', 'annotation',
+             'None', 3, 'program', NULL, NULL)""",
+            [mid],
+        )
+    store = DuckDbGraphStore(path)
+    try:
+        store.con.execute("INSERT INTO maps VALUES (?, 'repo', 'c', 4, [])", [mid])
+        store.con.execute(
+            "INSERT INTO nodes VALUES (?, 'api.read', 'function', 'read', 'api.py', 4, 5, NULL)",
+            [mid],
+        )
+        store.con.execute(
+            "INSERT INTO entry_points VALUES (?, 'api.read', 'fastapi', 'route', 'GET', '/')", [mid]
+        )
+        loaded = store.load(key)
+        assert loaded is not None
+        assert io_view(loaded, "api.read")["outputs"] == [
+            {"kind": "response_model", "raw": "None", "line": 3}
+        ]
+    finally:
+        store.close()
+
+
+def test_入れ子の登録と展開した引数を区別する(tmp_path: Path) -> None:
+    (tmp_path / "api.py").write_text("""from fastapi import FastAPI, APIRouter
+outer = APIRouter(prefix="/outer")
+inner = APIRouter(prefix="/inner")
+dynamic = APIRouter(**options)
+extra = APIRouter()
+@inner.api_route("/x", methods=("GET", "post"), response_model=A)
+@dynamic.get("/y", response_model=B)
+@extra.get("/z", response_model=C)
+def read(): pass
+outer.include_router(router=inner, prefix="/v2")
+outer.include_router(router=extra, **options)
+def create():
+    app = FastAPI()
+    app.include_router(outer, prefix="/api")
+    return app
+""")
+    assert io_view(index(tmp_path), "api.read")["outputs"] == [
+        {
+            "kind": "response_model",
+            "raw": "A",
+            "line": 6,
+            "methods": ["GET", "POST"],
+            "path": "/api/outer/v2/inner/x",
+        },
+        {"kind": "response_model", "raw": "B", "line": 7},
+        {"kind": "response_model", "raw": "C", "line": 8},
     ]

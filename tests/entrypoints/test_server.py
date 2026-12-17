@@ -800,3 +800,26 @@ def test_置き場を持たないサーバーでも消せる(
     assert c.delete(f"/api/maps/{mid}").status_code == 200
     assert c.get("/api/maps").json()["total"] == 0
     assert Path(SAMPLE).is_dir()
+
+
+def test_ioで同じ関数の各モデルにルートが付く(client: TestClient, tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "api.py").write_text("""from fastapi import FastAPI
+app = FastAPI()
+@app.get("/items", response_model=list[Item])
+@app.post("/items", response_model=None)
+def items(): pass
+""")
+    mid = client.post("/api/maps", json={"path": str(repo)}).json()["id"]
+    res = client.get(f"/api/maps/{mid}/io", params={"entry": "api.items"})
+    assert res.json()["outputs"] == [
+        {
+            "kind": "response_model",
+            "raw": "list[Item]",
+            "line": 3,
+            "methods": ["GET"],
+            "path": "/items",
+        },
+        {"kind": "response_model", "raw": "None", "line": 4, "methods": ["POST"], "path": "/items"},
+    ]
