@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tomllib
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from tansaku.domain.map import Edge, EdgeKind, EdgeStatus, EntryPoint
@@ -12,8 +13,10 @@ from tansaku.languages.python.facts import (
     Call,
     DefFact,
     Expr,
+    Lit,
     ModuleFacts,
     Name,
+    Other,
     Str,
     Subscript,
 )
@@ -80,7 +83,7 @@ class FastAPIAdapter(_Adapter):
                 if b is None:
                     continue
                 if b.kind == "assign":
-                    return f"{r.module_of(s)}.{expr.id}"
+                    return f"{s}.{expr.id}"
                 if b.kind == "import":
                     return b.imp().target
                 return None
@@ -93,14 +96,54 @@ class FastAPIAdapter(_Adapter):
                 return f"{base.id}.{expr.attr}"
         return None
 
-    def _own_prefix(self, r: Resolver, key: str) -> str:
-        mod, _, var = key.rpartition(".")
-        value = r.binding_value(mod, var) if mod in r.modules else None
-        if isinstance(value, Call):
-            p = _kw(value, "prefix")
-            if isinstance(p, Str):
-                return p.value
-        return ""
+    @staticmethod
+    def _prefix(call: Call) -> str | None:
+        p = _kw(call, "prefix")
+        if p is None:
+            if any(isinstance(a, Other) and a.text.startswith("**") for a in call.args):
+                return None
+            return ""
+        return p.value if isinstance(p, Str) else None
+
+    def _route_path(
+        self,
+        r: Resolver,
+        key: str | None,
+        path: Expr | None,
+        includes: dict[str, tuple[str | None, str | None]],
+    ) -> str | None:
+        """ルーター自身と登録先の prefix を内側から順に付ける。"""
+        if not isinstance(path, Str):
+            return None
+        result = path.value
+        seen: set[str] = set()
+        while key and key not in seen:
+            seen.add(key)
+            scope, _, var = key.rpartition(".")
+            value = r.binding_value(scope, var)
+            if not isinstance(value, Call) or (own := self._prefix(value)) is None:
+                return None
+            result = own + result
+            if key not in includes:
+                return result
+            key, prefix = includes[key]
+            if prefix is None:
+                return None
+            result = prefix + result
+        return None
+
+    @staticmethod
+    def _methods(name: str, dec: Call) -> tuple[str, ...]:
+        if name == "websocket":
+            return ()
+        if name != "api_route":
+            return (name.upper(),)
+        methods = _kw(dec, "methods")
+        if not isinstance(methods, Lit) or not methods.strings:
+            return ()
+        if not all(m.isascii() and m.isalpha() for m in methods.strings):
+            return ()
+        return tuple(dict.fromkeys(m.upper() for m in methods.strings))
 
     def _calls_in_annotation(
         self, r: Resolver, ann: Expr, scope: str, depth: int = 0
@@ -130,15 +173,20 @@ class FastAPIAdapter(_Adapter):
         return False
 
     def detect(self, facts: list[ModuleFacts], r: Resolver) -> Detected:
-        include_prefix: dict[str, str] = {}
+        includes: dict[str, tuple[str | None, str | None]] = {}
         for m in facts:
             for c in m.calls:
                 f = c.call.func
-                if isinstance(f, Attr) and f.attr == "include_router" and c.call.args:
-                    key = self._router_key(r, c.call.args[0], c.scope)
-                    p = _kw(c.call, "prefix")
-                    if key:
-                        include_prefix[key] = p.value if isinstance(p, Str) else ""
+                if not isinstance(f, Attr) or f.attr != "include_router":
+                    continue
+                router = _kw(c.call, "router") or (c.call.args[0] if c.call.args else None)
+                if router is None or not (key := self._router_key(r, router, c.scope)):
+                    continue
+                parent = self._router_key(r, f.base, c.scope)
+                # 複数の登録先から一つを選ばない。
+                includes[key] = (
+                    (parent, self._prefix(c.call)) if key not in includes else (None, None)
+                )
         entries: list[EntryPoint] = []
         edges: list[Edge] = []
         for m in facts:
@@ -155,24 +203,20 @@ class FastAPIAdapter(_Adapter):
                     base = r.resolve_expr(dec.func.base, d.parent)
                     if not _fastapi_obj(base, _APP_TYPES, instance=True):
                         continue
+                    key = self._router_key(r, dec.func.base, d.parent)
+                    arg = _kw(dec, "path") or (dec.args[0] if dec.args else None)
+                    path = self._route_path(r, key, arg, includes)
+                    methods = self._methods(dec.func.attr, dec)
                     if pos in d.response_models:
-                        edges.append(
-                            r.type_edge(d, d.response_models[pos], EdgeKind.RESPONSE_MODEL)
+                        edge = r.type_edge(d, d.response_models[pos], EdgeKind.RESPONSE_MODEL)
+                        if methods and path:
+                            edge = replace(edge, route_methods=methods, route_path=path)
+                        edges.append(edge)
+                    fallback = "WS" if dec.func.attr == "websocket" else "ANY"
+                    for method in methods or (fallback,):
+                        entries.append(
+                            EntryPoint(d.qualname, self.name, "route", method, path or "?")
                         )
-                    kw_path = _kw(dec, "path")
-                    path = (
-                        dec.args[0].value
-                        if dec.args and isinstance(dec.args[0], Str)
-                        else (kw_path.value if isinstance(kw_path, Str) else "?")
-                    )
-                    key = self._router_key(r, dec.func.base, d.parent) or ""
-                    prefix = include_prefix.get(key, "") + self._own_prefix(r, key)
-                    method = {"api_route": "ANY", "websocket": "WS"}.get(
-                        dec.func.attr, dec.func.attr.upper()
-                    )
-                    entries.append(
-                        EntryPoint(d.qualname, self.name, "route", method, prefix + path)
-                    )
                     # FastAPI は、引数の型の中のクラス（pydantic のモデルなど）を作って渡す
                     for ann in d.param_types.values():
                         if self._has_depends(r, ann, d.parent):

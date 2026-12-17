@@ -49,6 +49,7 @@ class DictLit:
 @dataclass(frozen=True)
 class Lit:
     type_name: str  # 組み込みの型の名前
+    strings: tuple[str, ...] | None = None  # 全要素が文字列リテラルのときだけ
 
 
 @dataclass(frozen=True)

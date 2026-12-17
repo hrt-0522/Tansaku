@@ -68,6 +68,8 @@ class Edge:
     origin: Origin = Origin.PROGRAM
     confidence: Confidence | None = None
     target: str | None = None  # 外のつながりが指す名前（例 sqlmodel.Session.add、builtins.len）
+    route_methods: tuple[str, ...] | None = None
+    route_path: str | None = None
 
 
 @dataclass(frozen=True)

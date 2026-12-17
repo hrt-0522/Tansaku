@@ -140,7 +140,19 @@ def io_view(code_map: CodeMap, entry: str) -> dict[str, Any]:
     by_id = {n.id: n for n in code_map.nodes}
     return {
         "entry": _node(by_id[entry]),
-        "outputs": [{"kind": str(e.kind), "raw": e.raw, "line": e.line} for e in io.outputs],
+        "outputs": [
+            {
+                "kind": str(e.kind),
+                "raw": e.raw,
+                "line": e.line,
+                **(
+                    {"methods": list(e.route_methods), "path": e.route_path}
+                    if e.kind is EdgeKind.RESPONSE_MODEL and e.route_methods and e.route_path
+                    else {}
+                ),
+            }
+            for e in io.outputs
+        ],
         "receives": [
             {
                 "kind": r.kind,

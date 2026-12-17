@@ -131,7 +131,12 @@ function IoBodyView({ io }: { io: Io }) {
           {outputs.map((o, i) => (
             <li key={i}>
               <span className="pill">{OUTPUT_LABEL[o.kind]}</span>
-              <span className="mono grow">{o.raw}</span>
+              <div className="mono grow">
+                {o.kind === "response_model" && o.methods?.length && o.path ? (
+                  <div className="small muted">{o.methods.join(", ")} {o.path}</div>
+                ) : null}
+                <span>{o.raw}</span>
+              </div>
               <Loc file={io.entry.file} line={o.line} />
             </li>
           ))}

@@ -48,7 +48,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `GET /api/maps/{id}` | 地図の数（`summary`） | `operations.summary` |
 | `GET /api/maps/{id}/entries?framework=&offset=&limit=` | 入口の一覧（ファイルと行つき） | `operations.entries` |
 | `GET /api/maps/{id}/flow?entry=&zoom=&external=&depth=` | 入口からの流れを段で絞ったもの（`rows`・`hidden`・`collapsed`）と、出てくる点の場所（`nodes`）。`zoom` は 1（層をまたぐ呼び出しだけ。飛ばした点は `via`）か 2（既定。全部）。外の呼び出しは既定で畳み、`collapsed.external` に数を出す。`external=true` で出す | `operations.flow_view`（`usecases/zoom.py`） |
-| `GET /api/maps/{id}/io?entry=` | 入口の入出力と依存（ADR 0038）。`receives`（本文の形 `body`・依存の注入 `depends`。注入の先の注入は `depth` 2 以上）、`modules`（届く点の入ったモジュール・層・数）、`externals`（外のライブラリを一番上の名前でまとめ、呼ぶ数と名前）、`unresolved`（結べないつながりの数）、`outputs`（入口自身の記述を行順に並べた配列。各要素は `kind`（`returns`・`response_model`・`raises`）、`raw`（元の型表記または例外名）、`line`（1 始まり）。旧版の地図や記録が無いときは空配列） | `operations.io_view`（`usecases/inout.py`） |
+| `GET /api/maps/{id}/io?entry=` | 入口の入出力と依存（ADR 0038）。`receives`（本文の形 `body`・依存の注入 `depends`。注入の先の注入は `depth` 2 以上）、`modules`（届く点の入ったモジュール・層・数）、`externals`（外のライブラリを一番上の名前でまとめ、呼ぶ数と名前）、`unresolved`（結べないつながりの数）、`outputs`（入口自身の記述を行順に並べた配列。各要素は `kind`（`returns`・`response_model`・`raises`）、`raw`（元の型表記または例外名）、`line`（1 始まり）。ルートが確定した `response_model` には `methods`（例 `["GET", "POST"]`）と `path`（prefix 込み）も付く。旧地図ではこの 2 項目を省き、記録自体が無いときは空配列） | `operations.io_view`（`usecases/inout.py`） |
 | `GET /api/maps/{id}/unreachable?offset=&limit=` | どの入口からも届かない関数と手がかり | `operations.unreachable` |
 | `GET /api/maps/{id}/features` | 機能の一覧（入口をモジュールでまとめたもの。[ADR 0037](../adr/0037-features-and-layers-without-llm.md)）。`aside` はテスト・見本・スパイクの機能か（名前とファイルの場所で決める） | `operations.features_view` |
 | `GET /api/maps/{id}/layers` | 層ごとのモジュールと、層の向きに逆らう呼び出し | `operations.layers_view` |

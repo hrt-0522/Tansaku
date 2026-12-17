@@ -71,6 +71,23 @@ def module_name(rel: Path) -> tuple[str, bool]:
     return ".".join(parts) or "__root__", is_package
 
 
+def _keyword_value(name: str, node: Node | None) -> Expr:
+    """methods は型の和と混同せず、直接書かれた文字列の並びだけを残す。"""
+    if node is None or name != "methods":
+        return to_expr(node)
+    t = node.type
+    if t in ("list", "tuple", "set"):
+        strings = []
+        for child in node.named_children:
+            if child.type == "comment":
+                continue
+            if child.type != "string" or not isinstance(item := to_expr(child), Str):
+                return Lit(t)
+            strings.append(item.value)
+        return Lit(t, tuple(strings))
+    return to_expr(node)
+
+
 def to_expr(node: Node | None) -> Expr:
     if node is None:
         return Other("")
@@ -88,12 +105,8 @@ def to_expr(node: Node | None) -> Expr:
         if arglist is not None and arglist.type == "argument_list":
             for a in arglist.named_children:
                 if a.type == "keyword_argument":
-                    kwargs.append(
-                        (
-                            _text(a.child_by_field_name("name")),
-                            to_expr(a.child_by_field_name("value")),
-                        )
-                    )
+                    name = _text(a.child_by_field_name("name"))
+                    kwargs.append((name, _keyword_value(name, a.child_by_field_name("value"))))
                 elif a.type not in ("comment",):
                     args.append(to_expr(a))
         return Call(to_expr(node.child_by_field_name("function")), tuple(args), tuple(kwargs))

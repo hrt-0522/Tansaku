@@ -101,3 +101,22 @@ test("入口の戻り値注釈・response_model・明示した例外を元の行
   }
   expect(screen.getByText(/a.py:7/)).toBeInTheDocument();
 });
+
+test("各モデルと同じ行に対応するメソッド・パスと元の行を表示する", async () => {
+  vi.spyOn(api, "io").mockResolvedValue({
+    ...io,
+    outputs: [
+      { kind: "response_model", raw: "Public", line: 6, methods: ["GET"], path: "/v1/users" },
+      { kind: "response_model", raw: "None", line: 8, methods: ["POST", "PUT"], path: "/v1/new" },
+      { kind: "response_model", raw: "Legacy", line: 9 },
+    ],
+  });
+  render(<IoView mapId="m" entry={io.entry.id} onPick={() => {}} onFlow={() => {}} />);
+  const get = (await screen.findByText("Public")).closest("li");
+  expect(get).toHaveTextContent("GET /v1/users");
+  expect(get).toHaveTextContent("a.py:6");
+  const post = screen.getByText("None").closest("li");
+  expect(post).toHaveTextContent("POST, PUT /v1/new");
+  expect(post).toHaveTextContent("a.py:8");
+  expect(screen.getByText("Legacy").closest("li")).not.toHaveTextContent(/GET|POST|undefined/);
+});
