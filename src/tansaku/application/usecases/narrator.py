@@ -21,8 +21,8 @@ from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from typing import Any
 
-from tansaku.application.ports import AgentModel, InsightStore, ScopeReader
-from tansaku.application.usecases import architecture
+from tansaku.application.ports import AgentModel, InsightStore, LlmFailed, ScopeReader
+from tansaku.application.usecases import architecture, chapter_context
 from tansaku.application.usecases import definitions as defs
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import (
@@ -42,7 +42,8 @@ from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap, NodeKind
 
 TASK_MARK = "<<材料>>"
-MAX_ASKED = 40  # 1 章で文を頼む関数の上限（超えた分は文なし。数を出す）
+MAX_ASKED = 40  # 1 回の上限。残りは続きで頼む
+PROMPT_LIMIT = 512_000  # Codex の 1 ターンの上限。Claude も同じ分け方で保存する
 FUNC_LINES = 60  # 頼むときに入れる関数・クラスの本文の行
 RECAP_LINES = 30  # ほかの章で説明した関数の本文の行（流れの中で一言触れるため。Issue #182）
 MAX_RECAP = 12
@@ -158,7 +159,7 @@ def chapter_parts(
     code_map: CodeMap | None = None,
     roles: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """章を頼むときの情報。1 つ目が章、2 つ目からは長い章の続き（MAX_ASKED ごと。Issue #261）。"""
+    """章とその続き。1 回の対象数と送信量の両方で分ける（ADR 0062・0076）。"""
     rows = _rows(chapter, read, scopes)
     first = shared_first(course_) if course_ is not None else {}
     seen: set[str] = set()
@@ -174,37 +175,92 @@ def chapter_parts(
         return False
 
     every = [r["order"] for r in rows if wanted(r)]
-    asked = every[:MAX_ASKED]
-    guards = [r["node_id"] for r in rows if r["depth"] == 1 and r.get("edge") == "depends"]
-    head = {
-        "kind": "chapter",
-        "feature": part_name,
-        "chapter": chapter.title,
-        "entry": chapter.entry,
-        "entries": list(chapter.entries),
-        "guards": guards,
-        "asked": asked,
-        "asked_omitted": max(0, sum(1 for r in rows if r["status"] == EXPLAIN) - len(asked)),
-        "steps": _items(rows, asked, read, recap=True),
-    }
-    _add_definitions(head, rows, asked, read, code_map)
-    if roles and code_map is not None:
-        head["modules"] = _modules(rows, roles, code_map)
-    out = [head]
-    rest = every[MAX_ASKED:]
-    while rest:
-        part, rest = rest[:MAX_ASKED], rest[MAX_ASKED:]
-        out.append(
-            {
+    guard_rows = {r["order"]: r for r in rows if r["depth"] == 1 and r.get("edge") == "depends"}
+    guards = [r["node_id"] for r in guard_rows.values()]
+    explained = sum(1 for r in rows if r["status"] == EXPLAIN)
+    out: list[dict[str, Any]] = []
+    outline: dict[str, Any] = {}
+
+    def add(asked: list[int]) -> None:
+        head = not out
+        pack: dict[str, Any]
+        if head:
+            pack = {
+                "kind": "chapter",
+                "feature": part_name,
+                "chapter": chapter.title,
+                "entry": chapter.entry,
+                "entries": list(chapter.entries),
+                "guards": guards,
+                "asked": asked,
+                "asked_omitted": max(0, explained - len(asked)),
+            }
+        else:
+            pack = {
                 "kind": "chapter_more",
                 "chapter": chapter.title,
                 "entry": chapter.entry,
                 "part": len(out) + 1,
-                "asked": part,
-                "steps": _items(rows, part, read, recap=False),
+                "asked": asked,
             }
-        )
-        _add_definitions(out[-1], rows, part, read, code_map)
+        steps = _items(rows, asked, read, recap=head)
+        pack["steps"] = steps
+        _add_definitions(pack, rows, asked, read, code_map)
+        if head and roles and code_map is not None:
+            pack["modules"] = _modules(rows, roles, code_map)
+        rules = _chapter_rules(head)
+        if not asked or _fits(rules, pack):
+            out.append(pack)
+            return
+
+        if not outline:
+            outline.update(chapter_context.outline(rows))
+        pack.update(outline)
+        pack["guards"] = guards
+        pack["steps"] = chapter_context.details(steps, asked, set(guard_rows))
+        if head:
+            pack["outcomes"] = [[st["step"], st["exits"]] for st in steps if st.get("exits")]
+        # 入口の依存の中身を、説明対象の外でも既存の抜粋枠内で優先する。
+        picked = set(asked)
+        remaining = MAX_RECAP
+        for st in pack["steps"]:
+            if st["step"] in picked:
+                continue
+            st.pop("source", None)
+            if st["step"] in guard_rows and remaining:
+                r = guard_rows[st["step"]]
+                src = _lines(read, r["file"], r["line"], r["line_end"], RECAP_LINES)
+                if src is not None:
+                    st["source"] = src
+                    remaining -= 1
+        if _fits(rules, pack):
+            out.append(pack)
+            return
+        smaller = chapter_context.share_prefixes(outline)
+        if smaller is not outline:
+            pack.update(smaller)
+            if _fits(rules, pack):
+                out.append(pack)
+                return
+        pack.pop("outcomes", None)
+        if not _fits(rules, pack):
+            pack["steps"] = [
+                st for st in pack["steps"] if st["step"] in picked or st["step"] in guard_rows
+            ]
+        # 全件の経路だけで超えるなら、分割を繰り返さず _ask で送信前に知らせる。
+        if (
+            len(asked) > 1
+            and not _fits(rules, pack)
+            and _fits(rules, {"kind": pack["kind"], **smaller})
+        ):
+            mid = len(asked) // 2
+            add(asked[:mid])
+            add(asked[mid:])
+            return
+        out.append(pack)
+
+    for start in range(0, max(1, len(every)), MAX_ASKED):
+        add(every[start : start + MAX_ASKED])
     return out
 
 
@@ -473,15 +529,64 @@ def _shown(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, A
     return got if got is not None else store.latest(kind, key)
 
 
+def _chapter_rules(head: bool) -> str:
+    return (P.CHAPTER_RULES if head else P.MORE_RULES) + "\n\n" + P.EXAMPLE_STEP
+
+
+def _stable_task(task: dict[str, Any]) -> dict[str, Any]:
+    # 読出し時に無い機能名・役目で分割位置が変わると、保存した続きを引けない。
+    if task["kind"] != "chapter":
+        return task
+    return {k: ("" if k == "feature" else v) for k, v in task.items() if k != "modules"}
+
+
+def _fits(rules: str, task: dict[str, Any]) -> bool:
+    # 通常の章は従来のまま。巨大な章は指摘を書き込む余地を残す。
+    reserve = 2048 if "outline" in task else 0
+    return len(_prompt(rules, _stable_task(task), []).encode()) <= PROMPT_LIMIT - reserve
+
+
 def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
-    parts = [rules]
+    compact = "outline" in task
+    if compact:
+        rules += "\n\n" + chapter_context.GUIDE
+        if "prefixes" in task:
+            rules += "\nids の [i, 名前] は prefixes[i] に名前をつないだ完全修飾名です。"
+    note = ""
     if problems:
-        parts.append(
+        note = (
             "前の答えには次の問題がありました。直して、もう一度すべて書いてください：\n"
             + "\n".join(f"- {p}" for p in problems[:30])
+            + "\n\n"
         )
-    parts.append(TASK_MARK + "\n" + json.dumps(task, ensure_ascii=False, indent=1))
-    return "\n\n".join(parts)
+
+    def material(data: dict[str, Any]) -> str:
+        body = (
+            json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            if compact
+            else json.dumps(data, ensure_ascii=False, indent=1)
+        )
+        return TASK_MARK + "\n" + body
+
+    prefix = rules + "\n\n"
+    tail = material(task)
+    prompt = prefix + note + tail
+    if task.get("kind") not in ("chapter", "chapter_more") or len(prompt.encode()) <= PROMPT_LIMIT:
+        return prompt
+    if task.get("feature") or "modules" in task:
+        tail = material(_stable_task(task))
+    if not problems:
+        return prefix + tail
+
+    # 確定済みの番号・本文を維持するため、まずインデントを省き、長い指摘だけを縮める。
+    if not compact:
+        compact = True
+        tail = material(_stable_task(task))
+    room = PROMPT_LIMIT - len((prefix + tail).encode()) - 2
+    if len(note.encode()) > room + 2:
+        note = "修正：" + "、".join(problems[:30])
+        note = note.encode()[: max(0, room)].decode(errors="ignore") + "\n\n"
+    return prefix + note + tail
 
 
 async def _ask(
@@ -499,10 +604,15 @@ async def _ask(
     for attempt in range(RETRIES + 1):
         if attempt:
             retried += 1
+        prompt = _prompt(rules, task, problems)
+        if task.get("kind") in ("chapter", "chapter_more") and len(prompt.encode()) > PROMPT_LIMIT:
+            raise LlmFailed(
+                "章の解説に必要な情報が分割後も送信サイズの上限（512,000 バイト）を超えるため、送信できませんでした。"
+            )
         async with pool.sending():
             raw = await model.run(
                 system=P.SYSTEM,
-                prompt=_prompt(rules, task, problems),
+                prompt=prompt,
                 tools=[],
                 env=env,
                 schema=schema,
@@ -658,7 +768,7 @@ async def narrate(
                     "chapter",
                     key,
                     digest,
-                    P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP,
+                    _chapter_rules(True),
                     pack,
                     P.chapter_schema(),
                     lambda raw, final, want=want, k=k: N.check_chapter(  # type: ignore[misc]
@@ -681,7 +791,7 @@ async def narrate(
                     "chapter_more",
                     more_key,
                     more_digest,
-                    P.MORE_RULES + "\n\n" + P.EXAMPLE_STEP,
+                    _chapter_rules(False),
                     more,
                     P.more_schema(),
                     lambda raw, final, want=want, k=k: N.check_more(  # type: ignore[misc]
@@ -818,13 +928,24 @@ def _saved_steps(
     )
     if not saved:
         return None
-    steps = list(saved.get("steps", []))
+    # _shown は作り直し中に以前の文も返す。分割位置が変わっても番号を重ねない。
+    nodes = {s.order: s.node_id for s in chapter.steps}
+
+    def matching(part: dict[str, Any], payload: dict[str, Any]) -> list[dict[str, Any]]:
+        wanted = set(part["asked"])
+        return [
+            s
+            for s in payload.get("steps", [])
+            if s["step"] in wanted and s.get("node_id", nodes[s["step"]]) == nodes[s["step"]]
+        ]
+
+    steps = matching(packs[0], saved)
     for more in packs[1:]:
         got = _shown(
             store, "chapter_more", _more_key(repo, chapter.entry, more["part"]), _digest(more, sent)
         )
         if got:
-            steps += got.get("steps", [])
+            steps += matching(more, got)
     return {**saved, "steps": steps}
 
 

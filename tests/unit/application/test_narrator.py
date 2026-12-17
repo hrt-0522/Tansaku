@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +12,11 @@ from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.adapters.store.memory import MemoryInsightStore
 from tansaku.application.ports import LlmFailed, ToolSpec
 from tansaku.application.usecases import narrator as uc
-from tansaku.application.usecases.course import course
+from tansaku.application.usecases import narrator_prompt as P
+from tansaku.application.usecases.course import Chapter, Step, course
+from tansaku.application.usecases.pool import Pool
 from tansaku.domain.map import CodeMap
+from tansaku.domain.narration import Checked
 from tansaku.entrypoints.composition import index
 
 SAMPLE = Path(__file__).parents[2] / "fixtures" / "sample_repo"
@@ -396,8 +400,6 @@ def test_同じ地図なら_できた章を数えるのに_2_回目はソース�
 
 
 def test_DB_の移行の章は_まとめた入口を両方渡す(code_map: CodeMap) -> None:
-    from dataclasses import replace
-
     from tansaku.domain.map import EntryPoint, Node, NodeKind
 
     def fn(i: str) -> Node:
@@ -499,8 +501,6 @@ class SlowNarrator(FakeNarrator):
 
 
 def test_章の文は一斉に頼み_知らせは終わった順に数える(code_map: CodeMap) -> None:
-    from dataclasses import replace
-
     from tansaku.domain.map import EntryPoint, Node, NodeKind
 
     # 機能の章を増やす（入口ごとに 1 章）
@@ -699,3 +699,230 @@ def test_章の材料に_通るモジュールの役目を入れ_指紋には入
     uc._wanted_seen.clear()
     got = uc.written(code_map, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
     assert got["done"] == got["total"]
+
+
+def test_通常章の送信文と指紋は変更前と一致する() -> None:
+    step = Step(1, "pkg.f", "function", 0, None, 0, "f.py", 1, 2, "explain")
+    ch = Chapter("x", 1, "feature", "例", entry="pkg.f", steps=[step])
+    pack = uc.chapter_parts(ch, None, None)[0]
+    prompt = uc._prompt(P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP, pack, [])
+    assert uc._sha(prompt) == "32c079b5ae2da306"
+    assert uc._digest(pack, False) == "356442ccdc334ff979c2e2e7436d93cf"
+
+
+def test_巨大章の全パートと再試行と再開(code_map: CodeMap, monkeypatch: pytest.MonkeyPatch) -> None:
+    def name(i: int) -> str:
+        return (
+            "synthetic.application.services.order_processing.internal.handlers.OrderService.process_order_"
+            + str(i)
+        )
+
+    statuses = ["explain"] * 599 + ["shared"] * 496 + ["repeat"] * 425 + ["explained"] * 387
+    steps = [
+        Step(
+            i,
+            name(i if status != "repeat" else i - 1095),
+            "function" if i <= 1731 else "class",
+            0 if i == 1 else 1 if i <= 3 else 2,
+            None if i == 1 else name(1 if i <= 3 else 3),
+            3,
+            "demo.py",
+            1,
+            4,
+            status,
+            edge="depends" if i == 2 else "calls",
+        )
+        for i, status in enumerate(statuses, 1)
+    ]
+    ch = Chapter(
+        "big",
+        114,
+        "feature",
+        "注文",
+        entry=name(1),
+        steps=steps,
+        entries=[code_map.entry_points[0].node_id],
+    )
+    original = course(code_map)
+    ordinary = [
+        replace(
+            ch,
+            id=f"normal{i}",
+            order=i,
+            entry=f"pkg.f{i}",
+            steps=[replace(steps[0], node_id=f"pkg.f{i}")],
+        )
+        for i in range(1, 114)
+    ]
+    c = replace(original, chapters=[x for x in original.chapters if x.kind != "feature"] + ordinary)
+    monkeypatch.setattr(uc, "course", lambda _: c)
+
+    def read(path: str) -> str:
+        if path != "demo.py":
+            raise KeyError(path)
+        return (
+            "def handle(注文):\n    if 注文.承認済み:\n        return 保存(注文)\n    return None"
+        )
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    previous = FakeNarrator()
+    _narrate(code_map, previous, store, read)
+    assert len(chapter_runs(previous)) == 113
+    c = replace(c, chapters=[*c.chapters, ch])
+    model = FakeNarrator(broken_once=True)
+    stats = _narrate(code_map, model, store, read)
+    assert stats["reused"] == 114  # 本の前半と保存済みの113章
+    runs = [r for r in model.runs if r["task"]["kind"] != "book"]
+    sizes = [len(r["prompt"].encode()) for r in runs]
+    print("送信バイト数", sizes, "最大", max(sizes))
+    assert max(sizes) <= 512_000
+    assert stats["retried"] == 1
+    tasks = [r["task"] for r in runs if "前の答えには" not in r["prompt"]]
+    tasks.sort(key=lambda t: t.get("part", 1))
+    expected = list(range(1, 1096))
+    assert [i for t in tasks for i in t["asked"]] == expected
+    assert len(tasks) == 28 and len(runs) == 29
+    assert tasks[0]["outcomes"][-1][0] == 1731
+    for task in tasks:
+        assert len(task["outline"]) == 1907
+        for row, step in zip(task["outline"], steps, strict=True):
+            n, node, depth, via, status, kind, edge, condition = row
+            assert (n, task["ids"][node], depth, status, kind, edge) == (
+                step.order,
+                step.node_id,
+                step.depth,
+                step.status,
+                step.kind,
+                step.edge,
+            )
+            assert (task["ids"][via] if via is not None else None) == step.via
+            if step.via:
+                assert "承認済み" in task["conditions"][condition]
+        assert task["guards"] == [name(2)]
+        details = {s["step"]: s for s in task["steps"]}
+        assert "承認済み" in details[2]["source"]
+        assert all("承認済み" in details[i]["source"] for i in task["asked"])
+        assert "承認済み" in details[task["asked"][-1]]["branch"]
+    scopes = TreeSitterScopeReader()
+    saved = uc._saved_steps(ch, store, REPO, read, scopes, c, code_map)
+    assert saved and [s["step"] for s in saved["steps"]] == expected
+    assert [s["node_id"] for s in saved["steps"]] == [name(i) for i in expected]
+    key = uc._more_key(REPO, name(1), 2)
+    # 分け直す前の続きに前パートと同じ番号があっても、表示に混ぜない。
+    store.put("chapter_more", key, "old", {"steps": [{"step": 1, "node_id": name(1)}]})
+    partial = uc._saved_steps(ch, store, REPO, read, scopes, c, code_map)
+    assert partial and [s["step"] for s in partial["steps"]] == expected[:40] + expected[80:]
+    assert uc.written(code_map, store, repo=REPO, read=read, scopes=scopes)["done"] == 114
+    again = FakeNarrator()
+    _narrate(code_map, again, store, read)
+    assert [r["task"] for r in again.runs] == [tasks[1]]
+    assert uc.written(code_map, store, repo=REPO, read=read, scopes=scopes)["done"] == 115
+    uc._wanted_seen.clear()
+
+
+def test_本文が大きければ40件未満でも順に分割して型を残す(code_map: CodeMap) -> None:
+    steps = [
+        Step(i, "sample_app.main.create_order", "function", 0, None, 0, "f.py", 1, 1, "explain")
+        for i in range(1, 9)
+    ]
+    ch = Chapter("x", 1, "feature", "例", entry="pkg.f1", steps=steps)
+    body = "OrderService() #" + "字" * 40000
+
+    def read(path: str) -> str:
+        return body if path == "f.py" else _read(path)
+
+    packs = uc.chapter_parts(ch, read, None, code_map=code_map)
+    assert len(packs) > 1
+    assert [i for p in packs for i in p["asked"]] == list(range(1, 9))
+    assert [p.get("part", 1) for p in packs] == list(range(1, len(packs) + 1))
+    for p in packs:
+        assert all(s["source"] == "1|" + body for s in p["steps"] if s["step"] in p["asked"])
+        assert "class OrderService" in p["definitions"][0]["source"]
+        retry = uc._prompt(uc._chapter_rules(p["kind"] == "chapter"), p, ["指摘" * 10000])
+        assert len(retry.encode()) <= 512_000 and "指摘" in retry
+        assert json.loads(retry.split(uc.TASK_MARK)[1]) == p
+
+
+def test_分割不能の本文は送信前に日本語で知らせる() -> None:
+    step = Step(1, "pkg.f", "function", 0, None, 0, "f.py", 1, 1, "explain")
+    ch = Chapter("x", 1, "feature", "例", entry="pkg.f", steps=[step])
+    pack = uc.chapter_parts(ch, lambda _: "字" * 200000, None)[0]
+    model = FakeNarrator()
+    with pytest.raises(LlmFailed, match="章.*送信.*上限"):
+        asyncio.run(
+            uc._ask(
+                Pool(),
+                model,
+                {},
+                P.CHAPTER_RULES,
+                pack,
+                P.chapter_schema(),
+                lambda raw, final: Checked(),
+            )
+        )
+    assert not model.runs
+
+
+def test_巨大な章でも同意なしで本文や型を送らない(code_map: CodeMap) -> None:
+    steps = [
+        Step(
+            i,
+            "pkg." + "long_name." * 12 + str(i),
+            "function",
+            1,
+            "入口",
+            1,
+            "x",
+            1,
+            10,
+            "explain" if i == 1 else "explained",
+        )
+        for i in range(1, 2100)
+    ]
+    ch = Chapter("x", 1, "feature", "例", entry="入口", steps=steps)
+    pack = uc.chapter_parts(ch, None, None, code_map=code_map)[0]
+    assert len(pack["outline"]) == len(steps)
+    assert not uc._sources(pack) and "definitions" not in pack
+    prompt = uc._prompt(uc._chapter_rules(True), pack, [])
+    assert len(prompt.encode()) <= 512_000
+
+
+def test_上限ぎりぎりでも再試行の指摘を含める() -> None:
+    task: dict[str, Any] = {
+        "kind": "chapter_more",
+        "asked": [1],
+        "steps": [{"step": 1, "source": ""}],
+    }
+    rules = uc._chapter_rules(False)
+    task["steps"][0]["source"] = "a" * (512_000 - len(uc._prompt(rules, task, []).encode()))
+    retry = uc._prompt(rules, task, ["要修正" * 10000])
+    assert len(retry.encode()) <= 512_000 and "要修正" in retry
+    assert json.loads(retry.split(uc.TASK_MARK)[1]) == task
+
+
+def test_辞書だけでも大きいときは共通の修飾名を共有する() -> None:
+    prefix = "very_long_namespace." * 50
+    steps = [
+        Step(
+            i,
+            prefix + str(i),
+            "function",
+            1,
+            "入口",
+            1,
+            "x",
+            1,
+            10,
+            "explain" if i == 1 else "explained",
+        )
+        for i in range(1, 601)
+    ]
+    pack = uc.chapter_parts(
+        Chapter("x", 1, "feature", "例", entry="入口", steps=steps), None, None
+    )[0]
+    assert len(uc._prompt(uc._chapter_rules(True), pack, []).encode()) <= 512_000
+    assert len(pack["outline"]) == 600
+    for row, step in zip(pack["outline"], steps, strict=True):
+        module, name = pack["ids"][row[1]]
+        assert pack["prefixes"][module] + name == step.node_id
