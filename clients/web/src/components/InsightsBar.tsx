@@ -39,28 +39,53 @@ export function useInsights(mapId: string, enabled = true): InsightsState {
 const MARK: Record<InsightStep["status"], string> = { done: "済", running: "実行中", waiting: "待ち", failed: "失敗" };
 const ICON: Record<InsightStep["status"], string> = { done: "✓", running: "●", waiting: "○", failed: "✕" };
 
+function StepProgress({ step, number }: { step: InsightStep; number: number }) {
+  const { status, done, total } = step;
+  const max = total != null && total > 0 ? total : undefined;
+  const unit = step.id === "chapters" ? " 章" : "";
+  const count = done == null ? "" : `${done}${max ? ` / ${max}` : ""}${unit}`;
+  const label = `ステップ${number} ${step.label}（${MARK[status]}）`;
+  // 件数のない完了・待ちは状態だけで満了・空を示す。失敗時に不定バーを動かさない。
+  const measured = max ? done ?? 0 : undefined;
+  const value = status === "done" ? max ?? 1 : status === "waiting" ? 0 : measured;
+  return (
+    <span className={`step-progress ${status}`}>
+      {status === "failed" && !max ? (
+        <span className="step-stopped" role="progressbar" aria-label={label} aria-valuetext={count || "失敗"} />
+      ) : (
+        <progress aria-label={label} max={max} value={value} />
+      )}
+      {count && <span className="step-count">{count}</span>}
+    </span>
+  );
+}
+
 // 裏の仕事の手順（Issue #129）。並びと文はサーバーのプログラムが決め、ここはそのまま出す。
 export function InsightSteps({ steps }: { steps?: InsightStep[] }) {
   if (!steps?.length) return null;
   const now = steps.find((s) => s.status === "failed") ?? steps.find((s) => s.status === "running");
-  const head = now ? `${now.status === "failed" ? "止まった手順" : "いまの手順"}：${now.label}` : "手順を見る";
+  const number = now ? steps.indexOf(now) + 1 : 0;
   return (
-    <details className="insight-steps">
-      <summary className="small">{head}</summary>
+    <details className="insight-steps small">
+      <summary>
+        {now ? (
+          <>
+            <strong>ステップ{number} / {steps.length}</strong>{" "}
+            <span>{now.status === "failed" ? "止まった手順" : "いまの手順"}：{now.label}</span>
+            <StepProgress step={now} number={number} />
+          </>
+        ) : "手順を見る"}
+      </summary>
       <ol>
-        {steps.map((s) => (
+        {steps.map((s, i) => (
           <li key={s.id} className={`step-${s.status}`}>
-            <span className="step-icon" aria-hidden="true">
-              {ICON[s.status]}
+            <span className="step-number">
+              <span className="step-icon" aria-hidden="true">{ICON[s.status]}</span> ステップ{i + 1}
             </span>
             <span className="step-label">{s.label}</span>
             <span className={`pill step-pill ${s.status}`}>{MARK[s.status]}</span>
-            {s.total != null && (
-              <span className="small mono">
-                {s.done ?? 0} / {s.total}
-              </span>
-            )}
-            {s.note && <span className="small step-note">{s.note}</span>}
+            <StepProgress step={s} number={i + 1} />
+            {s.note && <span className="step-note">{s.note}</span>}
           </li>
         ))}
       </ol>
@@ -145,18 +170,22 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       </div>
     );
   }
+  // 失敗に変わると全体バーが消える。手順は同じ key で開閉状態を引き継ぐ。
   if (d.status === "running") {
-    const { done, total } = d.progress;
+    const { done, total } = d.progress ?? {};
+    const known = total > 0;
     return (
       <div className="insights-bar with-steps" role="status">
-        <div className="insights-row">
+        <div className="insights-row generating">
           <span className="spinner" aria-hidden="true" />
-          <span>
-            AI がこのリポジトリの解説を作っています（{done} / {total}）。数分かかります。できたところから画面に出ます。
-          </span>
-          <progress max={total || 1} value={done} />
+          <span>AI が解説を作っています。数分かかります。できたところから画面に出ます。</span>
         </div>
-        <InsightSteps steps={d.steps} />
+        <div className="insights-total small">
+          <span>全体</span>
+          <progress aria-label="解説全体の進捗" max={known ? total : undefined} value={known ? done : undefined} />
+          {known && <span>{done} / {total}</span>}
+        </div>
+        <InsightSteps key="steps" steps={d.steps} />
       </div>
     );
   }
@@ -170,7 +199,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
           </button>
           {settings}
         </div>
-        <InsightSteps steps={d.steps} />
+        <InsightSteps key="steps" steps={d.steps} />
       </div>
     );
   }

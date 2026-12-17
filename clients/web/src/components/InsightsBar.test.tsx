@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { api, type Insights } from "../api";
@@ -131,4 +131,75 @@ test("Codex のソース送信許可を OpenAI 宛てと示し、送信先を固
   expect(await screen.findByText(/Codex（OpenAI）に作らせますか/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "中身も読ませて作る" }));
   expect(put).toHaveBeenCalledWith("m", true, "codex");
+});
+
+const chapters = { id: "chapters", label: "章ごとの説明", status: "running" as const, note: null, done: 4, total: 114 };
+const running: Insights = {
+  ...base, consent: true, status: "running", progress: { done: 60, total: 61 },
+  steps: [...STEPS.slice(0, 5).map((s) => ({ ...s, status: "done" as const })), chapters, STEPS[5]],
+};
+
+test("全体と現在の章を別々に示し、3 秒後も手順を開いたまま両方の章数を更新する", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(api, "insights").mockResolvedValueOnce(running).mockResolvedValue({
+      ...running, steps: running.steps?.map((s) => s.id === "chapters" ? { ...s, done: 5 } : s),
+    });
+    const { container } = await act(async () => render(<Harness />));
+    const summary = container.querySelector("summary")!;
+    expect(summary).toHaveTextContent("ステップ6 / 7");
+    expect(summary).toHaveTextContent("章ごとの説明");
+    expect(summary).toHaveTextContent("4 / 114 章");
+    expect(screen.getByRole("progressbar", { name: "解説全体の進捗" })).toMatchObject({ value: 60, max: 61 });
+    expect(within(summary).getByRole("progressbar", { name: /ステップ6.*章ごとの説明/ })).toMatchObject({ value: 4, max: 114 });
+    summary.click();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(7);
+    rows.forEach((row, i) => {
+      expect(row).toHaveTextContent(`ステップ${i + 1}`);
+      expect(within(row).getByRole("progressbar")).toHaveAccessibleName(new RegExp(`ステップ${i + 1}`));
+    });
+    expect(within(rows[0]).getByRole("progressbar")).toHaveProperty("position", 1);
+    expect(within(rows[6]).getByRole("progressbar")).toHaveProperty("position", 0);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(container.querySelector("details")).toHaveAttribute("open");
+    expect(summary).toHaveTextContent("5 / 114 章");
+    expect(within(rows[5]).getByRole("progressbar")).toMatchObject({ value: 5, max: 114 });
+
+    vi.mocked(api.insights).mockResolvedValue({
+      ...running, status: "failed",
+      steps: running.steps?.map((s) => s.id === "chapters" ? { ...s, status: "failed", done: 5 } : s),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(container.querySelector("details")).toHaveAttribute("open");
+    expect(within(summary).getByRole("progressbar")).toMatchObject({ value: 5, max: 114 });
+    expect(screen.getByRole("button", { name: "作り直す" })).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([null, 0])("総数 %s の実行中は不定、失敗時は件数を残して止める", (total) => {
+  const step = { ...chapters, total };
+  const bar = (data: Insights) => <InsightsBar mapId="m" state={{ data, set: vi.fn(), reload: vi.fn() }} onSettings={vi.fn()} />;
+  const { container, rerender } = render(bar({ ...running, steps: [step] }));
+  const summary = container.querySelector("summary")!;
+  expect(summary).toHaveTextContent("ステップ1 / 1");
+  expect(summary.querySelector("progress")).not.toHaveAttribute("value");
+  rerender(bar({ ...running, steps: [{ ...step, status: "failed" }, STEPS[5]] }));
+  expect(summary).toHaveTextContent("止まった手順");
+  expect(summary).toHaveTextContent("4 章");
+  expect(summary.querySelector("progress:indeterminate")).toBeNull();
+  summary.click();
+  expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("待ち");
+});
+
+test("全体の進捗も手順も届かないときは全体だけを不定表示する", async () => {
+  // API の型では必須の progress が応答から欠けた場合も描画できる。
+  const missing = { ...base, status: "running", consent: true, progress: undefined };
+  vi.spyOn(api, "insights").mockResolvedValue(missing as unknown as Insights);
+  const { container } = render(<Harness />);
+  const bar = await screen.findByRole("progressbar", { name: "解説全体の進捗" });
+  expect(bar).not.toHaveAttribute("value");
+  expect(container.querySelector("details")).toBeNull();
 });
