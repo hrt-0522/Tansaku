@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -176,6 +176,7 @@ class Workspace:
     root: Path
     repo: str  # 地図の鍵の「リポジトリ」（手元は元の絶対パス、Git は git:<key>）
     origin: Origin
+    lease: object | None = field(default=None, compare=False, repr=False)  # 参照中のコピーを保つ
 
 
 @dataclass(frozen=True)

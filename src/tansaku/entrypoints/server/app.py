@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
 from tansaku.adapters.source.local import LocalSourceFiles
+from tansaku.adapters.source.workspace import hold, locked, retire
 from tansaku.adapters.store.insight_duckdb import DuckDbInsightStore
 from tansaku.adapters.store.memory import MemoryGraphStore, MemoryInsightStore
 from tansaku.application.ports import (
@@ -84,6 +86,7 @@ class _Loaded:
     origin: Origin
     repo: str  # 地図の鍵のリポジトリ。ソースを送る許可はこれごと
     updated_at: str | None = None
+    lease: object | None = None
 
 
 class MapRequest(BaseModel):
@@ -291,7 +294,8 @@ def create_app(
     notes: InsightStore = insight_store
     jobs = InsightJobs()
     app.state.insight_jobs = jobs
-    work_dir = workspaces_dir(cache_dir)
+    temporary = tempfile.TemporaryDirectory(prefix="tansaku-ws-") if cache_dir is None else None
+    work_dir = Path(temporary.name) if temporary else workspaces_dir(cache_dir)
     maps: dict[str, _Loaded] = {}
     lock = threading.Lock()
 
@@ -377,10 +381,18 @@ def create_app(
             content={"error": {"code": "keyring_unavailable", "message": str(exc)}},
         )
 
+    def publication_lock(map_id: str) -> Path:
+        key = hashlib.sha256(map_id.encode()).hexdigest()[:16]
+        return work_dir / f".publish-{key}.lock"
+
     def get(map_id: str) -> _Loaded:
         """メモリに無ければ、置き場（DuckDB）の記録から読み戻す（ADR 0043）。"""
         loaded = maps.get(map_id)
-        if loaded is None:
+        if loaded is not None:
+            return loaded
+        with locked(publication_lock(map_id)):
+            if map_id in maps:
+                return maps[map_id]
             try:
                 found = load_record(cache_dir, map_id)
             except StoreBusy as exc:
@@ -389,7 +401,13 @@ def create_app(
                 raise ApiError(404, "map_not_found", f"地図が無い：{map_id}")
             rec, code_map = found
             loaded = _Loaded(
-                rec.id, Path(rec.root), code_map, rec.origin, rec.key.repo, rec.updated_at
+                rec.id,
+                Path(rec.root),
+                code_map,
+                rec.origin,
+                rec.key.repo,
+                rec.updated_at,
+                hold(work_dir, Path(rec.root)),
             )
             with lock:
                 maps[map_id] = loaded
@@ -471,7 +489,20 @@ def create_app(
             ws = open_source(
                 spec, work_dir, lambda host: cred.git_token(secrets, host), remote=remote
             )
-            code_map, rec = index_and_remember(ws, cache_dir, map_id_for_spec(spec), ops.summary)
+            map_id = map_id_for_spec(spec)
+            with locked(publication_lock(map_id)):
+                code_map, rec = index_and_remember(ws, cache_dir, map_id, ops.summary)
+                loaded = _Loaded(
+                    map_id,
+                    ws.root,
+                    code_map,
+                    ws.origin,
+                    ws.repo,
+                    rec.updated_at if rec else None,
+                    (ws.lease, temporary),
+                )
+                with lock:
+                    maps[loaded.id] = loaded
         except FileNotFoundError:
             raise ApiError(400, "path_not_found", f"フォルダが無い：{text}") from None
         except GitAuthFailed as exc:
@@ -484,16 +515,6 @@ def create_app(
             raise ApiError(503, "git_unavailable", str(exc)) from None
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
-        loaded = _Loaded(
-            map_id_for_spec(spec),
-            ws.root,
-            code_map,
-            ws.origin,
-            ws.repo,
-            rec.updated_at if rec else None,
-        )
-        with lock:
-            maps[loaded.id] = loaded
         # 許可を一度決めたリポジトリは、開くたびに裏で解説を作る（同じ中身なら使い回し）
         with switching:
             if notes.consent(repo_key(loaded.repo)) is not None and status()["configured"]:
@@ -519,9 +540,9 @@ def create_app(
             for r in records
         ]
         seen = {i["id"] for i in items}
-        items += [
-            head(m) for m in sorted(maps.values(), key=lambda m: str(m.root)) if m.id not in seen
-        ]
+        with lock:
+            snapshot = list(maps.values())
+        items += [head(m) for m in sorted(snapshot, key=lambda m: str(m.root)) if m.id not in seen]
         return {"total": len(items), "items": items}
 
     @app.get("/api/maps/{map_id}")
@@ -535,6 +556,10 @@ def create_app(
         一覧の記録・学んだ記録・地図・解説と許可・Tansaku のコピー。元のフォルダや
         リポジトリには触らない（消すのは置き場の workspaces の下だけ）。
         """
+        with locked(publication_lock(map_id)):
+            return delete_locked(map_id)
+
+    def delete_locked(map_id: str) -> dict[str, Any]:
         if jobs.running(map_id):
             raise ApiError(
                 409, "insights_running", "解説を作っている途中です。終わってから消してください"
@@ -563,7 +588,8 @@ def create_app(
         with lock:
             others = list(maps.values())
         keep = [Path(r.root) for r in rest] + [m.root for m in others]
-        remove_workspace(work_dir, root, keep)
+        if root not in keep and not retire(work_dir, root):
+            remove_workspace(work_dir, root, keep)
         if not any(r.key.repo == repo for r in rest) and not any(m.repo == repo for m in others):
             notes.forget_repo(repo)
             notes.forget_repo("codex:" + repo)

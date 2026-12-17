@@ -17,7 +17,7 @@ from tansaku.application.ports import (
 from tansaku.domain.map import CodeMap, MapKey, check_map
 from tansaku.languages.python.resolver import Resolver
 
-SCHEMA_VERSION = 3  # 3：戻り値の型注釈・response_model・raise のつながりを足した
+SCHEMA_VERSION = 4  # 4：同一プロジェクトの同名モジュールをファイルごとに残す
 """地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""
 
 

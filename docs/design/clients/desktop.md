@@ -79,12 +79,13 @@ Tansaku.app
 ## 7. 開発のときの動かし方
 
 ```sh
-cd clients/desktop/engine-link && cargo test          # つなぎ方の単体テスト（CI でも回す）
+(cd clients/desktop/engine-link && cargo test --locked)  # つなぎ方の単体テスト（CI でも回す）
 cd clients/desktop/src-tauri
 cargo tauri icon icons/source.png                     # アイコンを作る（初めの 1 回）
 TANSAKU_ENGINE=$PWD/../../../.venv/bin/tansaku cargo tauri dev   # まとめずに、手元の Engine で開く
 ```
 
+- `engine-link` のテストでは、偽の Engine が要求ヘッダの終端（`\r\n\r\n`）まで最大 2048 バイトを読む。途中で切れたり、上限までに終端が届かなかったりしたらテストを失敗させる。クライアントは応答の先頭 16 バイトで判定して接続を閉じるため、偽の Engine はヘッダと本文をまとめて送り、書き込みの失敗も検出する。
 - `TANSAKU_ENGINE` があれば、それを Engine として起こす。無ければアプリの中の `Resources/engine/tansaku-engine`
 - データの置き場は Desktop が決めて `--data-dir` で渡す：Mac は `~/Library/Application Support/Tansaku`、ほかは OS のアプリの置き場
 - 起こした Engine が準備できなければ（60 秒）、窓に理由を出す。同じ置き場をほかの Tansaku が使っていれば、そう出す

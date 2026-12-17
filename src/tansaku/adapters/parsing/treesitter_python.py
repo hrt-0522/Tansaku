@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Container, Iterator
 from pathlib import Path
 
 import tree_sitter_python
@@ -62,7 +63,7 @@ def _text(node: Node | None) -> str:
 
 def module_name(rel: Path) -> tuple[str, bool]:
     parts = list(rel.with_suffix("").parts)
-    if parts and parts[0] == "src":
+    if len(parts) > 1 and parts[0] == "src":
         parts = parts[1:]
     is_package = parts[-1] == "__init__"
     if is_package:
@@ -210,7 +211,9 @@ def _is_main_guard(cond: Node | None) -> bool:
 class _Visitor:
     def __init__(self, facts: ModuleFacts):
         self.f = facts
-        self.base_pkg = facts.module if facts.is_package else facts.module.rpartition(".")[0]
+        # 相対 import の起点には、ファイルを区別するための前置きを含めない。
+        name = facts.ambiguous_name or facts.module
+        self.base_pkg = name if facts.is_package else name.rpartition(".")[0]
         self._quals: set[str] = set()
 
     # --- imports ---
@@ -440,7 +443,7 @@ class _Visitor:
             self.visit(obj, scope, skip_ref=True)
 
 
-def _local_target(target: str, prefix: str, local: set[str]) -> str:
+def _local_target(target: str, prefix: str, local: Container[str]) -> str:
     """同じプロジェクトにあるモジュールへの import を、前置きの付いた名前に直す。"""
     if target.startswith(prefix):
         return target
@@ -488,11 +491,18 @@ class TreeSitterParser:
             yield p, p.relative_to(base), p.relative_to(root), project
 
     def parse_file(
-        self, path: Path, rel: Path, shown: Path | None = None, prefix: str = ""
+        self,
+        path: Path,
+        rel: Path,
+        shown: Path | None = None,
+        prefix: str = "",
+        *,
+        collision_path: Path | None = None,
     ) -> ModuleFacts:
         """rel は名前の根からの相対パス（モジュールの名前になる）。shown は見せるパス。
 
         prefix は、ほかのプロジェクトと名前がぶつかるときに付けるプロジェクトの場所（ADR 0025）。
+        collision_path は、同じプロジェクト内で名前が重なるときだけ渡すプロジェクト相対パス。
         """
         shown = shown or rel
         src = path.read_bytes()
@@ -500,28 +510,36 @@ class TreeSitterParser:
         if tree.root_node.has_error:
             self.errors.append(shown.as_posix())
         mod, is_pkg = module_name(rel)
-        mod = prefix + mod
-        facts = ModuleFacts(mod, shown.as_posix(), is_pkg, tree.root_node.end_point[0] + 1)
-        _Visitor(facts).visit(tree.root_node, mod)
+        facts = ModuleFacts(prefix + mod, shown.as_posix(), is_pkg, tree.root_node.end_point[0] + 1)
+        if collision_path is not None:
+            # // は通常のプロジェクトの前置きに現れない。点は修飾名の区切りなので逃がす。
+            stem = collision_path.with_suffix("").as_posix().replace("%", "%25").replace(".", "%2E")
+            facts.ambiguous_name = facts.module
+            facts.module = f"{prefix}{stem}//{mod}"
+        _Visitor(facts).visit(tree.root_node, facts.module)
         return facts
 
     def parse(self, root: Path) -> list[ModuleFacts]:
         files = list(self._files(root))
         # 同じモジュールの名前が別のプロジェクトにもあれば、そのプロジェクトの全部に前置きを付ける
         projects_of: dict[str, set[Path]] = {}
+        local: dict[Path, Counter[str]] = {}
         for _, rel, _, project in files:
-            projects_of.setdefault(module_name(rel)[0], set()).add(project)
+            name = module_name(rel)[0]
+            projects_of.setdefault(name, set()).add(project)
+            local.setdefault(project, Counter())[name] += 1
         colliding = {p for ps in projects_of.values() if len(ps) > 1 for p in ps}
         prefix = {p: project_prefix(root, p) for p in colliding}
         out: list[ModuleFacts] = []
-        local: dict[Path, set[str]] = {}
         for p, rel, shown, project in files:
-            out.append(self.parse_file(p, rel, shown, prefix.get(project, "")))
-            local.setdefault(project, set()).add(module_name(rel)[0])
-        project_of_module = {f.module: project for f, (_, _, _, project) in zip(out, files)}
-        for f in out:
-            project = project_of_module[f.module]
+            names = local[project]
+            ambiguous = names[module_name(rel)[0]] > 1
+            collision_path = p.relative_to(project) if ambiguous else None
+            f = self.parse_file(
+                p, rel, shown, prefix.get(project, ""), collision_path=collision_path
+            )
             if project in prefix:
                 for imp in f.imports:
-                    imp.target = _local_target(imp.target, prefix[project], local[project])
+                    imp.target = _local_target(imp.target, prefix[project], names)
+            out.append(f)
         return out
