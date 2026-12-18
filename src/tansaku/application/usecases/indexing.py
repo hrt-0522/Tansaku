@@ -11,13 +11,15 @@ from pathlib import Path
 from tansaku.application.ports import (
     FrameworkAdapter,
     GraphStore,
+    ParsedSources,
     SourceParser,
     SourceSnapshot,
 )
 from tansaku.domain.map import CodeMap, MapKey, check_map
+from tansaku.languages import typescript
 from tansaku.languages.python.resolver import Resolver
 
-SCHEMA_VERSION = 5  # 5：response_model にルートのメソッドとパスを残す
+SCHEMA_VERSION = 6  # TypeScript / TSX の地図を含める
 """地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""
 
 
@@ -32,7 +34,8 @@ class InvalidMapError(ValueError):
 def index_repository(
     root: Path, parser: SourceParser, frameworks: Sequence[FrameworkAdapter]
 ) -> CodeMap:
-    facts = parser.parse(root)
+    parsed = parser.parse(root)
+    facts = parsed.python if isinstance(parsed, ParsedSources) else parsed
     resolver = Resolver.build(facts)
     for fw in frameworks:
         fw.prepare(facts, resolver)  # 結ぶ前に、フレームワークが分かる型を教える
@@ -41,6 +44,11 @@ def index_repository(
         entries, edges = fw.detect(facts, resolver)
         code_map.entry_points += entries
         code_map.edges += edges
+    if isinstance(parsed, ParsedSources):
+        ts = typescript.resolve(parsed.typescript)
+        code_map.nodes.extend(ts.nodes)
+        code_map.edges.extend(ts.edges)
+        code_map.entry_points.extend(ts.entry_points)
     errors = check_map(code_map)
     if errors:
         raise InvalidMapError(errors)

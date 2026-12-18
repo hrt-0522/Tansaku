@@ -137,6 +137,8 @@ def entry_tier(ep: EntryPoint) -> int:
 def _entry_title(ep: EntryPoint, node_id: str) -> str:
     if ep.framework in LATER_FRAMEWORKS and ep.kind == "migration":
         return f"{ep.kind} {node_id.split('.')[-2]}"  # バージョンの名前（upgrade と downgrade を 1 章に）
+    if ep.framework == "typescript":
+        return f"{ep.kind} {node_id.removeprefix('ts:')}"
     if ep.method or ep.path:
         return " ".join(x for x in (ep.method, ep.path) if x)
     return f"{ep.kind} {'.'.join(node_id.split('.')[-2:])}"
@@ -545,7 +547,17 @@ def chapter_outline(
         row = asdict(s)
         if s.status in (EXPLAIN, EXPLAINED, SHARED) and s.kind == NodeKind.FUNCTION.value:
             src = text(s.file)
-            scope = reader.inside(src, s.line, s.line_end) if src is not None else None
+            scope = (
+                reader.inside(
+                    src,
+                    s.line,
+                    s.line_end,
+                    path=s.file,
+                    name=s.node_id.rsplit(".", 1)[-1].split("@")[0],
+                )
+                if src is not None
+                else None
+            )
             if isinstance(scope, FunctionScope):
                 # ほかの章で説明した関数にも出口を添える（中身を一言で振り返れるように。Issue #182）
                 row["exits"] = [asdict(x) for x in scope.exits]

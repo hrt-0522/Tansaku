@@ -8,6 +8,7 @@ import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
 import { Status, useAsync } from "../useAsync";
 import { Splitter, usePaneWidth } from "../components/Splitter";
+import { ChangeImpact } from "../components/ChangeImpact";
 import { ClassInside, FunctionInside } from "../components/Inside";
 
 type Props = { mapId: string; file?: string; line?: number; onGo: (file: string, line?: number) => void };
@@ -154,7 +155,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
       const seen = new Set<string>();
       calls.forEach((c, k) => {
         if (c.line !== n || c.kind !== "calls") return;
-        const name = callName(c.raw);
+        const name = /\.tsx?$/.test(file) ? c.raw?.split(".").pop() : callName(c.raw);
         if (!name || seen.has(name)) return;
         seen.add(name);
         const cls = c.dst_file ? `xref ${c.status}` : `xref ${c.status} nolink`;
@@ -305,7 +306,7 @@ function DefList({ defs, all, onGo }: { defs: Def[]; all: Def[]; onGo: (line: nu
           .sort((a, b) => Number(b.name === "__init__") - Number(a.name === "__init__") || a.line - b.line);
         const label = (
           <button className="linklike mono small" onClick={() => onGo(d.line)}>
-            {d.kind === "class" ? "class " : "def "}
+            {d.kind === "class" ? "class " : d.id.startsWith("ts:") ? "関数 " : "def "}
             {d.name}
           </button>
         );
@@ -330,12 +331,12 @@ function DefList({ defs, all, onGo }: { defs: Def[]; all: Def[]; onGo: (line: nu
 
 function ClassSide({ mapId, node, onGo }: { mapId: string; node: string; onGo: (line: number) => void }) {
   const s = useAsync(() => api.inside(mapId, node), [mapId, node]);
-  return <Status s={s}>{(d) => (d.kind === "class" ? <ClassInside d={d} onGo={onGo} /> : null)}</Status>;
+  return <Status s={s}>{(d) => (d.kind === "class" && !("missing" in d) ? <ClassInside d={d} onGo={onGo} /> : null)}</Status>;
 }
 
 function FunctionInsideOf({ mapId, node, file, onGo }: { mapId: string; node: string; file: string; onGo: Props["onGo"] }) {
   const s = useAsync(() => api.inside(mapId, node), [mapId, node]);
-  if (!s.data || s.data.kind !== "function") return null;
+  if (!s.data || s.data.kind !== "function" || "missing" in s.data) return null;
   return <FunctionInside d={s.data} onGo={(l) => onGo(file, l)} />;
 }
 
@@ -351,6 +352,7 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
           <FunctionInsideOf mapId={mapId} node={node} file={l.node.file} onGo={onGo} />
           <section>
             <h4>呼ぶ元 {l.callers.length}</h4>
+            <ChangeImpact key={node} mapId={mapId} target={l.node} onGo={onGo} />
             {l.callers.length === 0 && <p className="small muted">このリポジトリの中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
             <ul className="plain">
               {l.callers.map((c) => (

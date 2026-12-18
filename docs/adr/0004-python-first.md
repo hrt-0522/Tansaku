@@ -1,6 +1,7 @@
 ---
 title: ADR 0004：最初の版は Python だけ
-status: accepted
+status: superseded
+superseded_by: "0091"
 date: 2026-12-13
 ---
 
