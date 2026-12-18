@@ -190,3 +190,57 @@ done
 当時の分類はディレクトリ単位。measure では SDK・メタデータ・ライセンスの帰属が異なるので、比較には両ディレクトリの内数も見る。Arrow の内数は Engine 内の相対パスに上記の名前のいずれかを含むファイルを大文字小文字を区別せず一度ずつ数える。依存関係を確定する値ではない。
 
 当時 `file` で確認した 8 MiB 超の実行形式はすべて arm64。小さいファイルや同一内容の別コピーは再測定時の確認対象。両 CLI と付属品は維持する。Arrow は[地図の一括保存](../../../src/tansaku/adapters/store/duckdb_store.py)の `pa.table` に必要で、専用フックで収集範囲を絞っている。名前だけで除外できない。開発用の mypy・pytest・_pytest は既に除外済み。追加で調べるのは独立コピー、対象外 CPU、未使用のデータや共有ライブラリ。参照経路と保存・再起動後の読み直し、両 CLI の動作を確かめるまでは削除可能と判断しない。
+
+### macOS 版で PyArrow の S3 拡張を外す（#326）
+
+変更前の実 Mac で `_s3fs` と `libarrow_s3` は合わせて約 7.8 MiB。司令塔が `otool -L` で確認したところ、`libarrow_s3` の直接参照元は `_s3fs` だけだった。
+
+- 製品で PyArrow を直接使うのは [DuckDB への一括保存](../../../src/tansaku/adapters/store/duckdb_store.py)の `pa.table`。S3 のファイルシステムは使わない。固定版 26.0.1 の `pyarrow.fs` は `pyarrow._s3fs` の ImportError を処理し、S3 が無くても読み込める。
+- [ビルド手順](../../../tools/desktop_build/src/desktop_build/plan.py)で macOS の PyInstaller にだけ `--exclude-module pyarrow._s3fs` を渡す。`pyarrow.lib` 本体が直接参照する多数の dylib は必要なので、共有ライブラリは従来どおり依存解析に任せる。別の参照元があれば `libarrow_s3` も残す。署名後の削除は行わない。
+- Cloud では Linux x86_64（Python 3.13.5、PyInstaller 6.22.3、contrib hooks 2026.11）で、ビルド引数を組むときだけ macOS の分岐を選んで onedir を作った。解析ログで `pyarrow.fs` からの参照が optional と出て、成果物に上記 2 点が無く、両 CLI に実行権限があり、既存の Engine 検査も通った。空のデータ領域で同梱 Engine に `POST /api/maps` で `tests/fixtures/sample_repo` を登録し、DuckDB への保存後にプロセスを終了。同じ領域で起動し直し、再登録せず `GET /api/maps/{id}` で集計の一致、`/entries` で入口 4 件、`/flow?entry=sample_app.main.create_order` で `sample_app.db.get_db` への呼び出しを確認した。
+
+#### 実 Mac での比較結果
+
+[ADR 0079](../../adr/0079-macos-bundle-size.md) に沿って、司令塔が同じ一時領域の下で変更前後を別々にビルドした。条件は macOS 26.3 arm64、Python 3.14.3、PyInstaller 6.22.3、contrib hooks 2026.11、Tauri release、ad-hoc 署名。完成した .app の展開容量は **8,219,666 bytes（7.84 MiB、約 0.86%）減った**。
+
+| 計測項目 | 変更前 `2174d9c0` | 変更後 `be485165` |
+|---|---:|---:|
+| 通常ファイル数 | 439 | 437 |
+| 展開合計（bytes） | 950,681,761 | 942,462,095 |
+| 展開合計（MiB） | 906.64 | 898.80 |
+| Engine・依存（MiB） | 179.84 | 172.00 |
+| うち Arrow の名前一致分（MiB） | 82.80 | 74.96 |
+| Claude（MiB） | 305.29 | 305.29 |
+| Codex（MiB） | 403.56 | 403.56 |
+| Web（MiB） | 5.84 | 5.84 |
+| その他（MiB） | 12.11 | 12.11 |
+
+変更後の .app に `_s3fs` と `libarrow_s3` は無かった。初回の `desktop-build build` では Codex の未認証状態の検査だけが失敗した。原因は不明。同じ Engine で `desktop-build check` を再実行すると通り、続けて `cargo tauri build --bundles app` と `desktop-build scan` が成功した。
+
+完成品で `codesign --verify --deep --strict` と同梱の両 CLI の `--version` が通った。地図を保存し、別プロセスで入口 4 件を読み戻せた。隔離したデータ領域で同梱 Engine が画面を配信し、送信先を Codex から Claude に切り替えられることも確認した。実ユーザーの設定とインストール済みアプリには触れていない。
+
+#### 比較を再現する手順
+
+上記の計測手順で変更前後の条件をそろえる。基準の `2174d9c0` には `measure` がないため、両方の .app を計測するときは `measure` を備えた同じチェックアウトから各成果物の絶対パスを指定する。次は arm64 の例。最後のコマンドは各参照元のファイル名と S3 ライブラリへの依存を表示する。
+
+```sh
+uv run --project tools/desktop_build desktop-build build
+app="$PWD/clients/desktop/src-tauri/target/release/bundle/macos/Tansaku.app"
+# ここからは measure のあるチェックアウトで実行する
+uv run --project tools/desktop_build desktop-build measure --arch arm64 "$app"
+engine="$app/Contents/Resources/engine"
+find "$engine" \( -name '_s3fs*' -o -name 'libarrow_s3*' \) -print
+find "$engine" -type f \( -name '*.so' -o -name '*.dylib' -o -name tansaku-engine \) -exec otool -L {} + |
+  awk '/:$/ {src=$0; next} /libarrow_s3/ {print src, $0}'
+```
+
+展開合計と「Engine・依存」の差、両 CLI の内数を記録する。変更後の .app でも上記の保存・再起動・読み戻しを試す。PyArrow 更新時や S3 を使い始めるときは、任意 import と参照元を再確認し、必要になったら除外を撤回する。
+
+保存と別プロセスでの読み出しを手早く確かめるには、同じ一時領域で次を実行する。地図の入口数が 4 で、一覧に FastAPI の 3 件とスクリプトの 1 件が出ることを確認する。
+
+```sh
+data=$(mktemp -d)
+"$engine/tansaku-engine" map tests/fixtures/sample_repo --data-dir "$data" --json
+test -s "$data/maps.duckdb"
+"$engine/tansaku-engine" entries tests/fixtures/sample_repo --data-dir "$data" --json
+```
