@@ -63,7 +63,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `GET /api/maps/{id}/unresolved?offset=&limit=` | 結べない呼び出しの一覧：呼ぶ関数・元の書き方・理由の符号と説明（`explain`。プログラムの決まった文）・場所 | `code.unresolved` |
 | `GET /api/maps/{id}/layer-graph` | 層どうしの依存：`layers`（高さ `rank`・モジュール数）と `edges`（`src`・`dst`・本数・向き `direction`：`down`・`skip`・`reverse`・`side`・`free`・例 5 つまで）。テスト・見本は除く | `code.layer_graph` |
 | `POST /api/maps/{id}/chat` | 本文 `{"provider", "question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）から答える。このリポジトリの送信許可が True のときだけ、本文を読む道具 `read_source` も渡す（ADR 0035・0040・0063）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか）・`source_sent`（本文を読める状態で答えたか） | `chat.ask`（`usecases/chat.py`） |
-| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total, active_chapters?}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, failed_step?, error_code?, retryable?, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
+| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total, active_chapters?, concurrency?}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, failed_step?, error_code?, retryable?, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
 | `PUT /api/maps/{id}/insights/consent` | 本文 `{"provider", "allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
 | `POST /api/maps/{id}/insights?provider=…` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
 | `PUT /api/settings/provider` | `{"provider":"claude"}` または `{"provider":"codex"}` を保存。選択と認証状態を返す。チャット・許可・解説再開で送信先を省略すると従来どおり claude 扱い | [ADR 0071](../adr/0071-codex-provider.md) |
@@ -109,6 +109,33 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 - 一覧の `id` と `title` は現在の目次の章 ID と章名。配列の位置や章名で識別しない。最初のパートの処理を始めてから章の処理が終わるまで、再試行中も 1 章につき 1 件を返す。本の前半や全件再利用した章は一覧に載らない。
 - 一覧の `total` は先頭を含む実際の分割数（分割なしは 1）。`done` は今の指紋で再利用できた数と今回保存できた数の合計。順不同で終わるため、17 件完了でも次に必要なのが 18 番とは限らない。最後の保存で一覧から消え、手順の完了数が 1 増える。
 - 完了・失敗・キャンセル後は一覧が空になる。手順の開始前、サーバー再起動後、旧版では項目が無い場合もあり、空配列と同じ扱いにできる。
+
+### ステップ 6 の並列状況
+
+[ADR 0083](../adr/0083-concurrency-status.md) に従い、`GET /api/maps/{id}/insights` の `steps` で `id` が `chapters`、`status` が `running` の間だけ、任意項目 `concurrency` を返す。本の前半と、章の先頭・続きへの送信を含む。次は合成リポジトリと偽モデルを使った API テストの応答から、この手順の 3 項目を抜き出した例。2 件の送信中に Mac のメモリが危険になった。
+
+```json
+{"id":"chapters","status":"running","concurrency":{"running":2,"waiting":0,"limit":0,"ai_limit":32,"memory_limit":0,"memory_pressure":"critical","reason":"memory"}}
+```
+
+別の例では、端末の上限に空きがあっても AI の混雑で 1 件が再試行を待っている。
+
+```json
+{"id":"chapters","status":"running","concurrency":{"running":0,"waiting":1,"limit":4,"ai_limit":16,"memory_limit":4,"memory_pressure":"normal","reason":"ai"}}
+```
+
+- `running` は AI の応答を待っている送信数。検証や保存は含まない。`waiting` は開始枠・送信枠・再試行を待つ件数。0 は待ち仕事なしを表し、まだ作られていない仕事や保存済みの仕事は数えない。
+- `ai_limit` は混雑に応じて調整する上限、`memory_limit` は端末の上限。`limit` は両者の小さい方で、端末の監視に非対応なら AI 側の値を使う。利用枠切れなどでジョブ全体の新規送信を止めている間は 0。上限が下がっても既に送信した分は続く。
+- `memory_pressure` は `normal`（正常）、`warning`（警告）、`critical`（危険）、`unknown`（取得失敗・未知の値、端末上限 1）、`unsupported`（非対応、端末上限は `null`）。正常に戻っても安定を確かめる間は上限が 0 のことがある。
+
+`reason` は次の順で決める主な理由。複数の要因があるときは、両方の上限と待機数も参照する。
+
+1. AI による全体停止・回復時刻待ちは `ai`。個別の再試行待ちも端末上限が 0 でなければ `ai`。
+2. 端末上限が初期の最大並列数を下回り、AI 側以下なら、警告・危険・取得失敗は `memory`、正常時の初期の増加は `ramping_up`、抑制後の正常時は `recovering`。
+3. AI 側の上限が下がっている場合、増加に転じるまで `ai`、増加に転じた後は `recovering`。
+4. 通常の上限で空きを待つときは `capacity`、待ち仕事がなければ `no_waiting`。
+
+既存の `progress`、章数、`active_chapters`、失敗時の項目は変わらない。開始前・完了・失敗・キャンセル後や旧版では `concurrency` がない。欠落時は並列状況が不明として扱う。再開時には新しいジョブの値を返す。
 
 ### 解説生成の失敗
 

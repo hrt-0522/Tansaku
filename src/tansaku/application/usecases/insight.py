@@ -76,7 +76,8 @@ def step_list(status: str = "waiting") -> list[dict[str, Any]]:
 class Steps:
     """手順の状態を持ち、変わるたびに写しを知らせる。"""
 
-    def __init__(self, notify: Callable[[list[dict[str, Any]]], None] | None) -> None:
+    def __init__(self, notify: Callable[[list[dict[str, Any]]], None] | None, pool: Pool) -> None:
+        self.pool = pool
         self.items = step_list()
         self.notify = notify
 
@@ -85,15 +86,22 @@ class Steps:
         if status is not None:
             item["status"] = status
         item.update(kw)
-        if self.notify is not None:
-            self.notify([dict(s) for s in self.items])
+        self.publish()
+
+    def publish(self) -> None:
+        if self.notify is None:
+            return
+        items = [dict(s) for s in self.items]
+        for item in items:
+            if item["id"] == "chapters" and item["status"] == "running":
+                item["concurrency"] = self.pool.status()
+        self.notify(items)
 
     def fail_running(self) -> None:
         for s in self.items:
             if s["status"] == "running":
                 s["status"] = "failed"
-        if self.notify is not None:
-            self.notify([dict(s) for s in self.items])
+        self.publish()
 
 
 class ConsentRequired(Exception):
@@ -348,9 +356,9 @@ async def build(
 
     on_steps には、手順の状態が変わるたびに一覧の写しを渡す（Issue #129）。
     """
-    steps = Steps(on_steps)
+    pool = Pool()
+    steps = Steps(on_steps, pool)
     try:
-        pool = Pool()
         async with pool.monitor(pressure):
             return await _build(
                 code_map,
@@ -368,6 +376,8 @@ async def build(
     except BaseException:
         steps.fail_running()
         raise
+    finally:
+        pool.on_change = None
 
 
 async def _build(
@@ -530,6 +540,7 @@ async def _build(
             if result.overview is not None
             else "全体像がこのリポジトリと合わなかったので、出しません",
         )
+    pool.on_change = steps.publish
     steps.set("chapters", "running", active_chapters=[])
 
     def chapter_tick(i: int, n: int, active: list[dict[str, Any]]) -> None:

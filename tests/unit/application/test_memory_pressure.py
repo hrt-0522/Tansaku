@@ -74,6 +74,9 @@ def test_監視は危険時に再試行と新規を止め実行中ゼロから�
             cancelled.cancel()
             await asyncio.gather(cancelled, return_exceptions=True)
             await advance(1, 11)
+            assert pool.status()["reason"] == "recovering"
+            assert pool.status()["limit"] == 0
+            assert pool.status()["waiting"] == 2
             assert sent == [0, 0] and pool.limit == 16
             await advance(1, 12)
             assert list(await asyncio.gather(first, new)) == [7, 7]
@@ -177,3 +180,28 @@ def test_検証後の送信も危険時に待ちジョブ中止で監視を残�
             assert await pool.run(lambda: asyncio.sleep(0, result=42)) == 42
 
     asyncio.run(asyncio.wait_for(go(), 3))
+
+
+def test_メモリ状態と実効上限を区別する() -> None:
+    async def go() -> None:
+        for level, state, limit, reason in [
+            (1, "normal", 4, "ramping_up"),
+            (2, "warning", 2, "memory"),
+            (4, "critical", 0, "memory"),
+            (None, "unknown", 1, "memory"),
+            (9, "unknown", 1, "memory"),
+        ]:
+            pool = Pool()
+
+            def read(value: int | None = level) -> int | None:
+                return value
+
+            async with pool.monitor(read):
+                snapshot = pool.status()
+                assert snapshot["memory_pressure"] == state
+                assert snapshot["limit"] == snapshot["memory_limit"] == limit
+                assert snapshot["reason"] == reason
+                assert snapshot["ai_limit"] == 32
+            assert pool.status()["memory_limit"] is None
+
+    asyncio.run(go())
