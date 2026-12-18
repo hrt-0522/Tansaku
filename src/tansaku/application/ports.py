@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -59,8 +60,26 @@ class ToolSpec:
     run: Callable[[dict[str, Any]], dict[str, Any]]
 
 
+class GenerationError(StrEnum):
+    """解説の失敗で公開できる原因（ADR 0079）。"""
+
+    AUTHENTICATION = "authentication"
+    MODEL_UNAVAILABLE = "model_unavailable"
+    NETWORK = "network"
+    IDLE_TIMEOUT = "idle_timeout"
+    RATE_LIMIT = "rate_limit"
+    INPUT_TOO_LARGE = "input_too_large"
+    UNKNOWN = "unknown"
+
+
 class LlmFailed(RuntimeError):
     """LLM が答えを返せなかった。文に認証の値は入れない。"""
+
+    def __init__(
+        self, message: str = "", *, code: GenerationError = GenerationError.UNKNOWN
+    ) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class LlmBusy(LlmFailed):
@@ -70,9 +89,14 @@ class LlmBusy(LlmFailed):
     """
 
     def __init__(
-        self, message: str, *, resets_at: int | None = None, exhausted: bool = False
+        self,
+        message: str,
+        *,
+        resets_at: int | None = None,
+        exhausted: bool = False,
+        code: GenerationError = GenerationError.RATE_LIMIT,
     ) -> None:
-        super().__init__(message)
+        super().__init__(message, code=code)
         self.resets_at = resets_at
         self.exhausted = exhausted  # 時刻が不明でも、枠切れが確定している
 

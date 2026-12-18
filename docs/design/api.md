@@ -63,7 +63,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `GET /api/maps/{id}/unresolved?offset=&limit=` | 結べない呼び出しの一覧：呼ぶ関数・元の書き方・理由の符号と説明（`explain`。プログラムの決まった文）・場所 | `code.unresolved` |
 | `GET /api/maps/{id}/layer-graph` | 層どうしの依存：`layers`（高さ `rank`・モジュール数）と `edges`（`src`・`dst`・本数・向き `direction`：`down`・`skip`・`reverse`・`side`・`free`・例 5 つまで）。テスト・見本は除く | `code.layer_graph` |
 | `POST /api/maps/{id}/chat` | 本文 `{"provider", "question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）から答える。このリポジトリの送信許可が True のときだけ、本文を読む道具 `read_source` も渡す（ADR 0035・0040・0063）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか）・`source_sent`（本文を読める状態で答えたか） | `chat.ask`（`usecases/chat.py`） |
-| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total, active_chapters?}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
+| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total, active_chapters?}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, failed_step?, error_code?, retryable?, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
 | `PUT /api/maps/{id}/insights/consent` | 本文 `{"provider", "allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
 | `POST /api/maps/{id}/insights?provider=…` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
 | `PUT /api/settings/provider` | `{"provider":"claude"}` または `{"provider":"codex"}` を保存。選択と認証状態を返す。チャット・許可・解説再開で送信先を省略すると従来どおり claude 扱い | [ADR 0071](../adr/0071-codex-provider.md) |
@@ -109,6 +109,30 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 - 一覧の `id` と `title` は現在の目次の章 ID と章名。配列の位置や章名で識別しない。最初のパートの処理を始めてから章の処理が終わるまで、再試行中も 1 章につき 1 件を返す。本の前半や全件再利用した章は一覧に載らない。
 - 一覧の `total` は先頭を含む実際の分割数（分割なしは 1）。`done` は今の指紋で再利用できた数と今回保存できた数の合計。順不同で終わるため、17 件完了でも次に必要なのが 18 番とは限らない。最後の保存で一覧から消え、手順の完了数が 1 増える。
 - 完了・失敗・キャンセル後は一覧が空になる。手順の開始前、サーバー再起動後、旧版では項目が無い場合もあり、空配列と同じ扱いにできる。
+
+### 解説生成の失敗
+
+`GET /api/maps/{id}/insights` と同じ形式の応答では、ジョブが `failed` の間だけ直下に 3 項目を加える（[ADR 0079](../adr/0079-generation-error-codes.md)）。既存の `error` は文字列のまま。生成開始前の HTTP 409 などは従来どおり。以下は合成した応答の抜粋。
+
+```json
+{"provider":"claude","status":"failed","error":"AI の認証を確認してください","failed_step":"modules","error_code":"authentication","retryable":false}
+```
+
+```json
+{"provider":"codex","status":"failed","error":"Codex から 110 秒間応答がありませんでした。もう一度お試しください","failed_step":"chapters","error_code":"idle_timeout","retryable":true}
+```
+
+`failed_step` は `steps` の手順 ID。特定できなければ `null`。`retryable` は設定や入力を変えずに再試行を勧められるかを表す。自動再開の有無は従来どおり `error` の案内で確認する。再開後や旧版では新項目がなくてもよい。
+
+| error_code | 判定の根拠の例 | retryable |
+|---|---|---|
+| `authentication` | 認証なし、Claude の `authentication_failed`、Codex の `unauthorized`、HTTP 401 | false |
+| `model_unavailable` | Codex の `modelNotFound` | false |
+| `network` | 接続例外、HTTP 応答のない接続失敗・ストリーム切断 | true |
+| `idle_timeout` | Codex の監視で 110 秒間モデルの応答がない | true |
+| `rate_limit` | HTTP 429、明示された利用枠の拒否・使い切り、予算超過 | 自動再開の対象なら true、予算超過は false |
+| `input_too_large` | 送信前のサイズ超過、HTTP 413、Codex の `contextWindowExceeded` | false |
+| `unknown` | 400・403・404 だけの応答、未分類の例外、中止、原因を特定できない混雑 | 自動再開の対象（503 など）のみ true |
 
 ## 3. 誤りの形
 
