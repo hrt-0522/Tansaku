@@ -101,6 +101,7 @@ class _Collector:
     def __init__(self, self_name: str | None) -> None:
         self.self_name = self_name
         self.vars: dict[str, Var] = {}
+        self.outer: set[str] = set()
         self.binding: set[int] = set()  # 値を入れる側の identifier（node.id）
         self.attrs: dict[str, AttrUse] = {}
         self.attr_set: set[int] = set()
@@ -151,6 +152,9 @@ class _Collector:
                 self.vars[_text(name)].assigned.append(_line(name))
             return
         if t in ("lambda", *_COMPREHENSIONS):
+            return
+        if t in ("global_statement", "nonlocal_statement"):
+            self.outer.update(_text(c) for c in n.named_children if c.type == "identifier")
             return
         if t == "return_statement":
             self.returns.append(_line(n))
@@ -505,6 +509,26 @@ class TreeSitterScopeReader:
         else:
             trees.move_to_end(digest)
         return tree
+
+    def binds_local(self, source: str, name: str) -> bool:
+        # 抜粋は関数ごとに読む。途中で切れた構文や複数の定義からは推測しない。
+        root = self._parser().parse(source.encode()).root_node
+        nodes = [n for n in root.named_children if n.type != "comment"]
+        if root.has_error or len(nodes) != 1:
+            return False
+        top = nodes[0]
+        node = top.child_by_field_name("definition") if top.type == "decorated_definition" else top
+        if node is None or node.type != "function_definition":
+            return False
+        col = _Collector(None)
+        col.bindings(node.child_by_field_name("body"))
+        var = col.vars.get(name)
+        return (
+            var is not None
+            and var.kind in ("assign", "for", "with", "except", "walrus")
+            and bool(var.assigned)
+            and name not in col.outer
+        )
 
     def inside(self, text: str, line_start: int, line_end: int) -> Scope | None:
         data = text.encode()

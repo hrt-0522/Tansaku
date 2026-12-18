@@ -323,3 +323,7 @@ class ScopeReader(Protocol):
     """
 
     def inside(self, text: str, line_start: int, line_end: int) -> Scope | None: ...
+
+    def binds_local(self, source: str, name: str) -> bool:
+        """渡した関数の抜粋で、名前にローカルな値を入れているか。"""
+        ...
