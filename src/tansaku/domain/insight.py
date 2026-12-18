@@ -119,13 +119,31 @@ def _path_known(t: str, known: set[str]) -> bool:
     return any(k.startswith("/") and k.startswith(t.rstrip("/")) for k in known)
 
 
-def unknown_terms(text: str, known: set[str]) -> list[str]:
+def unknown_terms(
+    text: str,
+    known: set[str],
+    *,
+    local_underscore: bool | None = None,
+    local_headers: set[str] | None = None,
+    local_filenames: set[str] | None = None,
+) -> list[str]:
     """文の中の `名前` で、地図に無いもの（並びは出た順、重なりなし）。
 
     名前の形でないもの（記号・書き方の例）は確かめない。URL のパスは、入口のパスの頭と合えばよい（Issue #196）。
     """
     out: list[str] = []
     for raw in _TERM.findall(text):
+        # 呼び出しの括弧を外す前に、単独の下線だけをステップ内の束縛で判定する。
+        if raw.strip() == "_" and local_underscore is not None:
+            if not local_underscore and "_" not in out:
+                out.append("_")
+            continue
+        # 呼び出しや識別子全体には広げず、同じ関数で確認したキーだけを扱う。
+        term = raw.strip()
+        if local_filenames and term in local_filenames:
+            continue
+        if local_headers and term.isascii() and term.lower() in local_headers:
+            continue
         t = _norm(raw)
         if not t or t in known or t.rstrip("/") in known:
             continue
@@ -133,7 +151,14 @@ def unknown_terms(text: str, known: set[str]) -> list[str]:
             if _path_known(t, known):
                 continue
         elif not _NAME_SHAPE.fullmatch(t):
-            continue
+            header = local_headers is not None and re.fullmatch(
+                r"[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)+", term
+            )
+            filename = local_filenames is not None and re.fullmatch(
+                r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+", term
+            )
+            if not header and not filename:
+                continue
         if t not in out:
             out.append(t)
     return out

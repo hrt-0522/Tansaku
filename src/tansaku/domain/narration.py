@@ -146,14 +146,18 @@ class Known(set[str]):
     def __init__(self, base: set[str], blob: str) -> None:
         super().__init__(base)
         self.blob = blob
+        self.underscore_steps: set[int] = set()
+        self.headers_by_step: dict[int, set[str]] = {}
+        self.filenames_by_step: dict[int, set[str]] = {}
+        self.name_blob = blob
 
     def __contains__(self, name: object) -> bool:
         if set.__contains__(self, name):
             return True
-        if not isinstance(name, str) or len(name) < 2 or name not in self.blob:
+        if not isinstance(name, str) or len(name) < 2 or name not in self.name_blob:
             return False
         if "." in name and all(part.isidentifier() for part in name.split(".")):
-            return re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", self.blob) is not None
+            return re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", self.name_blob) is not None
         return True
 
 
@@ -179,7 +183,7 @@ class _Checker:
         self.unverified: list[str] = []
         self.soft: list[str] = []  # 最後の回なら印を付けて残す問題
 
-    def text(self, raw: Any, spec: Text, where: str) -> str | None:
+    def text(self, raw: Any, spec: Text, where: str, step: int | None) -> str | None:
         if raw is None or (isinstance(raw, str) and not raw.strip()):
             if spec.required:
                 self.problems.append(f"{where} が空")
@@ -204,7 +208,23 @@ class _Checker:
             v = _FENCE.sub(
                 lambda m: "" if foreign_code(m.group(0), blob) else m.group(0), v
             ).strip()
-        for name in unknown_terms(_FENCE.sub("", v), self.known):
+        local = None
+        headers = None
+        filenames = None
+        if step is not None and isinstance(self.known, Known):
+            local = step in self.known.underscore_steps
+            if self.known.filenames_by_step:
+                filenames = self.known.filenames_by_step.get(step, set())
+            if self.known.headers_by_step:
+                # 別のステップのハイフン付きヘッダー名も検査するが、根拠は共有しない。
+                headers = self.known.headers_by_step.get(step, set())
+        for name in unknown_terms(
+            _FENCE.sub("", v),
+            self.known,
+            local_underscore=local,
+            local_headers=headers,
+            local_filenames=filenames,
+        ):
             if name not in self.unverified:
                 self.unverified.append(name)
                 self.soft.append(f"{where}：本当には無い名前を書いている：{name}")
@@ -219,9 +239,9 @@ class _Checker:
             self.soft.append(f"{where}：口語を使っている。です・ます調の書き言葉にする")
         return v
 
-    def check(self, v: Any, spec: Any, where: str) -> Any:
+    def check(self, v: Any, spec: Any, where: str, step: int | None = None) -> Any:
         if isinstance(spec, Text):
-            return self.text(v, spec, where)
+            return self.text(v, spec, where, step)
         if isinstance(spec, OneOf):
             if v not in self.choices.get(spec.choices, set()):
                 self.problems.append(f"{where}：頼んだものに無い値 {v}")
@@ -231,9 +251,11 @@ class _Checker:
             if not isinstance(v, dict):
                 self.problems.append(f"{where} の形が違う（object が要る）")
                 return None
+            if "step" in spec.fields:
+                step = v.get("step")
             out = {}
             for k, sub in spec.fields.items():
-                got = self.check(v.get(k), sub, f"{where}.{k}" if where else k)
+                got = self.check(v.get(k), sub, f"{where}.{k}" if where else k, step)
                 if got is None and not (isinstance(sub, Text) and not sub.required):
                     return None
                 out[k] = got if got is not None else ""

@@ -22,7 +22,13 @@ from dataclasses import asdict, dataclass
 from functools import lru_cache
 from typing import Any
 
-from tansaku.application.ports import AgentModel, InsightStore, LlmFailed, ScopeReader
+from tansaku.application.ports import (
+    AgentModel,
+    GenerationError,
+    InsightStore,
+    LlmFailed,
+    ScopeReader,
+)
 from tansaku.application.usecases import architecture, chapter_context
 from tansaku.application.usecases import definitions as defs
 from tansaku.application.usecases import narrator_prompt as P
@@ -120,8 +126,10 @@ _BUILTINS = frozenset(dir(builtins))  # Python に最初から入っている名
 def known_for(
     pack: dict[str, Any],
     known: set[str],
+    scopes: ScopeReader | None = None,
+    *,
     imports: Callable[[str], dict[str, str]] | None = None,
-) -> set[str]:
+) -> N.Known:
     """文に書いてよい名前：地図の名前・Python の組み込みの名前と、この頼みで渡したソース・README に出てくるもの。"""
     base = known | _BUILTINS
     defined = {
@@ -136,7 +144,26 @@ def known_for(
             if isinstance(source, str):
                 bindings = imports(item["id"]) if imports and "id" in item else {}
                 base.update(typed_names(_LINE_NO.sub("", source), bindings, defined))
-    return N.Known(base, "\n".join(_sources(pack)))
+    sources = _sources(pack)
+    names = N.Known(base, "\n".join(sources))
+    masked: dict[str, str] = {}
+    if scopes is not None:
+        for item in pack.get("steps", []):
+            source = item.get("source")
+            if not source:
+                continue
+            plain = _LINE_NO.sub("", source)
+            if re.search(r"\b_\b", plain) and scopes.binds_local(plain, "_"):
+                names.underscore_steps.add(item["step"])
+            if "." in plain and ('"' in plain or "'" in plain):
+                files, masked[source] = scopes.constant_filenames(plain)
+                names.filenames_by_step[item["step"]] = files
+            if "headers" in plain or "Headers" in plain:
+                keys, masked[source] = scopes.http_headers(masked.get(source, plain))
+                names.headers_by_step[item["step"]] = {key.lower() for key in keys}
+    if masked:
+        names.name_blob = "\n".join(masked.get(text, text) for text in sources)
+    return names
 
 
 def shared_first(c: Course) -> dict[str, str]:
@@ -638,7 +665,8 @@ async def _ask(
         prompt = _prompt(rules, task, problems)
         if task.get("kind") in ("chapter", "chapter_more") and len(prompt.encode()) > PROMPT_LIMIT:
             raise LlmFailed(
-                "章の解説に必要な情報が分割後も送信サイズの上限（512,000 バイト）を超えるため、送信できませんでした。"
+                "章の解説に必要な情報が分割後も送信サイズの上限（512,000 バイト）を超えるため、送信できませんでした。",
+                code=GenerationError.INPUT_TOO_LARGE,
             )
         async with pool.sending():
             raw = await model.run(
@@ -798,7 +826,7 @@ async def narrate(
         planned("book", _key(repo, "book"))
         entries = {e["id"] for e in book["entries"]}
         classes = {x["id"] for x in book["classes"]}
-        book_known = known_for(book, known, imports)
+        book_known = known_for(book, known, imports=imports)
         jobs.append(
             ask(
                 "book",
@@ -836,7 +864,7 @@ async def narrate(
         todo: list[Coroutine[Any, Any, None]] = []
         if kept is None and pack["asked"]:
             want = pack["asked"]
-            k = known_for(pack, known, imports)
+            k = known_for(pack, known, scopes, imports=imports)
             todo.append(
                 ask(
                     "chapter",
@@ -860,7 +888,7 @@ async def narrate(
             if _keep(store, "chapter_more", more_key, more_digest, more["asked"]) is not None:
                 continue
             want = more["asked"]
-            k = known_for(more, known, imports)
+            k = known_for(more, known, scopes, imports=imports)
             todo.append(
                 ask(
                     "chapter_more",

@@ -15,6 +15,7 @@ from tansaku.application.usecases import narrator as uc
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import Chapter, Step, course
 from tansaku.application.usecases.pool import Pool
+from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap
 from tansaku.domain.narration import Checked
 from tansaku.entrypoints.composition import index
@@ -849,7 +850,7 @@ def test_分割不能の本文は送信前に日本語で知らせる() -> None:
     ch = Chapter("x", 1, "feature", "例", entry="pkg.f", steps=[step])
     pack = uc.chapter_parts(ch, lambda _: "字" * 200000, None)[0]
     model = FakeNarrator()
-    with pytest.raises(LlmFailed, match="章.*送信.*上限"):
+    with pytest.raises(LlmFailed, match="章.*送信.*上限") as caught:
         asyncio.run(
             uc._ask(
                 Pool(),
@@ -861,6 +862,7 @@ def test_分割不能の本文は送信前に日本語で知らせる() -> None:
                 lambda raw, final: Checked(),
             )
         )
+    assert caught.value.code == "input_too_large"
     assert not model.runs
 
 
@@ -1128,3 +1130,95 @@ def test_解説対象がない章は送信せず完了に数える(
     asyncio.run(uc.narrate(m, model, store, {}, repo=REPO, read=None, scopes=None))
     assert [r["task"]["kind"] for r in model.runs] == ["book"]
     assert uc.written(m, store, repo=REPO, read=None, scopes=None) == {"done": 3, "total": 3}
+
+
+@pytest.mark.parametrize("target", ["_", "value, _", "(value, [_, rest])", "_, *rest"])
+def test_同じ関数の代入先の下線は章と続きの両方で確認できる(target: str) -> None:
+    source = f"12|    async def load(self):\n13|        {target} = read()"
+    pack = {"asked": [7], "steps": [{"step": 7, "source": source}]}
+    raw = chapter_answer(pack, False)
+    raw["steps"][0]["what"] = "`_` に値を受け取ります。"
+    known = uc.known_for(pack, set(), TreeSitterScopeReader())
+    for check in (N.check_chapter, N.check_more):
+        got = check(raw, [7], known, final=False)
+        assert got.value is not None, got.problems
+        assert not got.unverified
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "# _ = read()\n    pass",
+        "text = '_ = read()'",
+        "_part = read()",
+        "obj._ = read()",
+        "return _",
+        "def inner():\n        _ = read()",
+        "class Nested:\n        _ = read()",
+        "return [x for _ in items]",
+        "global _\n    _ = read()",
+        "nonlocal _\n    _ = read()",
+        "_: int",
+        "",
+    ],
+)
+def test_下線のローカル束縛がなければ未確認(body: str) -> None:
+    pack = {
+        "asked": [1],
+        "readme": "_ = 1",
+        "steps": [{"step": 1, "source": f"def f():\n    {body}"}],
+    }
+    raw = chapter_answer(pack, False)
+    raw["steps"][0]["summary"] = "`_` に入れます。"
+    known = uc.known_for(pack, set(), TreeSitterScopeReader())
+    assert N.check_chapter(raw, [1], known, final=True).unverified == ["_"]
+
+
+def test_下線は回答順によらず束縛のあるステップだけで認める() -> None:
+    pack = {
+        "asked": [3, 8],
+        "steps": [
+            {"step": 3, "source": "1|def first():\n2|    _, x = pair()"},
+            {"step": 8, "source": "5|def second():\n6|    return 1"},
+        ],
+    }
+    raw = chapter_answer(pack, False)
+    first, second = raw["steps"]
+    raw["steps"].reverse()
+    known = uc.known_for(pack, set(), TreeSitterScopeReader())
+    first["tip"] = "`_` は使いません。"
+    assert N.check_chapter(raw, [3, 8], known, final=False).value is not None
+    second["why"] = "`_` は使いません。"
+    got = N.check_chapter(raw, [3, 8], known, final=False)
+    assert got.value is None and got.unverified == ["_"]
+    assert "steps[1].why" in got.problems[0]
+    second["why"] = ""
+    raw["intro"] = "`_` に入れます。"
+    assert N.check_chapter(raw, [3, 8], known, final=True).unverified == ["_"]
+    raw["intro"] = "概要です。"
+    first["tip"] = "`x` と `_()` を使います。"
+    assert N.check_chapter(raw, [3, 8], known, final=True).unverified == ["x", "_"]
+
+
+def test_下線を使う解説は頼み直さず保存して再利用する(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def read(path: str) -> str:
+        return _read(path).replace("svc = OrderService(db)", "svc, _ = OrderService(db), None")
+
+    original = chapter_answer
+
+    def answer(task: dict[str, Any], bad: bool) -> dict[str, Any]:
+        result = original(task, bad)
+        if task.get("chapter") == "POST /orders":
+            result["steps"][0]["what"] = "使わない値を `_` に入れます。"
+        return result
+
+    monkeypatch.setattr(__name__ + ".chapter_answer", answer)
+    store = MemoryInsightStore()
+    model = FakeNarrator()
+    _narrate(code_map, model, store, read)
+    assert sum(r["task"].get("chapter") == "POST /orders" for r in model.runs) == 1
+    again = FakeNarrator()
+    _narrate(code_map, again, store, read)
+    assert not again.runs

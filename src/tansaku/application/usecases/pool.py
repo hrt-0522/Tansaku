@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from typing import TypeVar
 
 from tansaku.application.ports import LlmBusy
@@ -99,6 +99,57 @@ class Pool:
         self._resume_at: int | None = None
         self._memory: int | None = None
         self._sending = 0
+        self._waiting = 0
+        self._retrying = 0
+        self._pressure = "unsupported"
+        self._memory_reduced = False
+        self._ai_recovering = False
+        self.on_change: Callable[[], None] | None = None
+
+    def status(self) -> dict[str, int | str | None]:
+        """観測専用。送信中の件数には、上限が下がる前に始めたものも含む。"""
+        memory = self._memory
+        limit = min(self.limit, memory) if memory is not None else self.limit
+        if self._stopped or self._resume_at is not None:
+            limit = 0
+            reason = "ai"
+        elif self._retrying and memory != 0:
+            # 再試行の待ち時間は、端末側に空きがあっても続く。
+            reason = "ai"
+        elif memory is not None and memory <= self.limit and memory < self.start:
+            if self._pressure != "normal":
+                reason = "memory"
+            else:
+                reason = "recovering" if self._memory_reduced else "ramping_up"
+        elif self.limit < self.start:
+            reason = "recovering" if self._ai_recovering else "ai"
+        else:
+            reason = "capacity" if self._waiting else "no_waiting"
+        return {
+            "running": self._sending,
+            "waiting": self._waiting,
+            "limit": limit,
+            "ai_limit": self.limit,
+            "memory_limit": memory,
+            "memory_pressure": self._pressure,
+            "reason": reason,
+        }
+
+    def _publish(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
+
+    @contextmanager
+    def _queued(self, *, retry: bool = False) -> Iterator[None]:
+        self._waiting += 1
+        self._retrying += int(retry)
+        try:
+            self._publish()
+            yield
+        finally:
+            self._waiting -= 1
+            self._retrying -= int(retry)
+            self._publish()
 
     @asynccontextmanager
     async def monitor(
@@ -125,6 +176,12 @@ class Pool:
             async with self._cond:
                 previous = self._memory
                 self._memory = memory.sample(level, clock())
+                self._pressure = {1: "normal", 2: "warning", 4: "critical"}.get(
+                    level or 0, "unknown"
+                )
+                if level != 1:
+                    self._memory_reduced = True
+                self._publish()
                 if previous is not None and self._memory > previous:
                     self._cond.notify_all()
 
@@ -144,20 +201,30 @@ class Pool:
         finally:
             worker.shutdown(wait=False)
             self._memory = None
+            self._pressure = "unsupported"
+            self._memory_reduced = False
 
     @asynccontextmanager
     async def sending(self) -> AsyncIterator[None]:
         """全体像と、検証で同じ仕事の中から頼み直す場合も送信直前に確認する。"""
         if self._memory is None:
-            yield
+            self._sending += 1
+            try:
+                self._publish()
+                yield
+            finally:
+                self._sending -= 1
+                self._publish()
             return
         await self._acquire(sending=True)
         try:
+            self._publish()
             yield
         finally:
             async with self._cond:
                 self._sending -= 1
                 self._cond.notify_all()
+                self._publish()
 
     def _check_stopped(self) -> None:
         if self._stopped:
@@ -176,7 +243,8 @@ class Pool:
 
         while True:
             async with self._cond:
-                await self._cond.wait_for(ready)
+                with nullcontext() if ready() else self._queued():
+                    await self._cond.wait_for(ready)
                 self._check_stopped()
                 wait = self._resume_at - self._now() if self._resume_at else 0
                 if wait <= 0:
@@ -186,7 +254,8 @@ class Pool:
                     else:
                         self._active += 1
                     return
-            await self._sleep(wait)
+            with self._queued(retry=True):
+                await self._sleep(wait)
 
     async def run(self, fn: Callable[[], Awaitable[T]]) -> T:
         last: LlmBusy | None = None
@@ -201,7 +270,8 @@ class Pool:
                 wait = WAIT * (attempt + 1)
                 if e.resets_at is not None:
                     wait = max(wait, e.resets_at - self._now())
-                await self._sleep(wait)
+                with self._queued(retry=True):
+                    await self._sleep(wait)
                 continue
             except BaseException:
                 await self._release()
@@ -215,6 +285,7 @@ class Pool:
         async with self._cond:
             self._active -= 1
             if busy:
+                self._ai_recovering = False
                 self.limit = max(1, self.limit // 2)
                 self.lowest = min(self.lowest, self.limit)
                 self._ok = 0
@@ -229,5 +300,7 @@ class Pool:
                 self._ok += 1
                 if self.limit < self.start and self._ok >= self.limit:
                     self.limit += 1
+                    self._ai_recovering = True
                     self._ok = 0
             self._cond.notify_all()
+            self._publish()

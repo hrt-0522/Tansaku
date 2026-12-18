@@ -92,3 +92,14 @@ def test_Codexの公式SDKと固定版とライセンスを入れる() -> None:
     for package in ("openai_codex", "codex_cli_bin", "openai-codex", "openai-codex-cli-bin"):
         assert package in argv
     assert any("Apache-2.0" in arg for arg in argv)
+
+
+def test_mac版だけPyArrowのS3拡張を収集対象から外す(monkeypatch) -> None:
+    dev = {"mypy", "pytest", "_pytest"}
+    for platform, expected in (("darwin", dev | {"pyarrow._s3fs"}), ("linux", dev)):
+        monkeypatch.setattr("sys.platform", platform)
+        argv = build_plan(ROOT, have_icons=True)[1].argv
+        excluded = {argv[i + 1] for i, arg in enumerate(argv) if arg == "--exclude-module"}
+        assert excluded == expected
+        collected = {argv[i + 1] for i, arg in enumerate(argv) if arg == "--collect-all"}
+        assert {"claude_agent_sdk", "codex_cli_bin", "openai_codex", "duckdb"} <= collected

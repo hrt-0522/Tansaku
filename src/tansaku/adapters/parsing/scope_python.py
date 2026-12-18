@@ -16,6 +16,7 @@ from collections.abc import Iterator
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser, Tree
 
+from tansaku.adapters.parsing import constant_filenames
 from tansaku.languages.python.scope import (
     AttrUse,
     Block,
@@ -101,6 +102,7 @@ class _Collector:
     def __init__(self, self_name: str | None) -> None:
         self.self_name = self_name
         self.vars: dict[str, Var] = {}
+        self.outer: set[str] = set()
         self.binding: set[int] = set()  # 値を入れる側の identifier（node.id）
         self.attrs: dict[str, AttrUse] = {}
         self.attr_set: set[int] = set()
@@ -151,6 +153,9 @@ class _Collector:
                 self.vars[_text(name)].assigned.append(_line(name))
             return
         if t in ("lambda", *_COMPREHENSIONS):
+            return
+        if t in ("global_statement", "nonlocal_statement"):
+            self.outer.update(_text(c) for c in n.named_children if c.type == "identifier")
             return
         if t == "return_statement":
             self.returns.append(_line(n))
@@ -474,6 +479,84 @@ _SEEN_MAX = 4096  # 覚えておく答えの数（古いものから捨てる）
 _TREES_MAX = 32  # スレッドごとに覚えておく構文木の数
 
 
+def _header_key(node: Node) -> tuple[str, Node] | None:
+    """添字か get の第 1 引数に直接書かれたキーと、読み書きする相手。"""
+    if node.type == "subscript":
+        target = node.child_by_field_name("value")
+        keys = node.children_by_field_name("subscript")
+        if len(keys) != 1:
+            return None
+        key = keys[0]
+    elif node.type == "call":
+        fn = node.child_by_field_name("function")
+        args = node.child_by_field_name("arguments")
+        if fn is None or args is None or _text(fn.child_by_field_name("attribute")) != "get":
+            return None
+        target = fn.child_by_field_name("object")
+        if not args.named_children:
+            return None
+        key = args.named_children[0]
+    else:
+        return None
+    if key.type != "string":
+        return None
+    return _text(target), key
+
+
+def _http_headers(node: Node, source: str) -> tuple[set[str], str]:
+    body = node.child_by_field_name("body")
+    if body is None:
+        return set(), source
+    col = _Collector(None)
+    col.bindings(body)
+    receivers = set()
+    for param in _params(node):
+        if param.kind != "param" or param.name in col.vars or param.name in col.outer:
+            continue
+        if param.annotation in ("Request", "Response") or (
+            param.annotation is None and param.name in ("request", "response")
+        ):
+            receivers.add(f"{param.name}.headers")
+        elif param.annotation in ("Headers", "MutableHeaders"):
+            receivers.add(param.name)
+
+    # 抜粋内で headers 自体に別の値を代入していたら、その相手は使わない。
+    keys = []
+    masked = bytearray(source.encode())
+
+    def hide(part: Node) -> None:
+        masked[part.start_byte : part.end_byte] = b" " * (part.end_byte - part.start_byte)
+
+    # 先頭のコメントは block の前に置かれることがある。
+    for child in node.named_children:
+        if child.type == "comment":
+            hide(child)
+
+    todo = [(body, True)]
+    while todo:
+        part, local = todo.pop()
+        if part.type == "comment":
+            hide(part)
+            continue
+        if part.type in (*_NEW_SCOPE, *_COMPREHENSIONS, "decorated_definition"):
+            local = False
+        if local and part.type in ("assignment", "augmented_assignment", "for_statement"):
+            for target in _targets(part.child_by_field_name("left")):
+                receivers.discard(_text(target))
+        if pair := _header_key(part):
+            keys.append((*pair, local))
+        todo.extend((child, local) for child in part.named_children)
+    headers = set()
+    for receiver, key, local in keys:
+        if receiver in receivers:
+            # 章全体の部分文字列検索で別のステップにも通らないようにする。
+            hide(key)
+            match = re.fullmatch(r"""(["'])([A-Za-z0-9][A-Za-z0-9_-]*)\1""", _text(key))
+            if local and match:
+                headers.add(match[2])
+    return headers, masked.decode()
+
+
 class TreeSitterScopeReader:
     """構文解析器はスレッドごとに持つ。1 つを同時に使うと落ちる（Issue #180）。"""
 
@@ -505,6 +588,40 @@ class TreeSitterScopeReader:
         else:
             trees.move_to_end(digest)
         return tree
+
+    def _excerpt(self, source: str) -> Node | None:
+        # 抜粋は関数ごとに読む。途中で切れた構文や複数の定義からは推測しない。
+        root = self._parser().parse(source.encode()).root_node
+        nodes = [n for n in root.named_children if n.type != "comment"]
+        if root.has_error or len(nodes) != 1:
+            return None
+        top = nodes[0]
+        node = top.child_by_field_name("definition") if top.type == "decorated_definition" else top
+        return node if node is not None and node.type == "function_definition" else None
+
+    def constant_filenames(self, source: str) -> tuple[set[str], str]:
+        if len(source) > constant_filenames.MAX_SOURCE:
+            return set(), source
+        node = self._excerpt(source)
+        return constant_filenames.filenames(node, source) if node else (set(), source)
+
+    def http_headers(self, source: str) -> tuple[set[str], str]:
+        node = self._excerpt(source)
+        return _http_headers(node, source) if node is not None else (set(), source)
+
+    def binds_local(self, source: str, name: str) -> bool:
+        node = self._excerpt(source)
+        if node is None:
+            return False
+        col = _Collector(None)
+        col.bindings(node.child_by_field_name("body"))
+        var = col.vars.get(name)
+        return (
+            var is not None
+            and var.kind in ("assign", "for", "with", "except", "walrus")
+            and bool(var.assigned)
+            and name not in col.outer
+        )
 
     def inside(self, text: str, line_start: int, line_end: int) -> Scope | None:
         data = text.encode()
