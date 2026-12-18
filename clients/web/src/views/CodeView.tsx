@@ -2,6 +2,8 @@
 // いる行の関数の「呼ぶ元」「呼ぶ先」を横に出す。開いているファイルと行は URL に持つので、
 // ブラウザの戻る・進むでそのまま行き来できる。
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { Reading } from "../readingPlaces";
+import { ReadingPlaces } from "../components/ReadingPlaces";
 import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
 import { Status, useAsync } from "../useAsync";
@@ -25,10 +27,11 @@ export function CodeView({ mapId, file, line, onGo }: Props) {
       </nav>
       <Splitter label="ファイルの木の幅" value={treeW} min={140} max={600} onChange={setTreeW} />
       {file ? (
-        <Editor key={file} mapId={mapId} file={file} line={line} onGo={onGo} split={sideSplit} />
+        <Editor key={JSON.stringify([mapId, file])} mapId={mapId} file={file} line={line} onGo={onGo} split={sideSplit} />
       ) : (
         <div className="code-empty">
           <h1>コードを読む</h1>
+          <ReadingPlaces key={mapId} mapId={mapId} onResume={r => onGo(r.src.file, r.line)} />
           <p className="muted">左の木からファイルを選ぶと、ここにソースを出します。</p>
           <p className="muted">
             ソースの中の青い名前は、行き先が分かっている呼び出しです。押すと定義へ移ります。橙の点線は、行き先が決まらなかった呼び出しです。
@@ -121,11 +124,18 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
 const callName = (raw: string | null) => (raw ?? "").replace(/\(.*$/, "").split(".").slice(-1)[0];
 
 function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: string; line?: number; onGo: Props["onGo"]; split: ReactNode }) {
-  const src = useAsync(() => api.source(mapId, file), [mapId, file]);
-  const outline = useAsync(() => api.outline(mapId, file), [mapId, file]);
+  const loaded = useAsync(() => api.source(mapId, file), [mapId, file]);
+  const definitions = useAsync(() => api.outline(mapId, file), [mapId, file]);
+  // 同じファイルなら再開時に照合した内容をそのまま表示する。
+  const [resumed, setResumed] = useState<Reading>();
+  const src = resumed ? { data: resumed.src, loading: false } : loaded;
+  const outline = resumed ? { data: resumed.outline, loading: false } : definitions;
   const [cursor, setCursor] = useState<number | undefined>(line);
   useEffect(() => setCursor(line), [line]);
   const here = useMemo(() => innermost(outline.data, cursor ?? 0), [outline.data, cursor]);
+  const reading = useMemo(() => src.data && outline.data
+    ? { src: src.data, outline: outline.data, line: cursor ?? 1 }
+    : undefined, [src.data, outline.data, cursor]);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current?.querySelector(`tr[data-n="${line ?? 1}"]`) as HTMLElement | null;
@@ -176,9 +186,23 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
           <button className="icon-btn" onClick={() => history.forward()} aria-label="進む" title="進む">
             →
           </button>
+          <ReadingPlaces mapId={mapId} reading={reading} onResume={r => {
+            if (r.src.file === file) {
+              setResumed(r);
+              setCursor(r.line);
+            }
+            onGo(r.src.file, r.line);
+          }} />
           <Crumbs file={file} outline={outline.data} cursor={cursor} onGo={(l) => onGo(file, l)} />
         </div>
-        <div className="code-body" ref={box} onClick={onClick}>
+        <div className="code-body" ref={box} onClick={onClick} tabIndex={0} aria-label="コード（上下キーで行を選択）"
+          onKeyDown={e => {
+            if (e.target !== e.currentTarget || !src.data || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+            e.preventDefault();
+            const n = Math.max(1, Math.min(src.data.end, (cursor ?? 1) + (e.key === "ArrowDown" ? 1 : -1)));
+            setCursor(n);
+            box.current?.querySelector(`tr[data-n="${n}"]`)?.scrollIntoView?.({ block: "nearest" });
+          }}>
           <Status s={src}>
             {(s) => (
               <table className="code hljs-light">
@@ -187,7 +211,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
                     const n = s.start + i;
                     const inHere = here && n >= here.line && n <= here.line_end;
                     return (
-                      <tr key={n} data-n={n} className={`${n === line ? "hl" : ""}${inHere ? " here" : ""}`}>
+                      <tr key={n} data-n={n} className={`${n === cursor ? "hl" : ""}${inHere ? " here" : ""}`}>
                         <td className="ln">{n}</td>
                         <td className="tx" dangerouslySetInnerHTML={{ __html: h || " " }} />
                       </tr>
