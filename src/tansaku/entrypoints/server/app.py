@@ -47,7 +47,15 @@ from tansaku.application.ports import (
     SourceRecord,
     StoreBusy,
 )
-from tansaku.application.usecases import chat, code, guide, incremental, narrator, reading_changes
+from tansaku.application.usecases import (
+    chat,
+    code,
+    guide,
+    impact,
+    incremental,
+    narrator,
+    reading_changes,
+)
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
@@ -763,6 +771,14 @@ def create_app(
             return code.links(get(map_id).code_map, node)
         except KeyError:
             raise ApiError(404, "node_not_found", f"点が地図に無い：{node}") from None
+
+    @app.get("/api/maps/{map_id}/impact")
+    def get_impact(map_id: str, node: str) -> dict[str, Any]:
+        """選択した関数の呼び元と影響しうる入口。"""
+        try:
+            return impact.impact(get(map_id).code_map, node)
+        except KeyError:
+            raise ApiError(404, "node_not_found", f"関数が地図に無い：{node}") from None
 
     scopes = TreeSitterScopeReader()
 
