@@ -5,6 +5,11 @@ export type Place = { file: string; scope: string; offset: number; digest: strin
 export type Places = { bookmarks: Place[]; history: Place[] };
 export const LIMIT = 20;
 
+// ソース API の 1 回の上限に合わせ、根拠への移動と再開で同じ範囲を読む。
+export function sourceStart(line = 1) {
+  return line > 3000 ? Math.floor((line - 1) / 3000) * 3000 + 1 : undefined;
+}
+
 export function parsePlaces(value: unknown): Places {
   if (value === undefined) return { bookmarks: [], history: [] };
   function valid(list: unknown): list is Place[] {

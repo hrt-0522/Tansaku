@@ -169,3 +169,17 @@ test("保存できなかった場合は知らせ、続く操作で未保存分�
     bookmarks: [expect.objectContaining({ offset: 1 })], history: [expect.objectContaining({ offset: 1 })],
   });
 });
+
+test("変更の根拠が3000行目より後でも定義を照合して再開する", async () => {
+  const go = vi.fn();
+  vi.mocked(api.outline).mockResolvedValue({ file, module: "orders", calls: [], defs: [{ ...def, line: 3500, line_end: 3501 }] });
+  vi.mocked(api.source).mockImplementation(async (_, file, start = 1) => ({
+    file, start, end: start === 1 ? 3000 : 3501, total: 3501,
+    lines: start === 1 ? [] : [...Array(3500 - start).fill(""), ...lines],
+  }));
+  render(<CodeView mapId="a" file={file} line={3501} onGo={go} />);
+  await open();
+  await userEvent.click(await screen.findByRole("button", { name: "この行にしおりを追加" }));
+  await userEvent.click(screen.getByRole("button", { name: /再開/ }));
+  await waitFor(() => expect(go).toHaveBeenCalledWith(file, 3501));
+});
