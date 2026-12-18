@@ -327,3 +327,7 @@ class ScopeReader(Protocol):
     def binds_local(self, source: str, name: str) -> bool:
         """渡した関数の抜粋で、名前にローカルな値を入れているか。"""
         ...
+
+    def http_headers(self, source: str) -> tuple[set[str], str]:
+        """関数で読み書きする HTTP ヘッダー名と、キーやコメントを除いた名前照合用の抜粋。"""
+        ...

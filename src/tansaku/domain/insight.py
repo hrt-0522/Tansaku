@@ -119,7 +119,13 @@ def _path_known(t: str, known: set[str]) -> bool:
     return any(k.startswith("/") and k.startswith(t.rstrip("/")) for k in known)
 
 
-def unknown_terms(text: str, known: set[str], *, local_underscore: bool | None = None) -> list[str]:
+def unknown_terms(
+    text: str,
+    known: set[str],
+    *,
+    local_underscore: bool | None = None,
+    local_headers: set[str] | None = None,
+) -> list[str]:
     """文の中の `名前` で、地図に無いもの（並びは出た順、重なりなし）。
 
     名前の形でないもの（記号・書き方の例）は確かめない。URL のパスは、入口のパスの頭と合えばよい（Issue #196）。
@@ -131,13 +137,20 @@ def unknown_terms(text: str, known: set[str], *, local_underscore: bool | None =
             if not local_underscore and "_" not in out:
                 out.append("_")
             continue
+        # 呼び出しや識別子全体には広げず、同じ関数で確認したキーだけを扱う。
+        term = raw.strip()
+        if local_headers and term.isascii() and term.lower() in local_headers:
+            continue
         t = _norm(raw)
         if not t or t in known or t.rstrip("/") in known:
             continue
         if t.startswith("/"):
             if _path_known(t, known):
                 continue
-        elif not _NAME_SHAPE.fullmatch(t):
+        elif not _NAME_SHAPE.fullmatch(t) and not (
+            local_headers is not None
+            and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)+", term)
+        ):
             continue
         if t not in out:
             out.append(t)
