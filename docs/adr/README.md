@@ -48,7 +48,6 @@ Application Creator の ADR と同じ形にする。
 | [0023](0023-llm-edges-are-candidates.md) | LLM が足したつながりは、確からしさ付きの候補にだけする | 決めた | 2026-12-13 |
 | [0024](0024-reach-using-key.md) | 置き場でたどるときは USING KEY で点ごとに 1 行だけ持つ | 決めた | 2026-12-13 |
 | [0025](0025-project-prefix-on-collision.md) | 名前がぶつかるプロジェクトのモジュールに、プロジェクトの場所を付ける | 決めた | 2026-12-13 |
-| [0070](0070-issue-292-module-collisions.md) | 同じプロジェクトで名前が重なるモジュールを相対パスで区別する | 決めた | 2026-12-17 |
 | [0026](0026-map-cache-by-content.md) | 地図を DuckDB に残し、中身の指紋が同じなら使い回す | 決めた | 2026-12-13 |
 | [0027](0027-name-tansaku.md) | 製品の名前を Tansaku（探索）にする | 決めた | 2026-12-13 |
 | [0028](0028-fewer-actions-minutes.md) | Actions のジョブをまとめ、落ちたときの自動マージを動かさない | 決めた | 2026-12-13 |
@@ -62,10 +61,9 @@ Application Creator の ADR と同じ形にする。
 | [0036](0036-redefinition-node-ids.md) | 同じ名前で定義し直した関数は行で区別し、最初の定義から結ぶ | 決めた | 2026-12-13 |
 | [0037](0037-features-and-layers-without-llm.md) | LLM を使わない機能は入口のモジュールでまとめ、層はモジュールの名前で分ける | 決めた | 2026-12-13 |
 | [0038](0038-entry-io-from-map.md) | 入口の入出力と依存は地図から数え、外のつながりに指す名前を残す | 決めた | 2026-12-13 |
-| [0072](0072-response-model-routes.md) | response_model と同じデコレータからルートを記録する | 決めた | 2026-12-17 |
 | [0039](0039-macos-launchagent.md) | MacBook では launchd の LaunchAgent で常駐させ、動かす専用のクローンを main に合わせる | 決めた | 2026-12-14 |
-| [0041](0041-predict-then-check.md) | 読む練習は「自分で予想して書く → 地図で確かめる」で進め、答えは地図からプログラムが出す | 決めた | 2026-12-13 |
 | [0040](0040-agent-sdk-without-builtin-tools.md) | チャットの Agent SDK は、組み込みの道具も手元の設定も持たせず、地図の道具だけで動かす | 決めた | 2026-12-14 |
+| [0041](0041-predict-then-check.md) | 読む練習は「自分で予想して書く → 地図で確かめる」で進め、答えは地図からプログラムが出す | 決めた | 2026-12-13 |
 | [0041](0041-workspace-copy.md) | 取り込み元をワークスペースにコピーしてから読み、Git の URL も受ける | 決めた | 2026-12-14 |
 | [0042](0042-guide-screen-and-source-view.md) | 地図を開いたら読み方のガイドを出し、ソースは画面に見せる（LLM には送らない） | 決めた | 2026-12-14 |
 | [0043](0043-data-dir-in-duckdb.md) | データを 1 つの置き場にまとめ、開いた地図の一覧も DuckDB に残す | 決めた | 2026-12-14 |
@@ -95,7 +93,9 @@ Application Creator の ADR と同じ形にする。
 | [0067](0067-two-stage-fan-out.md) | モジュールと章の解説を、2 段で仕事の数だけ一斉に頼む | 決めた | 2026-12-15 |
 | [0068](0068-show-latest-text-while-rewriting.md) | 書き直しの間は、指紋が合わなくてもその章の最後の解説を出す | 決めた | 2026-12-15 |
 | [0069](0069-issue-293-consistent-reimport.md) | 取り込みごとにコピーを分け、地図の記録で公開する | 決めた | 2026-12-17 |
+| [0070](0070-issue-292-module-collisions.md) | 同じプロジェクトで名前が重なるモジュールを相対パスで区別する | 決めた | 2026-12-17 |
 | [0071](0071-codex-provider.md) | チャットと自動解説の送信先を選び、Codex は同梱 SDK から使う | 生成時間は [0073](0073-codex-idle-timeout.md)、並列数は [0074](0074-codex-adaptive-parallelism.md) で変更 | 2026-12-17 |
+| [0072](0072-response-model-routes.md) | response_model と同じデコレータからルートを記録する | 決めた | 2026-12-17 |
 | [0073](0073-codex-idle-timeout.md) | Codex はモデルの応答が 110 秒間途切れたら生成を止める | 決めた | 2026-12-17 |
 | [0074](0074-codex-adaptive-parallelism.md) | Codex の自動解説も共通の Pool で並列数を調整する | Mac の初期値と上限は [0075](0075-macos-memory-pressure.md) で変更 | 2026-12-17 |
 | [0075](0075-macos-memory-pressure.md) | Mac のメモリプレッシャーに応じて自動解説の並列数を調整する | 決めた | 2026-12-17 |
@@ -103,6 +103,7 @@ Application Creator の ADR と同じ形にする。
 | [0077](0077-chapter-part-progress.md) | 処理中の章ごとにパートの進み具合を返す | 決めた | 2026-12-18 |
 | [0078](0078-reject-empty-chapter-parts.md) | 解説対象があるパートは有効な文が残ったときだけ完了とする | 決めた | 2026-12-18 |
 | [0079](0079-macos-bundle-size.md) | macOS 版の展開容量は完成した .app の通常ファイルで比べる | 決めた | 2026-12-18 |
+| [0081](0081-generation-error-codes.md) | 解説生成の失敗は確認できた原因と再試行可否を分けて返す | 決めた | 2026-12-18 |
 
 ## 企画とスパイクの判断との対応
 

@@ -37,6 +37,12 @@ meta:
 
 同じ一時ディレクトリの DuckDB からサーバーを立て直し、章が未完了で、処理中の表示が残らず、前後の解説を読めることを確かめる。再開時の送信記録は不足分 1 回だけと照合する。初回と再開でステップごとの文を変え、章 API で重複や保存済みの文の上書きも検出する。
 
+### 解説の失敗と秘密の扱いを確かめる（#317）
+
+[合成した SDK の通知と例外](../../tests/unit/adapters/test_generation_errors.py)で分類を確認する。本文には別の原因を示す語も混ぜ、HTTP 404 や自由文だけでモデル利用不可と判定しないことを確かめる。Claude の標準エラーと SDK ログには目印の文を流し、解説の外のログが残ることも確認する。
+
+[Claude の偽の応答](../../tests/entrypoints/test_server_insights.py)と [Codex の模擬 App Server](../../tests/entrypoints/test_codex.py) で解説を開始し、失敗後の応答を [API 仕様](../design/api.md#解説生成の失敗)と照合する。Codex の無応答は短縮した待ち時間でプロセスの解放を、[擬似時計](../../tests/unit/adapters/test_codex_idle.py)で 110 秒の境界を確かめる。
+
 ## 3. CI で回すもの
 
 [ADR 0017](../adr/0017-ci-by-scene.md) のとおり、場面で分ける。

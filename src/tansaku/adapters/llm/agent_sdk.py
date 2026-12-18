@@ -8,8 +8,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +22,7 @@ from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKError,
     RateLimitEvent,
+    ResultError,
     ResultMessage,
     SdkMcpTool,
     TextBlock,
@@ -26,7 +31,7 @@ from claude_agent_sdk import (
     tool,
 )
 
-from tansaku.application.ports import LlmBusy, LlmFailed, ToolSpec
+from tansaku.application.ports import GenerationError, LlmBusy, LlmFailed, ToolSpec
 
 SERVER = "tansaku_map"
 MODEL = "claude-opus-5-5"
@@ -47,6 +52,35 @@ BUILTIN = [
     "Task",
     "TodoWrite",
 ]
+
+
+# SDK は読み取り失敗時に例外文や CLI 出力を記録する。並行する他の処理のログは保つ。
+_generating = ContextVar("generating", default=False)
+
+
+def _outside_generation(record: logging.LogRecord) -> bool:
+    return not _generating.get()
+
+
+@contextmanager
+def _private_generation(options: ClaudeAgentOptions) -> Iterator[None]:
+    # コールバックがないと子の標準エラーは親へ直接流れる。
+    options.stderr = lambda _: None
+    # 中間の logger が存在しない場合、親の getChildren() では子孫を拾えない。
+    for name in (
+        "claude_agent_sdk",
+        "claude_agent_sdk._internal",
+        "claude_agent_sdk._internal.transport",
+    ):
+        logger = logging.getLogger(name)
+        logger.addFilter(_outside_generation)
+        for child in logger.getChildren():
+            child.addFilter(_outside_generation)
+    token = _generating.set(True)
+    try:
+        yield
+    finally:
+        _generating.reset(token)
 
 
 def sdk_tools(specs: list[ToolSpec]) -> list[SdkMcpTool[Any]]:
@@ -100,21 +134,25 @@ _BUSY_STATUS = frozenset({429, 500, 502, 503, 529})
 _RESETS = re.compile(r"\|(\d{10})\b")
 
 
-def failure_from(msg: ResultMessage) -> LlmFailed:
+def failure_from(msg: ResultMessage | ResultError) -> LlmFailed:
     """失敗の答え（is_error）を、上限・込み合い（LlmBusy）とほかに分ける（Issue #279）。
 
     答えの文は出さない（中身が入ることがある）。HTTP の番号と、枠が戻る時刻だけを使う。
     """
     status = msg.api_error_status
     if status in _BUSY_STATUS:
-        m = _RESETS.search(msg.result or "")
+        m = _RESETS.search(msg.result or "") if isinstance(msg, ResultMessage) else None
         return LlmBusy(
             f"Claude が込み合っているか、利用の上限に当たりました（{status}）",
             resets_at=int(m.group(1)) if m else None,
+            code=GenerationError.RATE_LIMIT if status == 429 else GenerationError.UNKNOWN,
         )
-    if status is not None:
-        return LlmFailed(f"LLM が答えを返せませんでした（API {status}）")
-    return LlmFailed(f"LLM が答えを返せませんでした（{msg.subtype}）")
+    if status is not None and 100 <= status <= 599:
+        code = {401: GenerationError.AUTHENTICATION, 413: GenerationError.INPUT_TOO_LARGE}.get(
+            status, GenerationError.UNKNOWN
+        )
+        return LlmFailed(f"LLM が答えを返せませんでした（API {status}）", code=code)
+    return LlmFailed("LLM が答えを返せませんでした")
 
 
 class AgentSdkChatModel:
@@ -154,26 +192,50 @@ class AgentSdkArchitectModel:
         with tempfile.TemporaryDirectory(prefix="tansaku-agent-") as cwd:
             options = build_options(system, tools, env, cwd=cwd, schema=schema, max_turns=max_turns)
             busy: LlmBusy | None = None
+            auth: LlmFailed | None = None
             try:
-                async for msg in query(prompt=prompt, options=options):
-                    busy = busy_from(msg) or busy
-                    if isinstance(msg, ResultMessage):
-                        if msg.is_error and busy is not None:
-                            raise busy
-                        if msg.is_error:
-                            raise failure_from(msg)
-                        out = msg.structured_output
-                        if out is None and msg.result:
-                            out = _json_or_none(msg.result)
+                with _private_generation(options):
+                    async for msg in query(prompt=prompt, options=options):
+                        busy = busy_from(msg) or busy
+                        if isinstance(msg, AssistantMessage):
+                            auth = (
+                                LlmFailed(
+                                    "Claude の認証に失敗しました",
+                                    code=GenerationError.AUTHENTICATION,
+                                )
+                                if msg.error == "authentication_failed"
+                                else None
+                            )
+                        if isinstance(msg, ResultMessage):
+                            if msg.is_error and busy is not None:
+                                raise busy
+                            if msg.is_error:
+                                if auth is not None and msg.api_error_status is None:
+                                    raise auth
+                                raise failure_from(msg)
+                            out = msg.structured_output
+                            if out is None and msg.result:
+                                out = _json_or_none(msg.result)
             except LlmFailed:
                 raise
-            except ClaudeSDKError as e:
+            except Exception as exc:  # noqa: BLE001 SDK の自由文を境界で破棄する
                 if busy is not None:
                     raise busy from None
-                raise LlmFailed(f"LLM を呼べませんでした（{type(e).__name__}）") from None
+                if isinstance(exc, ResultError) and exc.api_error_status is not None:
+                    raise failure_from(exc) from None
+                if auth is not None:
+                    raise auth from None
+                code = (
+                    GenerationError.NETWORK
+                    if isinstance(exc, ConnectionError)
+                    else GenerationError.UNKNOWN
+                )
+                raise LlmFailed("Claude を呼べませんでした", code=code) from None
         if not isinstance(out, dict):
             if busy is not None:
                 raise busy
+            if auth is not None:
+                raise auth
             raise LlmFailed("LLM の答えが決めた形になっていませんでした")
         return out
 
