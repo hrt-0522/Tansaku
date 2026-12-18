@@ -23,6 +23,7 @@ _CALL_KINDS = frozenset({EdgeKind.CALLS, EdgeKind.DEPENDS})
 
 # 結べない理由（言語の読む役が付ける名前）→ 初めての人向けの説明。知らない理由はそのまま出す
 EXPLAIN = {
+    "syntax_error": "TypeScript の構文を解析できなかったため、このファイルの定義と呼び出しを省きました",
     "attribute": "オブジェクトの属性を通した呼び出しで、そのオブジェクトの型が分からなかった（例：self.db.save の db の型が書かれていない）",
     "annotation": "型の注釈に書いた型が、このリポジトリに見つからなかった",
     "call_result": "関数を呼んだ結果に対する呼び出しで、その関数が何を返すかが分からなかった",
@@ -166,7 +167,9 @@ def unresolved(code_map: CodeMap, *, offset: int = 0, limit: int | None = None) 
     by_id = _by_id(code_map)
     items = []
     for e in sorted(code_map.edges, key=lambda e: (e.src, e.line)):
-        if e.kind is not EdgeKind.CALLS or e.status is not EdgeStatus.UNRESOLVED:
+        if (
+            e.kind is not EdgeKind.CALLS and e.reason != "syntax_error"
+        ) or e.status is not EdgeStatus.UNRESOLVED:
             continue
         src = by_id.get(e.src)
         items.append(
@@ -278,7 +281,7 @@ def inside(
         "line": node.line_start,
         "line_end": node.line_end,
     }
-    scope = reader.inside(text, node.line_start, node.line_end)
+    scope = reader.inside(text, node.line_start, node.line_end, path=node.path, name=node.name)
     children = sorted(
         (n for n in code_map.nodes if n.parent == node.id and n.kind is NodeKind.FUNCTION),
         key=lambda n: (n.name != "__init__", n.line_start, n.id),
@@ -286,9 +289,14 @@ def inside(
     if isinstance(scope, ClassScope):
         methods = []
         for m in children:
-            ms = reader.inside(text, m.line_start, m.line_end)
+            ms = reader.inside(text, m.line_start, m.line_end, path=m.path, name=m.name)
             ps = ms.params if isinstance(ms, FunctionScope) else []
-            if ps and ps[0].kind == "param" and not _is_static(m.id, code_map):
+            if (
+                node.path.endswith(".py")
+                and ps
+                and ps[0].kind == "param"
+                and not _is_static(m.id, code_map)
+            ):
                 ps = ps[1:]  # self・cls は出さない
             params = [_STAR.get(p.kind, "") + p.name for p in ps]
             methods.append(

@@ -1,6 +1,6 @@
 // 画面の状態は URL（#）に持つ。戻る・進む・共有で同じ画面になる（docs/design/ui.md の 3.1）。
 
-export const VIEWS = ["overview", "guide", "roadmap", "arch", "features", "entries", "flow", "io", "quiz", "code", "gaps", "settings"] as const;
+export const VIEWS = ["overview", "guide", "roadmap", "arch", "features", "entries", "flow", "io", "quiz", "code", "gaps", "changes", "settings"] as const;
 export type ViewId = (typeof VIEWS)[number];
 export type Zoom = 1 | 2 | 3;
 export type Route = { mapId?: string; view: ViewId; entry?: string; zoom: Zoom; file?: string; line?: number; tab?: string; chapter?: string };

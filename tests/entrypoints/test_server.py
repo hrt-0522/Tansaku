@@ -823,3 +823,11 @@ def items(): pass
         },
         {"kind": "response_model", "raw": "None", "line": 4, "methods": ["POST"], "path": "/items"},
     ]
+
+
+def test_変更の影響を既存の地図からたどる(client: TestClient, map_id: str) -> None:
+    url = f"/api/maps/{map_id}/impact"
+    response = client.get(url, params={"node": f"{M}.services.orders.OrderService.place"})
+    assert response.status_code == 200
+    assert any(e["path"] == "/orders" for e in response.json()["entries"])
+    assert client.get(url, params={"node": "missing"}).status_code == 404

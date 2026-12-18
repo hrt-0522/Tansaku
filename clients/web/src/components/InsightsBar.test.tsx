@@ -483,3 +483,12 @@ test("並列状況は旧 API、別手順、終了後、件数の欠落時には�
     expect(container).not.toHaveTextContent(/実行中 2件|上限 \d+件|undefined/);
   }
 });
+
+test("再利用と新規生成の件数を示し明示的に全件を作り直す", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent: true, status: "done", generation: { reused: 7, generated: 2 } });
+  const start = vi.spyOn(api, "startInsights").mockResolvedValue({ ...base, consent: true, status: "running" });
+  render(<Harness />);
+  expect(await screen.findByText(/再利用 7 件・新規生成 2 件/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "すべて再生成" }));
+  expect(start).toHaveBeenCalledWith("m", "claude", true);
+});

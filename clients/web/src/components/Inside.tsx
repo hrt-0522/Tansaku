@@ -56,8 +56,9 @@ function VarRow({ v, onGo }: { v: ScopeVar; onGo: Go }) {
 
 // 関数・メソッドの中身。既定で畳む。
 export function FunctionInside({ d, onGo }: { d: Extract<Inside, { kind: "function" }>; onGo: Go }) {
-  const params = d.params.filter((p, i) => !(i === 0 && d.owner && p.kind === "param"));
-  const self = d.owner ? d.params[0]?.name ?? "self" : null;
+  const python = d.node.file.endsWith(".py");
+  const params = d.params.filter((p, i) => !(python && i === 0 && d.owner && p.kind === "param"));
+  const self = d.owner ? (python ? d.params[0]?.name ?? "self" : "this") : null;
   const attrs = d.attrs.filter((a) => !a.method);
   const calls = d.attrs.filter((a) => a.method);
   return (

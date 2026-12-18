@@ -182,3 +182,38 @@ test("呼ぶ先は「行の番号｜名前」にそろえ、外のライブラ�
   expect(within(callees[1]).getByTitle("外のライブラリ（builtins.len）")).toHaveTextContent("外");
   expect(within(side).queryByText("外のライブラリ")).not.toBeInTheDocument();
 });
+
+test("変更の影響を開いた時だけ調べ、候補経路と未解決を分けて呼び出し行へ移る", async () => {
+  const impact = vi.spyOn(api, "impact").mockResolvedValue({
+    callers: [{ id: "cli.go", depth: 1, paths: [[{ id: "cli.go", file: "cli.py", line: 9, status: "candidate" }]] }],
+    entries: [{ node_id: "cli.go", framework: "web", kind: "route", method: "GET", path: "/run" }],
+    unresolved: [{ id: "cli.go", file: "cli.py", line: 7 }],
+    truncated: true,
+  });
+  const go = vi.fn();
+  render(<CodeView mapId="m" file="app/main.py" line={2} onGo={go} />);
+  const open = await screen.findByRole("button", { name: "変更の影響を調べる" });
+  expect(impact).not.toHaveBeenCalled();
+  await userEvent.click(open);
+  expect(impact).toHaveBeenCalledWith("m", "app.main.run");
+  expect(await screen.findByText(/GET \/run/)).toBeInTheDocument();
+  await userEvent.click(screen.getByText(/GET \/run/));
+  expect(screen.getAllByText(/候補/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/未解決/)).toBeInTheDocument();
+  expect(screen.getByText(/上限/)).toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole("button", { name: /cli.py:9/ })[0]);
+  expect(go).toHaveBeenCalledWith("cli.py", 9);
+});
+
+test("new の直後に呼ぶ TS のメソッドから定義へ移る", async () => {
+  const go = vi.fn();
+  const file = "app.tsx";
+  vi.mocked(api.source).mockResolvedValue({ file, start: 1, end: 1, total: 1, lines: ["new View().render()"] });
+  vi.mocked(api.outline).mockResolvedValue({
+    file, module: "ts:app.tsx", defs: [],
+    calls: [{ line: 1, src: "ts:app.tsx", raw: "new View().render", dst: "ts:view.ts.View.render", status: "resolved", reason: null, kind: "calls", target: null, origin: "program", dst_file: "view.ts", dst_line: 3 }],
+  });
+  render(<CodeView mapId="m" file={file} onGo={go} />);
+  await userEvent.click(await screen.findByRole("link", { name: "render" }));
+  expect(go).toHaveBeenCalledWith("view.ts", 3);
+});

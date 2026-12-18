@@ -16,6 +16,7 @@ from tansaku.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
 from tansaku.languages.python.facts import ModuleFacts
 from tansaku.languages.python.resolver import Resolver
 from tansaku.languages.python.scope import Scope
+from tansaku.languages.typescript import Module
 
 
 class StoreBusy(RuntimeError):
@@ -178,10 +179,16 @@ class CredentialStore(Protocol):
         ...
 
 
-class SourceParser(Protocol):
-    """読む役：作業フォルダの Python のファイルを読み、言語の事実を返す。"""
+@dataclass
+class ParsedSources:
+    python: list[ModuleFacts]
+    typescript: dict[str, Module]
 
-    def parse(self, root: Path) -> list[ModuleFacts]: ...
+
+class SourceParser(Protocol):
+    """読む役：作業フォルダの 対象ファイルを読み、言語の事実を返す。"""
+
+    def parse(self, root: Path) -> ParsedSources | list[ModuleFacts]: ...
 
 
 @dataclass(frozen=True)
@@ -216,6 +223,9 @@ class SourceRecord:
     key: MapKey  # 置き場の地図の鍵
     summary: dict[str, Any]  # 地図の数（operations.summary）。一覧で地図を全部読まないため
     updated_at: str  # 最後に作った・使い回した時（ISO 8601）
+
+    # 解析直後・復元時だけ渡す。地図の一覧や API には載せない（ADR 0088）。
+    files: dict[str, str] | None = field(default=None, compare=False, repr=False)
 
 
 class SourceRegistry(Protocol):
@@ -322,7 +332,9 @@ class ScopeReader(Protocol):
     見つからなければ None。同じ答えを何度も返すことがあるので、呼ぶ側は書き換えない（Issue #218）。
     """
 
-    def inside(self, text: str, line_start: int, line_end: int) -> Scope | None: ...
+    def inside(
+        self, text: str, line_start: int, line_end: int, *, path: str = "", name: str = ""
+    ) -> Scope | None: ...
 
     def binds_local(self, source: str, name: str) -> bool:
         """渡した関数の抜粋で、名前にローカルな値を入れているか。"""
