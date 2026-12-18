@@ -193,7 +193,7 @@ done
 
 ### macOS 版で PyArrow の S3 拡張を外す（#326）
 
-変更前の実 Mac で `_s3fs` と `libarrow_s3` は合わせて約 7.8 MiB。司令塔が `otool -L` で確認したところ、`libarrow_s3` の直接参照元は `_s3fs` だけだった。
+変更前の実 Mac で `_s3fs` と `libarrow_s3` は合わせて約 7.8 MiB。`otool -L` で確認したところ、`libarrow_s3` の直接参照元は `_s3fs` だけだった。
 
 - 製品で PyArrow を直接使うのは [DuckDB への一括保存](../../../src/tansaku/adapters/store/duckdb_store.py)の `pa.table`。S3 のファイルシステムは使わない。固定版 26.0.1 の `pyarrow.fs` は `pyarrow._s3fs` の ImportError を処理し、S3 が無くても読み込める。
 - [ビルド手順](../../../tools/desktop_build/src/desktop_build/plan.py)で macOS の PyInstaller にだけ `--exclude-module pyarrow._s3fs` を渡す。`pyarrow.lib` 本体が直接参照する多数の dylib は必要なので、共有ライブラリは従来どおり依存解析に任せる。別の参照元があれば `libarrow_s3` も残す。署名後の削除は行わない。
@@ -201,7 +201,7 @@ done
 
 #### 実 Mac での比較結果
 
-[ADR 0079](../../adr/0079-macos-bundle-size.md) に沿って、司令塔が同じ一時領域の下で変更前後を別々にビルドした。条件は macOS 26.3 arm64、Python 3.14.3、PyInstaller 6.22.3、contrib hooks 2026.11、Tauri release、ad-hoc 署名。完成した .app の展開容量は **8,219,666 bytes（7.84 MiB、約 0.86%）減った**。
+[ADR 0079](../../adr/0079-macos-bundle-size.md) に沿って、同じ一時領域の下で変更前後を別々にビルドした。条件は macOS 26.3 arm64、Python 3.14.3、PyInstaller 6.22.3、contrib hooks 2026.11、Tauri release、ad-hoc 署名。完成した .app の展開容量は **8,219,666 bytes（7.84 MiB、約 0.86%）減った**。
 
 | 計測項目 | 変更前 `2174d9c0` | 変更後 `be485165` |
 |---|---:|---:|
