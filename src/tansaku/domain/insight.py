@@ -119,13 +119,18 @@ def _path_known(t: str, known: set[str]) -> bool:
     return any(k.startswith("/") and k.startswith(t.rstrip("/")) for k in known)
 
 
-def unknown_terms(text: str, known: set[str]) -> list[str]:
+def unknown_terms(text: str, known: set[str], *, local_underscore: bool | None = None) -> list[str]:
     """文の中の `名前` で、地図に無いもの（並びは出た順、重なりなし）。
 
     名前の形でないもの（記号・書き方の例）は確かめない。URL のパスは、入口のパスの頭と合えばよい（Issue #196）。
     """
     out: list[str] = []
     for raw in _TERM.findall(text):
+        # 呼び出しの括弧を外す前に、単独の下線だけをステップ内の束縛で判定する。
+        if raw.strip() == "_" and local_underscore is not None:
+            if not local_underscore and "_" not in out:
+                out.append("_")
+            continue
         t = _norm(raw)
         if not t or t in known or t.rstrip("/") in known:
             continue
