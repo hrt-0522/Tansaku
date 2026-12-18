@@ -16,6 +16,7 @@ from collections.abc import Iterator
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser, Tree
 
+from tansaku.adapters.parsing import constant_filenames
 from tansaku.languages.python.scope import (
     AttrUse,
     Block,
@@ -597,6 +598,12 @@ class TreeSitterScopeReader:
         top = nodes[0]
         node = top.child_by_field_name("definition") if top.type == "decorated_definition" else top
         return node if node is not None and node.type == "function_definition" else None
+
+    def constant_filenames(self, source: str) -> tuple[set[str], str]:
+        if len(source) > constant_filenames.MAX_SOURCE:
+            return set(), source
+        node = self._excerpt(source)
+        return constant_filenames.filenames(node, source) if node else (set(), source)
 
     def http_headers(self, source: str) -> tuple[set[str], str]:
         node = self._excerpt(source)

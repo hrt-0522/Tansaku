@@ -125,6 +125,7 @@ def unknown_terms(
     *,
     local_underscore: bool | None = None,
     local_headers: set[str] | None = None,
+    local_filenames: set[str] | None = None,
 ) -> list[str]:
     """文の中の `名前` で、地図に無いもの（並びは出た順、重なりなし）。
 
@@ -139,6 +140,8 @@ def unknown_terms(
             continue
         # 呼び出しや識別子全体には広げず、同じ関数で確認したキーだけを扱う。
         term = raw.strip()
+        if local_filenames and term in local_filenames:
+            continue
         if local_headers and term.isascii() and term.lower() in local_headers:
             continue
         t = _norm(raw)
@@ -147,11 +150,15 @@ def unknown_terms(
         if t.startswith("/"):
             if _path_known(t, known):
                 continue
-        elif not _NAME_SHAPE.fullmatch(t) and not (
-            local_headers is not None
-            and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)+", term)
-        ):
-            continue
+        elif not _NAME_SHAPE.fullmatch(t):
+            header = local_headers is not None and re.fullmatch(
+                r"[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)+", term
+            )
+            filename = local_filenames is not None and re.fullmatch(
+                r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+", term
+            )
+            if not header and not filename:
+                continue
         if t not in out:
             out.append(t)
     return out
