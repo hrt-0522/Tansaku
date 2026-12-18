@@ -40,6 +40,14 @@ uv run tansaku serve          # http://127.0.0.1:8765 で画面と API を出す
 - 関数・クラスの中身は `src/components/Inside.tsx`（`FunctionInside`・`ClassInside`）。`CodeView` の「この関数」の欄と、入れ子の定義の一覧（`DefList`）から使う
 - 裏で作る AI の解説は `src/components/InsightsBar.tsx`（`useInsights` で読み、作っている間は 3 秒おきに読み直す。`AiNote` で印を付けて出す。`InsightSteps` は手順の一覧を `<details>` で出す）。「今は決めない」は、そのタブの間だけ覚える（sessionStorage）
 
+### しおりと履歴（Issue #349）
+
+「コードを読む」の「しおりと履歴」はファイルを選ぶ前から開ける。コードの行をクリックするか、Tab でコードに移って ↑・↓ で行を選び、一覧でその行や関数にしおりを付ける。定義の先頭では行と定義のしおりは共通。ボタンは Enter・Space で操作し、Esc で一覧を閉じる。
+
+ファイルを開いた位置と選んだ行を新しい順に最大 20 件残す。「再開」は直近の箇所を開く。履歴は 1 件ずつ、またはまとめて消せる。しおりは個別に解除する。編集後に同じ箇所だと確認できないときは移動せず、理由を表示する。
+
+`src/components/ReadingPlaces.tsx` が一覧と保存を、`src/readingPlaces.ts` が位置の照合を受け持つ。保存先はプロジェクトごとの progress の `reading.places`（[ADR 0089](../../adr/0089-reading-places.md)）。通常の起動では再起動後も残る。`--no-cache` のときはサーバーを止めるまで。
+
 ### 処理フローのシーケンス図（Issue #350）
 
 入口を選び「シーケンス図」を押す。列は関数、矢印は呼び出しで、上から下へ読む。レベル 2 の静的な呼び出しをソース順に並べた推定で、実際にどの候補が実行されたかは分からない。依存や参照だけでつながる点はたどらない。
