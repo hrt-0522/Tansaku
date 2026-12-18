@@ -2,7 +2,7 @@
 // いる行の関数の「呼ぶ元」「呼ぶ先」を横に出す。開いているファイルと行は URL に持つので、
 // ブラウザの戻る・進むでそのまま行き来できる。
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { Reading } from "../readingPlaces";
+import { sourceStart, type Reading } from "../readingPlaces";
 import { ReadingPlaces } from "../components/ReadingPlaces";
 import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
@@ -125,12 +125,14 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
 const callName = (raw: string | null) => (raw ?? "").replace(/\(.*$/, "").split(".").slice(-1)[0];
 
 function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: string; line?: number; onGo: Props["onGo"]; split: ReactNode }) {
-  const loaded = useAsync(() => api.source(mapId, file), [mapId, file]);
+  const start = sourceStart(line);
+  const loaded = useAsync(() => api.source(mapId, file, start), [mapId, file, start]);
   const definitions = useAsync(() => api.outline(mapId, file), [mapId, file]);
   // 同じファイルなら再開時に照合した内容をそのまま表示する。
   const [resumed, setResumed] = useState<Reading>();
-  const src = resumed ? { data: resumed.src, loading: false } : loaded;
-  const outline = resumed ? { data: resumed.outline, loading: false } : definitions;
+  const useResumed = resumed && resumed.src.start <= (line ?? 1) && (line ?? 1) <= resumed.src.end;
+  const src = useResumed ? { data: resumed.src, loading: false } : loaded;
+  const outline = useResumed ? { data: resumed.outline, loading: false } : definitions;
   const [cursor, setCursor] = useState<number | undefined>(line);
   useEffect(() => setCursor(line), [line]);
   const here = useMemo(() => innermost(outline.data, cursor ?? 0), [outline.data, cursor]);
@@ -200,7 +202,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
           onKeyDown={e => {
             if (e.target !== e.currentTarget || !src.data || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
             e.preventDefault();
-            const n = Math.max(1, Math.min(src.data.end, (cursor ?? 1) + (e.key === "ArrowDown" ? 1 : -1)));
+            const n = Math.max(src.data.start, Math.min(src.data.end, (cursor ?? 1) + (e.key === "ArrowDown" ? 1 : -1)));
             setCursor(n);
             box.current?.querySelector(`tr[data-n="${n}"]`)?.scrollIntoView?.({ block: "nearest" });
           }}>

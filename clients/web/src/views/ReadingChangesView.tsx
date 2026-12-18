@@ -1,3 +1,4 @@
+import { VerifiedDiff } from "./VerifiedDiff";
 import { useState } from "react";
 import { api, ApiError, type ChangeExplanation, type ReadingChanges, type ReadingVersion } from "../api";
 import { AiDot } from "../components/AiDot";
@@ -44,7 +45,7 @@ function Explanation({ mapId, onGo, data, file }: Props & { data: ReadingChanges
   if (!answer) return (
     <>
       <button className="secondary small" disabled={busy} onClick={explain}>
-        {busy ? "解説中…" : (provider === "claude" ? "Claude" : "Codex") + " で解説"}
+        {busy ? "解説中…" : (provider === "claude" ? "Claude" : "Codex") + " で解説（今回のみ）"}
       </button>
       {error && <span className="error small" role="status">{error}</span>}
     </>
@@ -89,11 +90,11 @@ function Comparison({ data, ...props }: Props & { data: ReadingChanges }) {
         <Version label="今回" value={current} />
         {!previous ? <p>初回のため、比較できる記録がまだありません。</p> :
           !items.length ? <p>解析対象のファイルに差分はありません。</p> :
-          <p className="muted">前回の本文は保存していないため、変更前の挙動や変更行は特定できません。</p>}
+          <p className="muted">「変更行を確認」で、読み込み時の内容と一致する Git の変更箇所を手元で確認できます。</p>}
       </section>
-      {items.some(item => item.readable) && (
+      {items.length > 0 && (
         <section className="card">
-          <p>解説を選ぶと、そのファイルの先頭部分を {destination} に送ります。ファイル名と行番号を含めて最大 2,000 文字、200 行までです。</p>
+          <p>「今回のみ」はファイルの先頭部分を {destination} に送ります。ファイル名と行番号を含めて最大 2,000 文字、200 行までです。</p>
           {!allowed && <>
             <p>このリポジトリの本文送信を許可すると、概要や章の解説も今回と次回以降の読み込み時に自動で作ります。</p>
             <button className="secondary" disabled={granting} onClick={grant}>{destination} への本文送信を許可して自動解説を開始</button>
@@ -110,7 +111,8 @@ function Comparison({ data, ...props }: Props & { data: ReadingChanges }) {
           <div className="reading-file" key={file}>
             <span className="pill">{labels[kind]}</span>
             {readable ? <button className="linklike" onClick={() => props.onGo(file)}>{file}</button> :
-              <><code>{file}</code><span className="small muted">{kind === "deleted" ? "削除済み・本文なし" : "コード表示の対象外"}</span></>}
+              <><code>{file}</code><span className="small muted">{kind === "deleted" ? "削除済み" : "コード表示の対象外"}</span></>}
+            {(readable || kind === "deleted") && <VerifiedDiff {...props} data={data} file={file} allowed={allowed} />}
             {readable && allowed && <Explanation {...props} data={data} file={file} />}
           </div>
         ))}

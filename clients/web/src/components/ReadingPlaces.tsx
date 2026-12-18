@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { LIMIT, locate, parsePlaces, resolve, same, visit, type Place, type Places, type Reading } from "../readingPlaces";
+import { LIMIT, locate, parsePlaces, resolve, same, sourceStart, visit, type Place, type Places, type Reading } from "../readingPlaces";
 import "./ReadingPlaces.css";
 
 const KEY = "reading.places";
@@ -80,7 +80,10 @@ export function ReadingPlaces({ mapId, reading, onResume }: Props) {
     setBusy(true);
     setMessage("");
     try {
-      const [src, outline] = await Promise.all([api.source(mapId, p.file), api.outline(mapId, p.file)]);
+      const outline = await api.outline(mapId, p.file);
+      const first = p.scope ? outline.defs.find(d => d.id === p.scope)?.line : 1;
+      if (!first) throw new Error();
+      const src = await api.source(mapId, p.file, sourceStart(first + p.offset));
       const line = await resolve(p, src, outline);
       if (!line) throw new Error();
       if (!dialog.current?.open) return;
