@@ -44,10 +44,17 @@ def _read_files(root: Path) -> Iterator[Path]:
 class LocalSnapshot:
     """手元のフォルダ。指紋は（相対パス・中身）の並びの sha256（16 進 64 文字）。"""
 
+    def __init__(self, files: dict[str, str] | None = None) -> None:
+        self._files = files
+
     def fingerprint(self, root: Path) -> str:
+        if self._files is not None:
+            self._files.clear()
         h = hashlib.sha256()
         for rel in sorted(_read_files(root), key=lambda r: r.as_posix()):
             data = (root / rel).read_bytes()
+            if self._files is not None:
+                self._files[rel.as_posix()] = hashlib.sha256(data).hexdigest()
             h.update(rel.as_posix().encode())
             h.update(b"\0")
             h.update(str(len(data)).encode())
