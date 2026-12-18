@@ -380,9 +380,21 @@ export type ChangeExplanation = {
   behavior: string; impact: string; line: number; quote: string; function: string | null; source_sent: boolean;
 };
 
+type ChangeRequest = { provider: Provider; file: string; previous: ReadingVersion; current: ReadingVersion };
+type Proof = { line: number; quote: string };
+export type DiffRow = Proof & { changed: boolean };
+export type DiffPreview = { verified: false; reason: "mismatch" | "unavailable" } | {
+  verified: true; token: string; before: DiffRow[]; after: DiffRow[]; truncated: boolean;
+};
+export type DiffAnswer = { change: string; impact: string; before: Proof | null; after: Proof | null };
+
 export const api = {
+  previewChange: (id: string, body: ChangeRequest) =>
+    call<DiffPreview>(`/api/maps/${id}/reading-changes/preview`, { method: "POST", body: JSON.stringify(body) }),
+  compareChange: (id: string, body: ChangeRequest & { preview: string; allow_previous: boolean }) =>
+    call<DiffAnswer>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
   readingChanges: (id: string) => call<ReadingChanges>(`/api/maps/${id}/reading-changes`),
-  explainChange: (id: string, body: { provider: Provider; file: string; previous: ReadingVersion; current: ReadingVersion }) =>
+  explainChange: (id: string, body: ChangeRequest) =>
     call<ChangeExplanation>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
   // source は GitHub の URL か手元のフォルダ。今のサーバーは path を読むので両方を送る（Issue #94）
   createMap: (source: string) =>

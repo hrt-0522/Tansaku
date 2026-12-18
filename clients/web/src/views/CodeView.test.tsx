@@ -195,3 +195,8 @@ test("new の直後に呼ぶ TS のメソッドから定義へ移る", async () 
   await userEvent.click(await screen.findByRole("link", { name: "render" }));
   expect(go).toHaveBeenCalledWith("view.ts", 3);
 });
+
+test("3000 行を超える根拠へ直接移動する", async () => {
+  render(<CodeView mapId="m" file="app/main.py" line={3501} onGo={vi.fn()} />);
+  expect(api.source).toHaveBeenCalledWith("m", "app/main.py", 3001);
+});

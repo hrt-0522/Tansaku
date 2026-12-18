@@ -21,12 +21,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from tansaku.adapters import memory_pressure
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
 from tansaku.adapters.secrets.keyring_store import KeyringCredentialStore
 from tansaku.adapters.source.local import LocalSourceFiles
+from tansaku.adapters.source.verified_git import FingerprintMismatch, verified_sources
 from tansaku.adapters.source.workspace import hold, locked, retire
 from tansaku.adapters.store.insight_duckdb import DuckDbInsightStore
 from tansaku.adapters.store.memory import MemoryGraphStore, MemoryInsightStore
@@ -47,7 +48,15 @@ from tansaku.application.ports import (
     SourceRecord,
     StoreBusy,
 )
-from tansaku.application.usecases import chat, code, guide, incremental, narrator, reading_changes
+from tansaku.application.usecases import (
+    chat,
+    code,
+    guide,
+    incremental,
+    narrator,
+    reading_changes,
+    verified_diff,
+)
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
@@ -141,6 +150,16 @@ class ChangeRequest(ProviderRequest):
     file: str
     previous: ReadingVersion
     current: ReadingVersion
+
+    def preview_token(self, map_id: str, diff: verified_diff.Diff) -> str:
+        return diff.token(
+            self.provider, map_id, self.previous.model_dump_json(), self.current.model_dump_json()
+        )
+
+
+class ExplanationRequest(ChangeRequest):
+    preview: str | None = None
+    allow_previous: StrictBool = False
 
 
 class ConsentRequest(BaseModel):
@@ -944,16 +963,52 @@ def create_app(
         with switching:
             return {**view, "provider": provider, "consent": notes.consent(repo_key(loaded.repo))}
 
-    @app.post("/api/maps/{map_id}/reading-changes")
-    async def explain_change(map_id: str, req: ChangeRequest) -> dict[str, Any]:
-        nonlocal chats
-        loaded, pair = await asyncio.to_thread(comparison, map_id)
+    def checked_pair(map_id: str, req: ChangeRequest) -> tuple[_Loaded, Readings]:
+        loaded, pair = comparison(map_id)
         if (
             pair is None
             or req.previous.model_dump() != reading_changes.version(pair.previous)
             or req.current.model_dump() != reading_changes.version(pair.current)
         ):
             raise ApiError(409, "map_changed", "比較する版を確認してください")
+        return loaded, pair
+
+    def git_diff(loaded: _Loaded, pair: Readings, file: str) -> verified_diff.Diff:
+        kind = (pair.changes() or {}).get(file)
+        if (
+            kind not in ("added", "modified", "deleted")
+            or not file.endswith((".py", ".ts", ".tsx"))
+            or (kind != "deleted" and not any(n.path == file for n in loaded.code_map.nodes))
+        ):
+            raise ApiError(422, "invalid_file", "変更対象のコードを選んでください")
+        before, after = verified_sources(work_dir, loaded.origin, pair, file)
+        return verified_diff.build(file, before, after)
+
+    @app.post("/api/maps/{map_id}/reading-changes/preview")
+    def preview_change(map_id: str, req: ChangeRequest) -> dict[str, Any]:
+        loaded, pair = checked_pair(map_id, req)
+        try:
+            diff = git_diff(loaded, pair, req.file)
+        except FingerprintMismatch:
+            return {"verified": False, "reason": "mismatch"}
+        except ValueError:
+            return {"verified": False, "reason": "unavailable"}
+        with switching:
+            require_provider(req.provider)
+            if maps.get(map_id) is not loaded:
+                raise ApiError(409, "map_changed", "地図を開き直してください")
+        return {
+            "verified": True,
+            "before": [asdict(r) for r in diff.before],
+            "after": [asdict(r) for r in diff.after],
+            "truncated": diff.truncated,
+            "token": req.preview_token(map_id, diff),
+        }
+
+    @app.post("/api/maps/{map_id}/reading-changes")
+    async def explain_change(map_id: str, req: ExplanationRequest) -> dict[str, Any]:
+        nonlocal chats
+        loaded, pair = await asyncio.to_thread(checked_pair, map_id, req)
         with switching:
             require_provider(req.provider)
             if notes.consent(repo_key(loaded.repo)) is not True:
@@ -964,9 +1019,19 @@ def create_app(
             if use_codex and not (await asyncio.to_thread(status))["configured"]:
                 raise cred.NoCredential
             env = {} if use_codex else cred.sdk_env(secrets)
-            evidence = await asyncio.to_thread(
-                reading_changes.material, pair, loaded.code_map, req.file, reader(loaded)
-            )
+            evidence: reading_changes.Evidence | verified_diff.Diff
+            if req.preview is not None:
+                evidence = await asyncio.to_thread(git_diff, loaded, pair, req.file)
+                if req.preview != req.preview_token(map_id, evidence) or (
+                    evidence.before and not req.allow_previous
+                ):
+                    raise ApiError(409, "consent_required", "前回の送信範囲を確認してください")
+                system, schema = verified_diff.SYSTEM, verified_diff.SCHEMA
+            else:
+                evidence = await asyncio.to_thread(
+                    reading_changes.material, pair, loaded.code_map, req.file, reader(loaded)
+                )
+                system, schema = reading_changes.SYSTEM, reading_changes.SCHEMA
             with switching:
                 if maps.get(map_id) is not loaded:
                     raise ApiError(409, "map_changed", "地図を開き直してください")
@@ -974,11 +1039,11 @@ def create_app(
                     raise ApiError(409, "consent_required", "本文の送信許可が必要です")
             model = codex_model() if use_codex else architect_model or _default_architect()
             result = await model.run(
-                system=reading_changes.SYSTEM,
+                system=system,
                 prompt=evidence.prompt,
                 tools=[],
                 env=env,
-                schema=reading_changes.SCHEMA,
+                schema=schema,
                 max_turns=3,
             )
             if maps.get(map_id) is not loaded:

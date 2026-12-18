@@ -732,3 +732,8 @@ button.danger:hover { background: #962019; }
   padding: 12px;
   border-radius: 8px;
 }
+
+.diff-lines { min-width: 0; font-size: 13px; }
+.diff-lines div { padding: 2px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-minus { background: #fdecea; color: #81251d; }
+.diff-plus { background: var(--ok-bg); color: var(--ok); }

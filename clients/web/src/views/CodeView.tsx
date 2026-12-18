@@ -121,7 +121,8 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
 const callName = (raw: string | null) => (raw ?? "").replace(/\(.*$/, "").split(".").slice(-1)[0];
 
 function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: string; line?: number; onGo: Props["onGo"]; split: ReactNode }) {
-  const src = useAsync(() => api.source(mapId, file), [mapId, file]);
+  const start = line && line > 3000 ? Math.floor((line - 1) / 3000) * 3000 + 1 : undefined;
+  const src = useAsync(() => api.source(mapId, file, start), [mapId, file, start]);
   const outline = useAsync(() => api.outline(mapId, file), [mapId, file]);
   const [cursor, setCursor] = useState<number | undefined>(line);
   useEffect(() => setCursor(line), [line]);

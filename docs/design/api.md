@@ -204,3 +204,8 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 - `GET /api/maps/{map_id}/reading-changes` は `previous` と `current`（各 `{commit, fingerprint}`、未記録なら null）、選択中の `provider`、本文送信の `consent`、相対パス順の `items` を返す。各項目は `file`、`kind`（added / modified / deleted）、今回のコードを開けるかを示す `readable`。Git 情報がなければ commit は null。二版があり items が空なら差分なし。
 - 同じ URL に `POST` するときは表示中の `previous`、`current`、`provider`、対象の `file` を指定する。本文はクライアントから受け取らない。応答の `behavior` は今回の挙動、`impact` は影響の推測（不明なら空文字）、`line` は 1 始まり、`quote` はその行、`function` は該当する関数名または null。`origin` は llm、`source_sent` は true。
 - 版や送信先の不一致、同意・認証の不足は 409、対象外・根拠不足は 422、モデルの失敗は 502。許可の変更は既存の `PUT /api/maps/{map_id}/insights/consent` を使う。
+
+### Git の変更行と解説（[ADR 0097](../adr/0097-verified-git-diff.md)）
+
+- `POST /api/maps/{map_id}/reading-changes/preview` に上記の二版と送信先、ファイルを渡す。外部には送信しない。照合成功時は `verified: true`、前後の抜粋 `before` と `after`（各行は `line`、`quote`、変更行かどうかの `changed`）、省略の有無 `truncated`、確認値 `token` を返す。不一致は `verified: false` と `reason: mismatch`、取得・比較不能は `reason: unavailable` を返す。
+- `POST /api/maps/{map_id}/reading-changes` に同じ入力と `preview`（確認値）を渡す場合だけ前後比較を行う。前回の行があれば `allow_previous: true` が必須。確認値の不一致や同意不足は 409。応答は `change`、`impact`、前後それぞれの根拠 `before` と `after`（行番号と引用、ファイルが存在しない側は null）、`origin` と `source_sent`。確認値を省略したときは従来どおり今回だけを解説する。
