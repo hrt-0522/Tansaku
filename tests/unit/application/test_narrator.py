@@ -926,3 +926,48 @@ def test_辞書だけでも大きいときは共通の修飾名を共有する()
     for row, step in zip(pack["outline"], steps, strict=True):
         module, name = pack["ids"][row[1]]
         assert pack["prefixes"][module] + name == step.node_id
+
+
+@pytest.mark.parametrize("head", [["Z", "A"], [], None])
+def test_分割章の未確認名は表示するパート順に一度だけ返す(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch, head: list[str] | None
+) -> None:
+    monkeypatch.setattr(uc, "MAX_ASKED", 1)
+    steps = [
+        Step(i, f"f{i}", "function", 0, None, 1, "demo.py", 1, 1, "explain") for i in range(1, 7)
+    ]
+    ch = Chapter("demo", 1, "feature", "例", entry="f1", steps=steps)
+    store = MemoryInsightStore()
+    key = uc._key(REPO, "chapter:f1")
+    first: dict[str, Any] = {"steps": [{"step": 1}]}
+    if head is not None:
+        first["unverified"] = head
+    store.put("chapter", key, "old", first)
+
+    def more(part: int, step: int, node: str, names: list[str]) -> None:
+        store.put(
+            "chapter_more",
+            uc._more_key(REPO, "f1", part),
+            "old",
+            {"steps": [{"step": step, "node_id": node}], "unverified": names},
+        )
+
+    more(2, 2, "f2", ["B", "A", "B"])
+    more(3, 2, "f2", ["範囲外"])
+    more(4, 4, "old", ["別の関数"])
+    # 5 は未保存。6 は node_id がない旧形式。
+    store.put(
+        "chapter_more",
+        uc._more_key(REPO, "f1", 6),
+        "old",
+        {"steps": [{"step": 6}], "unverified": ["B", "C"]},
+    )
+    saved = uc._saved_steps(ch, store, REPO, None, None, course(code_map), code_map)
+    assert saved and [s["step"] for s in saved["steps"]] == [1, 2, 6]
+    assert saved["unverified"] == (["Z", "A", "B", "C"] if head else ["B", "A", "C"])
+    assert store.latest("chapter", key) == first
+
+    single = uc._saved_steps(
+        replace(ch, steps=steps[:1]), store, REPO, None, None, course(code_map)
+    )
+    assert single and single.get("unverified", []) == (head or [])

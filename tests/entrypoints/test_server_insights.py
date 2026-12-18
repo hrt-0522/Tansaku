@@ -390,3 +390,42 @@ def test_Macの危険時は送信を待ち回復後に保存する(
         _wait(c)
     result = c.get(url).json()
     assert result["status"] == "done" and result["modules"] and model.calls > 0
+
+
+def test_分割章の未確認名を後続の本文と一緒に返す(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tansaku.adapters.store.memory import MemoryInsightStore
+    from tansaku.application.usecases import narrator
+
+    monkeypatch.setattr(narrator, "MAX_ASKED", 1)
+    (tmp_path / "demo.py").write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/')\ndef start():\n    return finish()\n"
+        "def finish():\n    return 1\n"
+    )
+    store = MemoryInsightStore()
+    c = TestClient(create_app(insight_store=store))
+    repo = str(tmp_path)
+    mid = c.post("/api/maps", json={"source": repo}).json()["id"]
+    chapters = c.get(f"/api/maps/{mid}/course").json()["chapters"]
+    ch = next(ch for ch in chapters if ch["kind"] == "feature")
+    store.set_consent(repo, False)
+    store.put(
+        "chapter",
+        narrator._key(repo, f"chapter:{ch['entry']}"),
+        "old",
+        {"intro": "入口です。", "steps": [], "unverified": []},
+    )
+    store.put(
+        "chapter_more",
+        narrator._more_key(repo, ch["entry"], 2),
+        "old",
+        {
+            "steps": [{"step": 2, "what": "後続です。", "why": "", "tip": ""}],
+            "unverified": ["Later"],
+        },
+    )
+    chapter = c.get(f"/api/maps/{mid}/course/{ch['id']}").json()
+    assert chapter["steps"][1]["ai"]["what"] == "後続です。"
+    assert chapter["ai"]["unverified"] == ["Later"]
