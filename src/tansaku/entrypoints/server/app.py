@@ -34,6 +34,7 @@ from tansaku.application.ports import (
     ChatModel,
     CredentialStore,
     FetchFailed,
+    GenerationError,
     GitAuthFailed,
     GitUnavailable,
     InsightStore,
@@ -170,6 +171,17 @@ def _default_architect() -> AgentModel:
 BUSY_RETRY = 10 * 60  # 戻る時刻が分からない込み合いで止まったとき、始め直すまでの秒
 
 
+_FAILURE_MESSAGES = {
+    GenerationError.AUTHENTICATION: "AI の認証を確認してください",
+    GenerationError.MODEL_UNAVAILABLE: "指定されたモデルを利用できません",
+    GenerationError.NETWORK: "通信に失敗しました。もう一度お試しください",
+    GenerationError.IDLE_TIMEOUT: "Codex から 110 秒間応答がありませんでした。もう一度お試しください",
+    GenerationError.RATE_LIMIT: "AI の利用上限に達しました",
+    GenerationError.INPUT_TOO_LARGE: "解説の入力が送信サイズの上限を超えました",
+    GenerationError.UNKNOWN: "解説を作れませんでした",
+}
+
+
 class InsightJobs:
     """解説を作る仕事（ADR 0044）。地図ごとに 1 つだけ、別のスレッドで走らせる。"""
 
@@ -229,32 +241,53 @@ class InsightJobs:
             def steps(items: list[dict[str, Any]]) -> None:
                 self.state[map_id]["steps"] = items
 
+            def fail(
+                cause: GenerationError | LlmFailed,
+                *,
+                message: str | None = None,
+                resume_at: int | None = None,
+            ) -> None:
+                code = cause.code if isinstance(cause, LlmFailed) else cause
+                state = self.state[map_id]
+                failed = [s["id"] for s in state["steps"] or [] if s["status"] == "failed"]
+                # 別の組の検証が始まっていても、この 2 手順で LLM を呼ぶのは modules だけ。
+                if failed == ["modules", "verify"] and isinstance(cause, LlmFailed):
+                    failed = ["modules"]
+                state.update(
+                    status="failed",
+                    error=message or _FAILURE_MESSAGES[code],
+                    failed_step=failed[0] if len(failed) == 1 else None,
+                    error_code=code,
+                    retryable=resume_at is not None
+                    or code in (GenerationError.NETWORK, GenerationError.IDLE_TIMEOUT),
+                    resume_at=resume_at,
+                )
+
             def main() -> None:
                 try:
                     asyncio.run(work(progress, steps))
                     self.state[map_id].update(status="done", error=None)
                 except asyncio.CancelledError:
-                    self.state[map_id].update(status="failed", error="解説の作成を中止しました")
+                    fail(GenerationError.UNKNOWN, message="解説の作成を中止しました")
                 except LlmBusy as exc:
                     # できた分は残っている。枠が戻る時刻に、足りない分だけ作り直す。
                     # 戻る時刻が分からない込み合いは、BUSY_RETRY 秒あとに始め直す
                     at = exc.resets_at or int(time.time() + BUSY_RETRY)
                     when = when_text(at)
-                    self.state[map_id].update(
-                        status="failed",
-                        error=f"AI の利用上限に達したか、混み合っています。{when}に自動で続きを作ります"
+                    reason = _FAILURE_MESSAGES[exc.code]
+                    fail(
+                        exc,
+                        message=f"{reason}。{when}に自動で続きを作ります"
                         "（アプリを開いている間。「続きを作る」でも始められます）",
                         resume_at=at,
                     )
                     self._resume_later(map_id, work, at)
                 except LlmFailed as exc:
-                    self.state[map_id].update(status="failed", error=str(exc))
-                except cred.NoCredential as exc:
-                    self.state[map_id].update(status="failed", error=str(exc))
-                except Exception as exc:  # noqa: BLE001 止まったまま running に残さない。文は種類だけ
-                    self.state[map_id].update(
-                        status="failed", error=f"解説を作れませんでした（{type(exc).__name__}）"
-                    )
+                    fail(exc)
+                except cred.NoCredential:
+                    fail(GenerationError.AUTHENTICATION)
+                except Exception:  # noqa: BLE001 例外の型名・本文は公開しない
+                    fail(GenerationError.UNKNOWN)
 
             t = threading.Thread(target=main, name=f"insight-{map_id}", daemon=True)
             self.threads[map_id] = t
@@ -799,7 +832,7 @@ def create_app(
             return _view(loaded)
 
     def _view(loaded: _Loaded) -> dict[str, Any]:
-        st = jobs.state.get(loaded.id)
+        st = jobs.state.get(loaded.id, {}).copy()
         v = insights.view(
             loaded.code_map,
             notes,
@@ -812,6 +845,9 @@ def create_app(
         )
         if st and st["status"] == "running" and st["total"]:
             v["progress"] = {"done": st["done"], "total": st["total"]}
+        if st.get("status") == "failed":
+            for field in ("failed_step", "error_code", "retryable"):
+                v[field] = st.get(field)
         v["provider"] = provider
         return v
 

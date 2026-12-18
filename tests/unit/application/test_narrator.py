@@ -849,7 +849,7 @@ def test_分割不能の本文は送信前に日本語で知らせる() -> None:
     ch = Chapter("x", 1, "feature", "例", entry="pkg.f", steps=[step])
     pack = uc.chapter_parts(ch, lambda _: "字" * 200000, None)[0]
     model = FakeNarrator()
-    with pytest.raises(LlmFailed, match="章.*送信.*上限"):
+    with pytest.raises(LlmFailed, match="章.*送信.*上限") as caught:
         asyncio.run(
             uc._ask(
                 Pool(),
@@ -861,6 +861,7 @@ def test_分割不能の本文は送信前に日本語で知らせる() -> None:
                 lambda raw, final: Checked(),
             )
         )
+    assert caught.value.code == "input_too_large"
     assert not model.runs
 
 

@@ -21,7 +21,13 @@ from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from tansaku.application.ports import AgentModel, InsightStore, LlmFailed, ScopeReader
+from tansaku.application.ports import (
+    AgentModel,
+    GenerationError,
+    InsightStore,
+    LlmFailed,
+    ScopeReader,
+)
 from tansaku.application.usecases import architecture, chapter_context
 from tansaku.application.usecases import definitions as defs
 from tansaku.application.usecases import narrator_prompt as P
@@ -619,7 +625,8 @@ async def _ask(
         prompt = _prompt(rules, task, problems)
         if task.get("kind") in ("chapter", "chapter_more") and len(prompt.encode()) > PROMPT_LIMIT:
             raise LlmFailed(
-                "章の解説に必要な情報が分割後も送信サイズの上限（512,000 バイト）を超えるため、送信できませんでした。"
+                "章の解説に必要な情報が分割後も送信サイズの上限（512,000 バイト）を超えるため、送信できませんでした。",
+                code=GenerationError.INPUT_TOO_LARGE,
             )
         async with pool.sending():
             raw = await model.run(
