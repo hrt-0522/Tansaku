@@ -112,7 +112,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 
 ### ステップ 6 の並列状況
 
-[ADR 0082](../adr/0082-concurrency-status.md) に従い、`GET /api/maps/{id}/insights` の `steps` で `id` が `chapters`、`status` が `running` の間だけ、任意項目 `concurrency` を返す。本の前半と、章の先頭・続きへの送信を含む。次は合成リポジトリと偽モデルを使った API テストの応答から、この手順の 3 項目を抜き出した例。2 件の送信中に Mac のメモリが危険になった。
+[ADR 0083](../adr/0083-concurrency-status.md) に従い、`GET /api/maps/{id}/insights` の `steps` で `id` が `chapters`、`status` が `running` の間だけ、任意項目 `concurrency` を返す。本の前半と、章の先頭・続きへの送信を含む。次は合成リポジトリと偽モデルを使った API テストの応答から、この手順の 3 項目を抜き出した例。2 件の送信中に Mac のメモリが危険になった。
 
 ```json
 {"id":"chapters","status":"running","concurrency":{"running":2,"waiting":0,"limit":0,"ai_limit":32,"memory_limit":0,"memory_pressure":"critical","reason":"memory"}}

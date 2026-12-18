@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { api, type Insights } from "../api";
+import { api, ApiError, type Insights } from "../api";
 import { AiNote, InsightsBar, useInsights } from "./InsightsBar";
 
 const base: Insights = {
@@ -271,4 +271,113 @@ test("通信が途切れたら古いパートを隠し、再接続・失敗・�
   } finally {
     vi.useRealTimers();
   }
+});
+
+const secret = "CLI出力 sk-secret ソース本文 プロンプト";
+const failure: Insights = {
+  ...running, status: "failed", error: secret, failed_step: "chapters",
+  steps: running.steps?.map((s) => ["modules", "chapters"].includes(s.id)
+    ? { ...s, status: "failed", note: secret } : s),
+};
+
+test.each([
+  ["claude", "authentication", "Claude", "認証"],
+  ["codex", "authentication", "Codex", "ChatGPT"],
+  ["codex", "model_unavailable", "Codex", "モデル"],
+] as const)("%s の %s は失敗手順と設定への案内を出す", async (provider, error_code, name, hint) => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...failure, provider, error_code, retryable: false });
+  const start = vi.spyOn(api, "startInsights").mockClear();
+  const settings = vi.fn();
+  const { container } = render(<Harness onSettings={settings} />);
+  const status = await screen.findByRole("status");
+  expect(container.querySelector("summary")).toHaveTextContent("ステップ6 / 7");
+  expect(container.querySelector("summary")).toHaveTextContent("止まった手順：章ごとの説明");
+  expect(status).toHaveTextContent(name);
+  expect(status).toHaveTextContent(hint);
+  expect(status.innerHTML).not.toContain(secret);
+  expect(screen.queryByRole("button", { name: /再試行|作り直す/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "設定を開く" }));
+  expect(settings).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["claude", "network", "通信"],
+  ["codex", "idle_timeout", "110 秒"],
+  ["claude", "rate_limit", "利用上限"],
+] as const)("%s の %s はクリックしたときだけ同じ送信先で再試行する", async (provider, error_code, hint) => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...failure, provider, error_code, retryable: true });
+  const start = vi.spyOn(api, "startInsights").mockClear().mockResolvedValue(running);
+  render(<Harness />);
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent(hint);
+  expect(status.innerHTML).not.toContain(secret);
+  expect(start).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "再試行" }));
+  expect(start).toHaveBeenCalledExactlyOnceWith("m", provider);
+  expect(await screen.findByText(/解説を作っています/)).toBeVisible();
+});
+
+test.each([
+  ["input_too_large", true, "入力"],
+  ["rate_limit", false, "利用上限"],
+  ["network", false, "通信"],
+  ["unknown", false, "理由が分かりません"],
+] as const)("%s でそのまま再送できないときは再試行を出さない", async (error_code, retryable, hint) => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...failure, error_code, retryable });
+  render(<Harness />);
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent(hint);
+  expect(status.innerHTML).not.toContain(secret);
+  expect(screen.queryByRole("button", { name: /再試行|作り直す/ })).toBeNull();
+});
+
+test.each([undefined, "unknown", "未対応の原因"] as const)("旧版・不明な原因 %s は自由文を出さず従来の操作を保つ", async (error_code) => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent: false, status: "failed", error: secret, error_code });
+  render(<Harness />);
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent("解説を作れませんでした");
+  expect(status).toHaveTextContent("理由が分かりません");
+  expect(status.innerHTML).not.toContain(secret);
+  expect(screen.getByRole("button", { name: "作り直す" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "設定を開く" })).toBeEnabled();
+});
+
+test("一時制限でサーバーが案内した自動再開時刻を保つ", async () => {
+  const error = "AI の利用上限に達しました。15:00 に自動で続きを作ります（アプリを開いている間。「続きを作る」でも始められます）";
+  vi.spyOn(api, "insights").mockResolvedValue({ ...failure, error_code: "rate_limit", retryable: true, error });
+  render(<Harness />);
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent("15:00");
+  expect(status).toHaveTextContent("自動");
+  expect(status.innerHTML).not.toContain(secret);
+});
+
+test("手順が特定できないときは複数の失敗から推定しない", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...failure, failed_step: null, error_code: "unknown", retryable: false });
+  render(<Harness />);
+  expect(await screen.findByText("手順を見る")).toBeVisible();
+  expect(screen.queryByText(/止まった手順/)).toBeNull();
+});
+
+test("再試行前に認証が失われたら例外文を伏せて設定に案内する", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...failure, error_code: "network", retryable: true });
+  const start = vi.spyOn(api, "startInsights").mockClear().mockRejectedValue(new ApiError(409, "no_credential", secret));
+  render(<Harness />);
+  await userEvent.click(await screen.findByRole("button", { name: "再試行" }));
+  expect(await screen.findByRole("button", { name: "設定を開く" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "再試行" })).toBeNull();
+  expect(screen.getByRole("status").innerHTML).not.toContain(secret);
+  expect(start).toHaveBeenCalledOnce();
+});
+
+test("再試行の受付が失敗して状態が途中に戻っても例外本文を表示しない", async () => {
+  vi.spyOn(api, "insights")
+    .mockResolvedValueOnce({ ...failure, error_code: "network", retryable: true })
+    .mockResolvedValue({ ...running, status: "partial" });
+  vi.spyOn(api, "startInsights").mockRejectedValueOnce(new Error(secret));
+  render(<Harness />);
+  await userEvent.click(await screen.findByRole("button", { name: "再試行" }));
+  expect(await screen.findByRole("button", { name: "続きを作る" })).toBeEnabled();
+  expect(screen.getByRole("status").innerHTML).not.toContain(secret);
 });

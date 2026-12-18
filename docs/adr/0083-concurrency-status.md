@@ -1,8 +1,8 @@
 ---
-title: ADR 0082：章の解説中に送信数と並列上限の理由を返す
+title: ADR 0083：章の解説中に送信数と並列上限の理由を返す
 status: accepted
 date: 2026-12-18
-kicker: ADR 0082
+kicker: ADR 0083
 lead: ジョブの Pool が把握している送信と待機の状態を、手順の進捗に添える。
 meta: 2026-12-18・Issue #323
 ---
