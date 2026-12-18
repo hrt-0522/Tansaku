@@ -38,7 +38,7 @@ from openai_codex.generated.v2_all import (
 )
 from openai_codex.models import Notification
 
-from tansaku.application.ports import LlmBusy, LlmFailed, ToolSpec
+from tansaku.application.ports import GenerationError, LlmBusy, LlmFailed, ToolSpec
 
 VERSION = "0.178.0"
 SYSTEM_CONFIG = Path("/etc/codex/config.toml")
@@ -204,10 +204,10 @@ def _session(
                         or not webbrowser.open(flow.auth_url)
                         or not client.wait_for_login_completed(flow.login_id).success
                     ):
-                        raise LlmFailed(LOGIN)
+                        raise LlmFailed(LOGIN, code=GenerationError.AUTHENTICATION)
                     account = client.account_read({"refreshToken": False}).account
                 if account is None or account.root.type != "chatgpt":
-                    raise LlmFailed(LOGIN)
+                    raise LlmFailed(LOGIN, code=GenerationError.AUTHENTICATION)
                 if SYSTEM_CONFIG.exists():
                     raise LlmFailed(UNSUPPORTED)
                 if rejected.is_set():
@@ -244,7 +244,7 @@ def status(home: Path, *, login: bool = False) -> dict[str, Any]:
 def _dump(value: Any) -> str:
     text = json.dumps(value, ensure_ascii=False, allow_nan=False)
     if len(text.encode()) > LIMIT:
-        raise LlmFailed(FAIL)
+        raise LlmFailed(FAIL, code=GenerationError.INPUT_TOO_LARGE)
     return text
 
 
@@ -329,7 +329,8 @@ def _watch(client: CodexClient) -> Iterator[Callable[[], None]]:
         worker.join()
         if expired:
             raise _IdleTimeout(
-                "Codex から 110 秒間応答がなかったため、処理を終了しました。もう一度お試しください。"
+                "Codex から 110 秒間応答がなかったため、処理を終了しました。もう一度お試しください。",
+                code=GenerationError.IDLE_TIMEOUT,
             ) from None
 
 
@@ -356,10 +357,17 @@ def _responded(payload: object) -> bool:
 class _Busy(LlmBusy):
     """アダプターが安全な文で作ったものだけを通す。"""
 
-    def __init__(self, *, exhausted: bool = False, resets_at: int | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        exhausted: bool = False,
+        resets_at: int | None = None,
+        code: GenerationError = GenerationError.RATE_LIMIT,
+    ) -> None:
         super().__init__(
             "Codex が混み合っているか、利用の上限に達しました",
             exhausted=exhausted,
+            code=code,
             resets_at=resets_at,
         )
 
@@ -374,7 +382,19 @@ def _failure(info: CodexErrorInfo | None, client: CodexClient | None = None) -> 
     if value == CodexErrorInfoValue.rate_limit_exceeded:
         return _Busy(resets_at=at)
     if value == CodexErrorInfoValue.server_overloaded:
-        return _Busy()
+        return _Busy(code=GenerationError.UNKNOWN)
+    if isinstance(value, CodexErrorInfoValue):
+        code = {
+            CodexErrorInfoValue.unauthorized: GenerationError.AUTHENTICATION,
+            CodexErrorInfoValue.model_not_found: GenerationError.MODEL_UNAVAILABLE,
+            CodexErrorInfoValue.context_window_exceeded: GenerationError.INPUT_TOO_LARGE,
+            CodexErrorInfoValue.session_budget_exceeded: GenerationError.RATE_LIMIT,
+            CodexErrorInfoValue.api_key_spend_limit_exceeded: GenerationError.RATE_LIMIT,
+            CodexErrorInfoValue.project_spend_limit_exceeded: GenerationError.RATE_LIMIT,
+            CodexErrorInfoValue.organization_spend_limit_exceeded: GenerationError.RATE_LIMIT,
+            CodexErrorInfoValue.gateway_spend_limit_exceeded: GenerationError.RATE_LIMIT,
+        }.get(value, GenerationError.UNKNOWN)
+        return LlmFailed(FAIL, code=code)
     status = None
     if isinstance(value, HttpConnectionFailedCodexErrorInfo):
         status = value.http_connection_failed.http_status_code
@@ -386,7 +406,22 @@ def _failure(info: CodexErrorInfo | None, client: CodexClient | None = None) -> 
         status = value.response_too_many_failed_attempts.http_status_code
     if status == 429:
         return _Busy(resets_at=at)
-    return _Busy() if status in (503, 529) else LlmFailed(FAIL)
+    if status in (503, 529):
+        return _Busy(code=GenerationError.UNKNOWN)
+    if status == 401:
+        return LlmFailed(FAIL, code=GenerationError.AUTHENTICATION)
+    if status == 413:
+        return LlmFailed(FAIL, code=GenerationError.INPUT_TOO_LARGE)
+    if status is None and isinstance(
+        value,
+        (
+            HttpConnectionFailedCodexErrorInfo,
+            ResponseStreamConnectionFailedCodexErrorInfo,
+            ResponseStreamDisconnectedCodexErrorInfo,
+        ),
+    ):
+        return LlmFailed(FAIL, code=GenerationError.NETWORK)
+    return LlmFailed(FAIL)
 
 
 def _rpc_failure(exc: JsonRpcError) -> LlmFailed:
@@ -397,8 +432,8 @@ def _rpc_failure(exc: JsonRpcError) -> LlmFailed:
     if isinstance(data, dict):
         data = data.get("codexErrorInfo", data.get("codex_error_info", data.get("errorInfo")))
     if data == "server_overloaded":
-        return _Busy()
-    if data in ("serverOverloaded", "rateLimitExceeded", "usageLimitExceeded"):
+        return _Busy(code=GenerationError.UNKNOWN)
+    if isinstance(data, str) and data in CodexErrorInfoValue:
         return _failure(CodexErrorInfo.model_validate(data))
     return LlmFailed(FAIL)
 
@@ -496,6 +531,10 @@ class CodexModel:
             raise _rpc_failure(exc) from None
         except (_IdleTimeout, _Busy):
             raise
+        except LlmFailed as exc:
+            raise LlmFailed(FAIL, code=exc.code) from None
+        except ConnectionError:
+            raise LlmFailed(FAIL, code=GenerationError.NETWORK) from None
         except Exception:  # noqa: BLE001 SDK 例外の文・子の標準エラーは公開しない
             raise LlmFailed(FAIL) from None
 
@@ -547,7 +586,7 @@ class CodexModel:
             thread = Thread(client, started.thread.id)
             for _ in range(min(max_turns, 16)):
                 if remaining < 0:
-                    break
+                    raise LlmFailed(FAIL, code=GenerationError.INPUT_TOO_LARGE)
                 answer = json.loads(_turn(thread, prompt, shape, client))
                 Draft202012Validator(shape).validate(answer)
                 data = dict(answer["result"])

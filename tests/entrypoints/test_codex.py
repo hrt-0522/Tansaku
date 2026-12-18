@@ -267,6 +267,7 @@ def test_通知待ちで止まったSDKを解放する(
         else:
             asyncio.run(model.ask(system="", prompt="質問", tools=[spec], env={}))
     assert "秘密" not in str(caught.value)
+    assert caught.value.code == "idle_timeout"
     assert (home / str(turn)).exists()
     assert not (home / "wait-finished").exists()
 
@@ -459,3 +460,59 @@ def test_過負荷に別の利用枠の時刻を付けない(home: Path) -> None
     with pytest.raises(LlmBusy) as caught:
         asyncio.run(explain(codex.CodexModel(home)))
     assert caught.value.resets_at is None
+
+
+@pytest.mark.parametrize(
+    ("info", "code", "retryable"),
+    [
+        ("modelNotFound", "model_unavailable", False),
+        ("usageLimitExceeded", "rate_limit", True),
+        ("other", "unknown", False),
+        ("unauthorized", "authentication", False),
+        ("contextWindowExceeded", "input_too_large", False),
+        (None, "idle_timeout", True),
+        ({"responseStreamDisconnected": {"httpStatusCode": None}}, "network", True),
+        (RuntimeError("秘密 sk-credential def source(): prompt CLI"), "unknown", False),
+    ],
+)
+def test_codexの解説失敗API(
+    home: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    info: object,
+    code: str,
+    retryable: bool,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from tansaku.entrypoints.server.app import create_app
+
+    if isinstance(info, RuntimeError):
+
+        def fail(*args: Any) -> None:
+            raise info
+
+        monkeypatch.setattr(codex.CodexModel, "_run", fail)
+    elif info is None:
+        monkeypatch.setattr(codex, "IDLE_SECONDS", 0.2)
+        (home / "block1").touch()
+    else:
+        (home / "failure").write_text(json.dumps(["completed", info]))
+    c = TestClient(create_app(cache_dir=home.parent))
+    c.put("/api/settings/provider", json={"provider": "codex"})
+    sample = str(Path(__file__).parents[1] / "fixtures" / "sample_repo")
+    mid = c.post("/api/maps", json={"source": sample}).json()["id"]
+    url = f"/api/maps/{mid}/insights"
+    c.put(url + "/consent", json={"allow": False, "provider": "codex"})
+    jobs = c.app.state.insight_jobs  # type: ignore[attr-defined]
+    jobs.wait()
+    jobs.cancel_resume(mid)
+    response = c.get(url)
+    body = response.json()
+    assert body["status"] == "failed" and isinstance(body["error"], str)
+    assert (body["failed_step"], body["error_code"], body["retryable"]) == (
+        "modules",
+        code,
+        retryable,
+    )
+    assert "秘密" not in response.text + caplog.text

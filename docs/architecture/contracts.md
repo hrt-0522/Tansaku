@@ -19,6 +19,7 @@ meta:
 | GraphStore（置き場） | 地図を残す・読む。入口から流れをたどる。届かない関数を出す。決まった問い合わせを走らせる | DuckDB | [0011](../adr/0011-duckdb-graph-store.md) |
 | CredentialStore（認証の置き場） | LLM の認証を入れる・読む・消す。値を文やログに出さない。使えなければ `CredentialStoreUnavailable` | OS のキーチェーン（keyring）。テストはメモリの偽物 | [0034](../adr/0034-llm-credentials.md) |
 | LlmPort（LLM） | 決めた形（JSON のスキーマ）で答えを返す。答えの形を確かめるのは呼ぶ側 | Claude Agent SDK | [0016](../adr/0016-local-distribution-and-llm-auth.md) |
+| AgentModel（解説生成） | 失敗時は `LlmFailed.code` に確認できた原因を載せる。混雑制御・自動再開の対象は `LlmBusy` で知らせる | Claude Agent SDK・Codex | [0081](../adr/0081-generation-error-codes.md) |
 | ChatModel（チャットの LLM） | 渡した道具（`ToolSpec`。地図への問い合わせ）だけを使って答えの文を返す。認証は `env` で受け、子のプロセスにだけ渡す。答えられなければ `LlmFailed` | Claude Agent SDK（`adapters/llm/agent_sdk.py`）。テストは偽物 | [0035](../adr/0035-chat-from-map.md)・[0040](../adr/0040-agent-sdk-without-builtin-tools.md) |
 
 ## 口を通るもの
