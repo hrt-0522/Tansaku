@@ -24,6 +24,7 @@ from tansaku.adapters.source.workspace import (
 from tansaku.application.ports import FetchFailed, GitUnavailable, Origin, Workspace
 from tansaku.domain.intake import MAX_FILE_BYTES, LocalSpec, Spec
 from tansaku.languages.python.layout import PROJECT_MARKERS, SKIP_DIRS
+from tansaku.languages.typescript import source as typescript_source
 
 
 def _skipped(rel: Path) -> bool:
@@ -31,13 +32,13 @@ def _skipped(rel: Path) -> bool:
 
 
 def _read_files(root: Path) -> Iterator[Path]:
-    """読む役が開くファイル（.py とプロジェクトの印）。読まないフォルダは外す。"""
+    """読む役が開くファイル（Python・TypeScript とプロジェクトの印）。読まないフォルダは外す。"""
     names = set(PROJECT_MARKERS)
     for p in root.rglob("*"):
-        if not p.is_file() or not (p.suffix == ".py" or p.name in names):
+        if not p.is_file() or not (p.suffix == ".py" or typescript_source(p) or p.name in names):
             continue
         rel = p.relative_to(root)
-        if not _skipped(rel):
+        if not _skipped(rel) and not p.is_symlink():
             yield rel
 
 

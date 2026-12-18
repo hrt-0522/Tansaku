@@ -182,3 +182,16 @@ test("呼ぶ先は「行の番号｜名前」にそろえ、外のライブラ�
   expect(within(callees[1]).getByTitle("外のライブラリ（builtins.len）")).toHaveTextContent("外");
   expect(within(side).queryByText("外のライブラリ")).not.toBeInTheDocument();
 });
+
+test("new の直後に呼ぶ TS のメソッドから定義へ移る", async () => {
+  const go = vi.fn();
+  const file = "app.tsx";
+  vi.mocked(api.source).mockResolvedValue({ file, start: 1, end: 1, total: 1, lines: ["new View().render()"] });
+  vi.mocked(api.outline).mockResolvedValue({
+    file, module: "ts:app.tsx", defs: [],
+    calls: [{ line: 1, src: "ts:app.tsx", raw: "new View().render", dst: "ts:view.ts.View.render", status: "resolved", reason: null, kind: "calls", target: null, origin: "program", dst_file: "view.ts", dst_line: 3 }],
+  });
+  render(<CodeView mapId="m" file={file} onGo={go} />);
+  await userEvent.click(await screen.findByRole("link", { name: "render" }));
+  expect(go).toHaveBeenCalledWith("view.ts", 3);
+});

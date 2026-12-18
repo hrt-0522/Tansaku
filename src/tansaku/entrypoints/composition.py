@@ -21,7 +21,7 @@ from tansaku.adapters.frameworks.builtin import (
     PytestAdapter,
     ScriptAdapter,
 )
-from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
+from tansaku.adapters.parsing.repository import RepositoryParser
 from tansaku.adapters.source.git import GitRemoteSource
 from tansaku.adapters.source.local import LocalCopySource, LocalSnapshot
 from tansaku.adapters.source.workspace import Lease, locked, retire
@@ -58,11 +58,11 @@ def index(root: Path, cache_dir: Path | None = None) -> CodeMap:
     """
     frameworks = default_frameworks(root)
     if cache_dir is None:
-        return index_repository(root, TreeSitterParser(), frameworks)
+        return index_repository(root, RepositoryParser(), frameworks)
     cache_dir.mkdir(parents=True, exist_ok=True)
     store = DuckDbGraphStore(cache_dir / "maps.duckdb")
     try:
-        return index_cached(root, TreeSitterParser(), frameworks, store, LocalSnapshot())
+        return index_cached(root, RepositoryParser(), frameworks, store, LocalSnapshot())
     finally:
         store.close()
 
@@ -90,12 +90,12 @@ def index_workspace(ws: Workspace, cache_dir: Path | None = None) -> CodeMap:
     """ワークスペースの地図を作る。鍵のリポジトリは出どころ（URL か元のパス）にする。"""
     frameworks = default_frameworks(ws.root)
     if cache_dir is None:
-        return index_repository(ws.root, TreeSitterParser(), frameworks)
+        return index_repository(ws.root, RepositoryParser(), frameworks)
     cache_dir.mkdir(parents=True, exist_ok=True)
     store = DuckDbGraphStore(cache_dir / "maps.duckdb")
     try:
         return index_cached(
-            ws.root, TreeSitterParser(), frameworks, store, LocalSnapshot(), ws.repo
+            ws.root, RepositoryParser(), frameworks, store, LocalSnapshot(), ws.repo
         )
     finally:
         store.close()
@@ -170,11 +170,11 @@ def index_and_remember(
     """ワークスペースの地図を作り（同じ中身なら使い回し）、開いた地図の記録も残す。"""
     frameworks = default_frameworks(ws.root)
     if data is None:
-        return index_repository(ws.root, TreeSitterParser(), frameworks), None
+        return index_repository(ws.root, RepositoryParser(), frameworks), None
     store = _store(data)
     try:
         code_map, key = index_with_key(
-            ws.root, TreeSitterParser(), frameworks, store, LocalSnapshot(), ws.repo
+            ws.root, RepositoryParser(), frameworks, store, LocalSnapshot(), ws.repo
         )
         rec = SourceRecord(
             id=record_id,

@@ -59,8 +59,8 @@ export const GLOSSARY: Record<TermKey, { word: string; short: string; long: stri
   },
   module: {
     word: "モジュール",
-    short: "1 つの .py ファイル",
-    long: "Python では、1 つの .py ファイルが 1 つのモジュールです。app/api/users.py なら app.api.users という名前になります。",
+    short: "1 つのソースファイル",
+    long: "TypeScript では .ts や .tsx、Python では .py のファイルが 1 つのモジュールです。app/api/users.py なら app.api.users という名前になります。",
   },
   layer: {
     word: "層",
