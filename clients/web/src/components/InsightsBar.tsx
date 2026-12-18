@@ -8,32 +8,32 @@ const POLL_MS = 3000;
 export type InsightsState = { data?: Insights; error?: string; set: (d: Insights) => void; reload: () => void };
 
 export function useInsights(mapId: string, enabled = true): InsightsState {
-  const [data, setData] = useState<Insights>();
-  const [error, setError] = useState<string>();
+  const [result, setResult] = useState<{ mapId: string; data?: Insights; error?: string }>();
+  const { data, error } = result?.mapId === mapId ? result : {};
+  const set = useCallback((data: Insights) => setResult({ mapId, data }), [mapId]);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
     api.insights(mapId).then(
-      (d) => {
+      (d) => { if (alive) set(d); },
+      (e: Error) => {
         if (!alive) return;
-        setData(d);
-        setError(undefined);
+        setResult((prev) => ({ mapId, data: prev?.mapId === mapId ? prev.data : undefined, error: e.message }));
       },
-      (e: Error) => alive && setError(e.message),
     );
     return () => {
       alive = false;
     };
-  }, [mapId, tick, enabled]);
-  // 作っている間だけ、数秒おきに読み直す。
+  }, [mapId, tick, enabled, set]);
+  // 通信失敗が続いても、実行中は応答ごとに次の取得を予約する。
   useEffect(() => {
     if (!enabled || data?.status !== "running") return;
     const t = setTimeout(reload, POLL_MS);
     return () => clearTimeout(t);
-  }, [data, reload, enabled]);
-  return { data, error, set: setData, reload };
+  }, [result, data, reload, enabled]);
+  return { data, error, set, reload };
 }
 
 const MARK: Record<InsightStep["status"], string> = { done: "済", running: "実行中", waiting: "待ち", failed: "失敗" };
@@ -60,8 +60,24 @@ function StepProgress({ step, number }: { step: InsightStep; number: number }) {
   );
 }
 
+function ChapterParts({ step }: { step: InsightStep }) {
+  if (step.id !== "chapters" || step.status !== "running") return null;
+  return step.active_chapters?.filter((ch) => ch.total > 1).map(({ id, title, done, total }) => {
+    const count = `${done} / ${total} パート完了`;
+    return (
+      <span key={id} className="chapter-parts">
+        <span>処理中：<b>{title}</b>（{id}）</span>
+        <span className="step-progress">
+          <progress aria-label={`${title}（${id}）のパート進捗`} aria-valuetext={count} value={done} max={total} />
+          <span>{count}</span>
+        </span>
+      </span>
+    );
+  });
+}
+
 // 裏の仕事の手順（Issue #129）。並びと文はサーバーのプログラムが決め、ここはそのまま出す。
-export function InsightSteps({ steps }: { steps?: InsightStep[] }) {
+export function InsightSteps({ steps, showParts }: { steps?: InsightStep[]; showParts: boolean }) {
   if (!steps?.length) return null;
   const now = steps.find((s) => s.status === "failed") ?? steps.find((s) => s.status === "running");
   const number = now ? steps.indexOf(now) + 1 : 0;
@@ -73,6 +89,7 @@ export function InsightSteps({ steps }: { steps?: InsightStep[] }) {
             <strong>ステップ{number} / {steps.length}</strong>{" "}
             <span>{now.status === "failed" ? "止まった手順" : "いまの手順"}：{now.label}</span>
             <StepProgress step={now} number={number} />
+            {showParts && <ChapterParts step={now} />}
           </>
         ) : "手順を見る"}
       </summary>
@@ -185,7 +202,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
           <progress aria-label="解説全体の進捗" max={known ? total : undefined} value={known ? done : undefined} />
           {known && <span>{done} / {total}</span>}
         </div>
-        <InsightSteps key="steps" steps={d.steps} />
+        <InsightSteps key="steps" steps={d.steps} showParts={state.error === undefined} />
       </div>
     );
   }
@@ -199,7 +216,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
           </button>
           {settings}
         </div>
-        <InsightSteps key="steps" steps={d.steps} />
+        <InsightSteps key="steps" steps={d.steps} showParts={false} />
       </div>
     );
   }

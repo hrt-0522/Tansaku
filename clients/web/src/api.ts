@@ -204,6 +204,7 @@ export type InsightStep = {
   note: string | null;
   done: number | null;
   total: number | null;
+  active_chapters?: { id: string; title: string; done: number; total: number }[];
 };
 export type Insights = {
   provider?: Provider;

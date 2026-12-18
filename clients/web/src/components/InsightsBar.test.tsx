@@ -203,3 +203,72 @@ test("全体の進捗も手順も届かないときは全体だけを不定表�
   expect(bar).not.toHaveAttribute("value");
   expect(container.querySelector("details")).toBeNull();
 });
+
+const long = { id: "f2", title: "注文の登録", done: 7, total: 18 };
+const short = { id: "f3", title: "一覧", done: 0, total: 1 };
+
+function withParts(...active_chapters: (typeof long)[]): Insights {
+  return {
+    ...running,
+    steps: running.steps?.map((step) =>
+      step.id === "chapters" ? { ...step, done: 114 - active_chapters.length, active_chapters } : step,
+    ),
+  };
+}
+
+test("章数を保ち、並行する同名の章を ID で区別し、順序が変わっても各バーを更新する", () => {
+  const other = { ...long, id: "f4", done: 0, total: 5 };
+  const bar = (data: Insights) => <InsightsBar mapId="m" state={{ data, set: vi.fn(), reload: vi.fn() }} onSettings={vi.fn()} />;
+  const { container, rerender } = render(bar(withParts(long)));
+  const summary = container.querySelector("summary")!;
+  expect(summary).toHaveTextContent("113 / 114 章");
+  expect(summary).toHaveTextContent("7 / 18 パート完了");
+  rerender(bar(withParts(long, other, short)));
+  expect(summary).not.toHaveTextContent("一覧");
+  const first = screen.getByRole("progressbar", { name: /注文の登録.*f2.*パート/ });
+  expect(first).toMatchObject({ value: 7, max: 18 });
+  expect(first).toHaveAttribute("aria-valuetext", "7 / 18 パート完了");
+  expect(screen.getByRole("progressbar", { name: /注文の登録.*f4.*パート/ })).toMatchObject({ value: 0, max: 5 });
+  summary.click();
+  rerender(bar(withParts(other, { ...long, done: 10 })));
+  expect(screen.getByRole("progressbar", { name: /注文の登録.*f2.*パート/ })).toBe(first);
+  expect(first).toHaveProperty("value", 10);
+  expect(container.querySelector("details")).toHaveAttribute("open");
+  const stopped = withParts(long);
+  const failedStep = stopped.steps?.map((s) => s.id === "chapters" ? { ...s, status: "failed" as const } : s);
+  for (const data of [withParts(short), running, withParts(), { ...stopped, steps: failedStep }]) {
+    rerender(bar(withParts(long)));
+    rerender(bar(data));
+    expect(screen.queryByText(/パート完了/)).not.toBeInTheDocument();
+  }
+});
+
+test("通信が途切れたら古いパートを隠し、再接続・失敗・次の実行では最新の応答だけを使う", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(api, "insights")
+      .mockResolvedValueOnce(withParts(long))
+      .mockRejectedValueOnce(new Error("切断"))
+      .mockRejectedValueOnce(new Error("切断"))
+      .mockResolvedValueOnce(withParts({ ...long, done: 12 }))
+      .mockResolvedValueOnce({ ...withParts(long), status: "failed" })
+      .mockResolvedValue({ ...running, status: "done" });
+    vi.spyOn(api, "startInsights").mockResolvedValue(withParts({ ...long, done: 0 }));
+    await act(async () => render(<Harness />));
+    const poll = () => act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText("7 / 18 パート完了")).toBeVisible();
+    await poll();
+    expect(screen.queryByText(/注文の登録/)).toBeNull();
+    await poll();
+    await poll();
+    expect(screen.getByText("12 / 18 パート完了")).toBeVisible();
+    await poll();
+    expect(screen.queryByText(/パート完了/)).toBeNull();
+    await act(async () => screen.getByRole("button", { name: "作り直す" }).click());
+    expect(screen.getByText("0 / 18 パート完了")).toBeVisible();
+    await poll();
+    expect(screen.queryByText(/パート完了/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
