@@ -123,16 +123,22 @@ _BUILTINS = frozenset(dir(builtins))  # Python に最初から入っている名
 
 def known_for(pack: dict[str, Any], known: set[str], scopes: ScopeReader | None = None) -> N.Known:
     """文に書いてよい名前：地図の名前・Python の組み込みの名前と、この頼みで渡したソース・README に出てくるもの。"""
-    names = N.Known(known | _BUILTINS, "\n".join(_sources(pack)))
+    sources = _sources(pack)
+    names = N.Known(known | _BUILTINS, "\n".join(sources))
+    masked: dict[str, str] = {}
     if scopes is not None:
         for item in pack.get("steps", []):
             source = item.get("source")
-            if (
-                source
-                and re.search(r"\b_\b", source)
-                and scopes.binds_local(_LINE_NO.sub("", source), "_")
-            ):
+            if not source:
+                continue
+            plain = _LINE_NO.sub("", source)
+            if re.search(r"\b_\b", plain) and scopes.binds_local(plain, "_"):
                 names.underscore_steps.add(item["step"])
+            if "headers" in plain or "Headers" in plain:
+                keys, masked[source] = scopes.http_headers(plain)
+                names.headers_by_step[item["step"]] = {key.lower() for key in keys}
+    if masked:
+        names.name_blob = "\n".join(masked.get(text, text) for text in sources)
     return names
 
 

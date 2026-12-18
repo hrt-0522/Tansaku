@@ -147,11 +147,13 @@ class Known(set[str]):
         super().__init__(base)
         self.blob = blob
         self.underscore_steps: set[int] = set()
+        self.headers_by_step: dict[int, set[str]] = {}
+        self.name_blob = blob
 
     def __contains__(self, name: object) -> bool:
         if set.__contains__(self, name):
             return True
-        return isinstance(name, str) and len(name) >= 2 and name in self.blob
+        return isinstance(name, str) and len(name) >= 2 and name in self.name_blob
 
 
 _FENCE = re.compile(r"```[^\n`]*\n(.*?)\n?```", re.DOTALL)
@@ -202,9 +204,15 @@ class _Checker:
                 lambda m: "" if foreign_code(m.group(0), blob) else m.group(0), v
             ).strip()
         local = None
+        headers = None
         if step is not None and isinstance(self.known, Known):
             local = step in self.known.underscore_steps
-        for name in unknown_terms(_FENCE.sub("", v), self.known, local_underscore=local):
+            if self.known.headers_by_step:
+                # 別のステップのハイフン付きヘッダー名も検査するが、根拠は共有しない。
+                headers = self.known.headers_by_step.get(step, set())
+        for name in unknown_terms(
+            _FENCE.sub("", v), self.known, local_underscore=local, local_headers=headers
+        ):
             if name not in self.unverified:
                 self.unverified.append(name)
                 self.soft.append(f"{where}：本当には無い名前を書いている：{name}")
