@@ -503,8 +503,12 @@ def test_並行する章のパート進捗と中断後の再開(
         assert body["steps"][5]["done"] == (3 if resumed else 1)
 
 
+@pytest.mark.parametrize("invalid", [{}, {"steps": []}], ids=["missing", "empty"])
 def test_分割章の検証失敗後に再起動して不足分だけを解説する(
-    tmp_path: Path, secrets: MemoryCredentialStore, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    monkeypatch: pytest.MonkeyPatch,
+    invalid: dict[str, Any],
 ) -> None:
     import json
 
@@ -527,7 +531,7 @@ def test_分割章の検証失敗後に再起動して不足分だけを解説�
             self.sent.append((task["kind"], task.get("chapter", ""), part, task.get("asked", [])))
             answer = await super().run(**kw)
             if self.phase == "初回" and part == 2:
-                return {}  # 必須の steps がなく、再試行しても保存できない
+                return invalid
             for step in answer.get("steps", []):
                 step["what"] = f"{self.phase}の解説その{step['step']}です。"
             return answer
@@ -583,3 +587,86 @@ def test_分割章の検証失敗後に再起動して不足分だけを解説�
         restored = [f"再開の解説その{i}です。" for i in range(7, 13)]
         assert explanations(c, long_url) == saved[:6] + restored + saved[12:]
         assert explanations(c, short_url) == [saved[0]]
+
+
+@pytest.mark.parametrize("part,cached", [(1, False), (2, False), (1, True), (2, True)])
+def test_空の章パートは再起動後も不足分として扱う(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    monkeypatch: pytest.MonkeyPatch,
+    part: int,
+    cached: bool,
+) -> None:
+    import json
+
+    import duckdb
+
+    from tansaku.application.usecases import narrator
+    from tansaku.application.usecases.insight import TASK_MARK
+
+    monkeypatch.setattr(narrator, "MAX_ASKED", 6)
+    repo = Path(SAMPLE).parent / "chapter_parts"
+    kind = "chapter" if part == 1 else "chapter_more"
+    asked = list(range(1, 7)) if part == 1 else list(range(7, 13))
+
+    class Model(FakeArchitect):
+        def __init__(self, empty: bool) -> None:
+            super().__init__()
+            self.empty = empty
+            self.sent: list[list[int]] = []
+
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(TASK_MARK, 1)[1])
+            answer = await super().run(**kw)
+            if task.get("chapter") == "GET /long":
+                self.sent.append(task["asked"])
+                if self.empty and task["asked"] == asked:
+                    answer["steps"] = []
+            return answer
+
+    first = Model(empty=not cached)
+    with _client(tmp_path, secrets, first) as c:
+        mid = c.post("/api/maps", json={"source": str(repo)}).json()["id"]
+        url = f"/api/maps/{mid}/insights"
+        course = f"/api/maps/{mid}/course"
+        chapters = c.get(course).json()["chapters"]
+        ch = next(ch for ch in chapters if ch["title"] == "GET /long")
+        chapter_url = f"{course}/{ch['id']}"
+        assert c.put(url + "/consent", json={"allow": False}).is_success
+        _wait(c)
+        assert first.sent.count(asked) == (1 if cached else 2)
+
+    # 旧版の保存結果を再現する。実際の鍵・指紋と先頭の導入はそのまま残す。
+    with duckdb.connect(str(tmp_path / "maps.duckdb")) as db:
+        suffix = f"chapter:{ch['entry']}" + ("" if part == 1 else f"#{part}")
+        rows = db.execute(
+            "SELECT key, payload FROM insights WHERE kind = ? AND ends_with(key, ?)",
+            [kind, suffix],
+        ).fetchall()
+        if cached:
+            ((key, raw),) = rows
+            payload = json.loads(raw)
+            assert [s["step"] for s in payload["steps"]] == asked
+            payload["steps"] = []
+            db.execute(
+                "UPDATE insights SET payload = ? WHERE kind = ? AND key = ?",
+                [json.dumps(payload), kind, key],
+            )
+        else:
+            assert rows == []
+
+    resumed = Model(empty=False)
+    with _client(tmp_path, secrets, resumed) as c:
+        body = c.get(url).json()
+        assert body["status"] == "partial"
+        assert body["chapters"] == {"done": 2, "total": 3}
+        if cached:
+            chapter = c.get(chapter_url).json()
+            assert chapter["ai"]["intro"] == "注文を受け付ける機能です。"
+            assert [s["order"] for s in chapter["steps"] if not s.get("ai")] == asked
+        assert c.post(url).is_success
+        _wait(c)
+        assert resumed.calls == 1
+        assert resumed.sent == [asked]
+        assert c.get(url).json()["status"] == "done"
+        assert all(s.get("ai") for s in c.get(chapter_url).json()["steps"])

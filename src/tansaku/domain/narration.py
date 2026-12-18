@@ -270,6 +270,20 @@ def check_more(raw: Any, asked: Sequence[int], known: set[str], *, final: bool) 
     return _check_steps(raw, MORE_SPEC, asked, known, final=final)
 
 
+def has_explanation(payload: dict[str, Any], asked: Sequence[int]) -> bool:
+    """検査済みの回答や保存済みの文に、今回頼んだステップの解説が残っているか。"""
+    steps = payload.get("steps")
+    return isinstance(steps, list) and any(
+        isinstance(s, dict)
+        and s.get("step") in asked
+        and isinstance(s.get("what"), str)
+        and s["what"].strip()
+        and isinstance(s.get("summary"), str)
+        and s["summary"].strip()
+        for s in steps
+    )
+
+
 def _check_steps(
     raw: Any, spec: Obj, asked: Sequence[int], known: set[str], *, final: bool
 ) -> Checked:
@@ -288,6 +302,9 @@ def _check_steps(
         got.value["steps"] = sorted(
             {s["step"]: s for s in got.value["steps"]}.values(), key=lambda s: s["step"]
         )
+        # 最終回は一部だけでも残すが、対象があるのに全件落ちた回は保存しない。
+        if asked and not has_explanation(got.value, asked):
+            return Checked(None, got.problems, got.unverified)
     return got
 
 

@@ -17,7 +17,7 @@ import json
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -510,9 +510,21 @@ def _get(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any
     return got
 
 
-def _keep(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
-    """_get と同じ。前の指紋で見つけたら、新しい指紋で残し直す（次からは速く見つかる）。"""
+def _reusable(
+    store: InsightStore, kind: str, key: str, digest: str, asked: Sequence[int]
+) -> dict[str, Any] | None:
+    """完了数と再開に共通の判定。旧版で保存した空のパートも表示用には残す。"""
     got = _get(store, kind, key, digest)
+    if got is not None and asked and not N.has_explanation(got, asked):
+        return None
+    return got
+
+
+def _keep(
+    store: InsightStore, kind: str, key: str, digest: str, asked: Sequence[int]
+) -> dict[str, Any] | None:
+    """再利用できる文を前の指紋で見つけたら、新しい指紋で残し直す。"""
+    got = _reusable(store, kind, key, digest, asked)
     if got is not None and store.get(kind, key, digest) is None:
         store.put(kind, key, digest, got)
     return got
@@ -745,7 +757,7 @@ async def narrate(
     jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
     digest = _digest(book, read is not None)
-    if _keep(store, "book", _key(repo, "book"), digest) is not None:
+    if _keep(store, "book", _key(repo, "book"), digest, ()) is not None:
         stats["reused"] += 1
         plan["reused"] += 1
         done()
@@ -782,7 +794,7 @@ async def narrate(
         pack = packs[0]
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
-        kept = _keep(store, "chapter", key, digest)
+        kept = _keep(store, "chapter", key, digest, pack["asked"])
         if kept is not None and "title" not in kept:
             # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
             _labeler(pack)(kept)
@@ -812,7 +824,7 @@ async def narrate(
             more_key = _more_key(repo, ch.entry, more["part"])
             keep_more.add(more_key)
             more_digest = _digest(more, read is not None)
-            if _keep(store, "chapter_more", more_key, more_digest) is not None:
+            if _keep(store, "chapter_more", more_key, more_digest, more["asked"]) is not None:
                 continue
             want = more["asked"]
             k = known_for(more, known)
@@ -875,18 +887,14 @@ def written(
     地図はソースを読み直すたびに作り直すので、同じ地図なら中身も同じ。
     """
     wanted = _wanted(code_map, repo, read, scopes)
-    done = sum(
-        1
-        for parts in wanted
-        if all(_get(store, kind, key, digest) is not None for kind, key, digest in parts)
-    )
+    done = sum(1 for parts in wanted if all(_reusable(store, *part) is not None for part in parts))
     return {"done": done, "total": len(wanted)}
 
 
 _WANTED_MAX = 8
-# 1 つが本の前半か機能の章 1 つ。中は（種類, 鍵, 指紋）で、全部そろえばできた数に入れる。
+# 1 つが本の前半か機能の章 1 つ。中は（種類, 鍵, 指紋, 対象の番号）で、全部そろえばできた数に入れる。
 # 長い章は続きも入る（Issue #261）。頼むものが無い章は空
-_Wanted = list[list[tuple[str, str, str]]]
+_Wanted = list[list[tuple[str, str, str, tuple[int, ...]]]]
 _wanted_seen: OrderedDict[
     tuple[int, int, str, bool], tuple[CodeMap, object, tuple[Any, ...], _Wanted]
 ]
@@ -897,7 +905,7 @@ _wanted_lock = threading.Lock()
 def _wanted(
     code_map: CodeMap, repo: str, read: Reader | None, scopes: ScopeReader | None
 ) -> _Wanted:
-    """数える物ごとの（種類, 鍵, 指紋）の並び。"""
+    """数える物ごとの（種類, 鍵, 指紋, 対象の番号）の並び。"""
     # 関数の中を読む役の有る無しで、章に添えるもの（出口など）が変わるので鍵に入れる
     mark = (id(code_map), id(scopes), repo, read is not None)
     snap = snapshot(code_map)
@@ -908,7 +916,9 @@ def _wanted(
             return hit[3]
     c = course(code_map)
     sent = read is not None
-    out: _Wanted = [[("book", _key(repo, "book"), _digest(book_pack(code_map, c, read, {}), sent))]]
+    out: _Wanted = [
+        [("book", _key(repo, "book"), _digest(book_pack(code_map, c, read, {}), sent), ())]
+    ]
     for ch in c.chapters:
         if ch.kind != "feature":
             continue
@@ -917,9 +927,21 @@ def _wanted(
         if not packs[0]["asked"]:
             out.append([])
             continue
-        mine = [("chapter", _key(repo, f"chapter:{ch.entry}"), _digest(packs[0], sent))]
+        mine = [
+            (
+                "chapter",
+                _key(repo, f"chapter:{ch.entry}"),
+                _digest(packs[0], sent),
+                tuple(packs[0]["asked"]),
+            )
+        ]
         mine += [
-            ("chapter_more", _more_key(repo, ch.entry, m["part"]), _digest(m, sent))
+            (
+                "chapter_more",
+                _more_key(repo, ch.entry, m["part"]),
+                _digest(m, sent),
+                tuple(m["asked"]),
+            )
             for m in packs[1:]
         ]
         out.append(mine)
