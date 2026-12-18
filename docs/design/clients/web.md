@@ -89,3 +89,9 @@ CI は、`clients/web/` を変えた PR と main で同じものを回す。
 
 - 段 1 の分岐と段 3、チャットの答えの点を真ん中の画面で光らせる
 - 画面の中のコードの表示（U-03 と一緒に決める）
+
+## 5. 変更の影響を調べる
+
+「コードを読む」で関数を選び、右の「呼ぶ元」にある「変更の影響を調べる」を押す。[ChangeImpact](../../../clients/web/src/components/ChangeImpact.tsx) が入口と直接・間接の呼び元を表示する。入口や呼び元を開くと、各呼び出し行と選択関数の定義に移れる。候補を含む経路には印を付ける。未解決の箇所は経路と別に確認できる。[ADR 0088](../../adr/0088-change-impact.md) の上限で省略した場合は、その旨を表示する。
+
+サンプルの `orders.py` で `handle_express` を選び、`POST /orders` を開く。`create_order` → `place` → `handle_express` の最後が候補で、先頭を押すと `main.py` の呼び出し行に移ることを確かめる。

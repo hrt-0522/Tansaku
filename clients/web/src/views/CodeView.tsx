@@ -6,6 +6,7 @@ import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
 import { Status, useAsync } from "../useAsync";
 import { Splitter, usePaneWidth } from "../components/Splitter";
+import { ChangeImpact } from "../components/ChangeImpact";
 import { ClassInside, FunctionInside } from "../components/Inside";
 
 type Props = { mapId: string; file?: string; line?: number; onGo: (file: string, line?: number) => void };
@@ -327,6 +328,7 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
           <FunctionInsideOf mapId={mapId} node={node} file={l.node.file} onGo={onGo} />
           <section>
             <h4>呼ぶ元 {l.callers.length}</h4>
+            <ChangeImpact key={node} mapId={mapId} target={l.node} onGo={onGo} />
             {l.callers.length === 0 && <p className="small muted">このリポジトリの中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
             <ul className="plain">
               {l.callers.map((c) => (
