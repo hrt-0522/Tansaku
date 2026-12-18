@@ -1034,17 +1034,28 @@ def test_保存できない答えは章の完了に含めない(chapter_repo: Pa
                 return {}
             return await super().run(**kw)
 
+    code_map = index(chapter_repo)
+    store = MemoryInsightStore()
     counts: list[int] = []
-    asyncio.run(
-        uc.narrate(
-            index(chapter_repo),
-            Invalid(),
-            MemoryInsightStore(),
-            {},
-            repo=REPO,
-            read=None,
-            scopes=None,
-            on_chapter=lambda i, n: counts.append(i),
+
+    def run(model: FakeNarrator) -> None:
+        asyncio.run(
+            uc.narrate(
+                code_map,
+                model,
+                store,
+                {},
+                repo=REPO,
+                read=None,
+                scopes=None,
+                on_chapter=lambda i, n: counts.append(i),
+            )
         )
-    )
+
+    run(Invalid())
     assert counts == [1, 2]
+    counts.clear()
+    resumed = FakeNarrator()
+    run(resumed)
+    assert [r["task"].get("part") for r in resumed.runs] == [3]
+    assert counts == [1, 2, 3]
