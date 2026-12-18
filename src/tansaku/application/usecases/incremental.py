@@ -1,0 +1,169 @@
+"""解説の入力・依存先と全再生成の世代（ADR 0088）。"""
+
+import hashlib
+import json
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from functools import cache
+from typing import Any
+from uuid import uuid4
+
+from tansaku.application.ports import InsightStore, ToolSpec
+from tansaku.application.usecases import architect_prompt, architecture, narrator_prompt
+from tansaku.application.usecases.course import course
+from tansaku.domain import insight, narration
+from tansaku.domain.map import CodeMap, NodeKind
+
+
+def fingerprint(*values: object) -> str:
+    encoded = json.dumps(values, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+@dataclass
+class Inputs:
+    module: Callable[[str], str]
+    whole: str
+    owners: dict[str, str]
+    settings: str
+
+    def chapters(
+        self, code_map: CodeMap, roles: dict[str, str], names: dict[str, str]
+    ) -> dict[str, str]:
+        result = {"book": fingerprint(self.whole, names)}
+        for chapter in course(code_map).chapters:
+            if chapter.entry is None:
+                continue
+            used = {self.owners.get(step.node_id, "") for step in chapter.steps}
+            result[f"chapter:{chapter.entry}"] = fingerprint(
+                self.settings,
+                names.get(chapter.part or ""),
+                [(m, self.module(m), roles.get(m)) for m in sorted(used)],
+            )
+        return result
+
+
+def inputs(
+    code_map: CodeMap,
+    store: InsightStore,
+    repo: str,
+    model_id: str,
+    read: Callable[[str], str] | None,
+    *,
+    files: dict[str, str] | None = None,
+    force: bool = False,
+) -> Inputs:
+    key = repo + "\0generation"
+    if force:
+        store.put("generation", key, "v1", {"id": uuid4().hex})
+    settings = fingerprint(
+        store.get("generation", key, "v1"),
+        model_id,
+        read is not None,
+        insight.PROMPT_VERSION,
+        insight.OVERVIEW_VERSION,
+        narration.NARRATOR_VERSION,
+        architect_prompt.SYSTEM,
+        architect_prompt.MODULE_RULES,
+        architect_prompt.OVERVIEW_RULES,
+        architect_prompt.MODULES_SCHEMA,
+        architect_prompt.OVERVIEW_SCHEMA,
+        narrator_prompt.SYSTEM,
+        narrator_prompt.BOOK_RULES,
+        narrator_prompt.CHAPTER_RULES,
+        narrator_prompt.MORE_RULES,
+        narrator_prompt.EXAMPLE_STEP,
+        narrator_prompt.book_schema(),
+        narrator_prompt.chapter_schema(),
+        narrator_prompt.more_schema(),
+    )
+    nodes = {n.id: n for n in code_map.nodes}
+    owners = {n: architecture.module_of(n, nodes) for n in nodes}
+    layers = architecture.module_layers(code_map)
+    facts: dict[str, list[object]] = defaultdict(list)
+    targets: dict[str, set[str]] = defaultdict(set)
+    for node in code_map.nodes:
+        facts[owners[node.id]].append(node)
+    for entry in code_map.entry_points:
+        facts[owners.get(entry.node_id, "")].append(entry)
+    for edge in code_map.edges:
+        src, dst = owners.get(edge.src, ""), owners.get(edge.dst or "", "")
+        facts[src].append(edge)
+        if dst and dst != src:
+            targets[src].add(dst)
+            # 呼び元の一覧・件数もモジュールの材料に入る。
+            facts[dst].append((edge.src, edge.dst, edge.kind, edge.status))
+
+    def source(path: str) -> str | None:
+        if files is not None and path in files:
+            return files[path]
+        return fingerprint(read(path)) if read is not None else None
+
+    local = {
+        n.id: fingerprint(
+            settings,
+            layers.get(n.id),
+            facts[n.id],
+            source(n.path),
+        )
+        for n in code_map.nodes
+        if n.kind == NodeKind.MODULE
+    }
+
+    # 循環があっても各参照先を一度だけ含める。
+    @cache
+    def dependencies(root: str) -> str:
+        seen: set[str] = set()
+        pending = [root]
+        while pending:
+            current = pending.pop()
+            if current not in seen:
+                seen.add(current)
+                pending.extend(targets.get(current, ()))
+        return fingerprint([(m, local.get(m)) for m in sorted(seen)])
+
+    return Inputs(dependencies, fingerprint(settings, local), owners, settings)
+
+
+class ChapterStore:
+    """既存の章・パートの材料指紋に、参照先と前段の生成結果を加える。"""
+
+    def __init__(self, store: InsightStore, context: dict[str, str]) -> None:
+        self.store = store
+        self.context = context
+        self.has = store.has
+        self.prune = store.prune
+        self.consent = store.consent
+        self.set_consent = store.set_consent
+        self.forget_repo = store.forget_repo
+
+    def _digest(self, kind: str, key: str, digest: str) -> str:
+        name = key.split("\0", 1)[1]
+        if kind == "chapter_more":
+            name = name.rsplit("#", 1)[0]
+        return fingerprint(self.context[name], digest)
+
+    def get(self, kind: str, key: str, digest: str) -> dict[str, Any] | None:
+        return self.store.get(kind, key, self._digest(kind, key, digest))
+
+    def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
+        self.store.put(kind, key, self._digest(kind, key, digest), {**payload, "scoped": True})
+
+    def latest(self, kind: str, key: str) -> dict[str, Any] | None:
+        # ADR 0068 の旧形式のみ暫定表示する。新形式では指紋を迂回しない。
+        last = self.store.latest(kind, key)
+        return None if last and last.get("scoped") else last
+
+
+def tracked(tools: list[ToolSpec], used: set[str]) -> list[ToolSpec]:
+    """任意の点やファイルを参照できる道具を使った答えは、地図全体に依存する。"""
+
+    def wrap(tool: ToolSpec) -> ToolSpec:
+        def run(args: dict[str, Any]) -> dict[str, Any]:
+            used.add(tool.name)
+            return tool.run(args)
+
+        return replace(tool, run=run)
+
+    return [wrap(tool) for tool in tools]

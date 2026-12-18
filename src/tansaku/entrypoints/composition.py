@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -183,6 +184,7 @@ def index_and_remember(
             origin=ws.origin,
             key=key,
             summary=summarize(code_map),
+            files=files,
             updated_at=datetime.now().astimezone().isoformat(timespec="seconds"),
         )
         previous = store.record(record_id)
@@ -253,6 +255,9 @@ def load_record(data: Path | None, record_id: str) -> tuple[SourceRecord, CodeMa
         rec = store.record(record_id)
         if rec is None:
             return None
+        pair = store.readings(record_id)
+        if pair and pair.repo == rec.key.repo and pair.current.fingerprint == rec.key.commit:
+            rec = replace(rec, files=pair.current.files)
         code_map = store.load(rec.key)
         return (rec, code_map) if code_map is not None else None
     finally:
