@@ -218,6 +218,7 @@ export type InsightStep = {
   active_chapters?: { id: string; title: string; done: number; total: number }[];
 };
 export type Insights = {
+  generation?: { reused: number; generated: number } | null;
   provider?: Provider;
   consent: boolean | null;
   status: "idle" | "running" | "done" | "partial" | "failed";
@@ -371,7 +372,22 @@ export type ImpactSite = { id: string; file: string; line: number };
 export type ImpactCaller = { id: string; depth: number; paths: (ImpactSite & { status: "resolved" | "candidate" })[][] };
 export type Impact = { callers: ImpactCaller[]; entries: Omit<Entry, "file" | "line">[]; unresolved: ImpactSite[]; truncated: boolean };
 
+export type ReadingVersion = { commit: string | null; fingerprint: string };
+export type ReadingChanges = {
+  previous: ReadingVersion | null;
+  current: ReadingVersion | null;
+  provider: Provider;
+  consent: boolean | null;
+  items: { file: string; kind: "added" | "modified" | "deleted"; readable: boolean }[];
+};
+export type ChangeExplanation = {
+  behavior: string; impact: string; line: number; quote: string; function: string | null; source_sent: boolean;
+};
+
 export const api = {
+  readingChanges: (id: string) => call<ReadingChanges>(`/api/maps/${id}/reading-changes`),
+  explainChange: (id: string, body: { provider: Provider; file: string; previous: ReadingVersion; current: ReadingVersion }) =>
+    call<ChangeExplanation>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
   // source は GitHub の URL か手元のフォルダ。今のサーバーは path を読むので両方を送る（Issue #94）
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
@@ -413,7 +429,8 @@ export const api = {
   insights: (id: string) => call<Insights>(`/api/maps/${id}/insights`),
   insightsConsent: (id: string, allow: boolean, provider: Provider = "claude") =>
     call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow, provider }) }),
-  startInsights: (id: string, provider: Provider = "claude") => call<Insights>(`/api/maps/${id}/insights?provider=${provider}`, { method: "POST" }),
+  startInsights: (id: string, provider: Provider = "claude", force = false) =>
+    call<Insights>(`/api/maps/${id}/insights?provider=${provider}${force ? "&force=true" : ""}`, { method: "POST" }),
   loginCodex: () => call<LlmStatus>("/api/settings/codex/login", { method: "POST" }),
   selectProvider: (provider: Provider) => call<LlmStatus>("/api/settings/provider", { method: "PUT", body: JSON.stringify({ provider }) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),

@@ -58,6 +58,15 @@ export function Nav({ current, onSelect }: { current: ViewId; onSelect: (v: View
           </button>
         ))}
       </div>
+      <button
+        className="nav-item"
+        data-view="changes"
+        aria-current={current === "changes" ? "page" : undefined}
+        onClick={() => onSelect("changes")}
+      >
+        <span className="nav-label">前回からの変更</span>
+        <span className="nav-sub">追加・変更・削除を確認</span>
+      </button>
       <hr />
       <button
         className="nav-item"
