@@ -233,6 +233,8 @@ class InsightJobs:
                 try:
                     asyncio.run(work(progress, steps))
                     self.state[map_id].update(status="done", error=None)
+                except asyncio.CancelledError:
+                    self.state[map_id].update(status="failed", error="解説の作成を中止しました")
                 except LlmBusy as exc:
                     # できた分は残っている。枠が戻る時刻に、足りない分だけ作り直す。
                     # 戻る時刻が分からない込み合いは、BUSY_RETRY 秒あとに始め直す

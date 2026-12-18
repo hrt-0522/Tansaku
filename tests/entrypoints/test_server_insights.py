@@ -38,7 +38,7 @@ class FakeArchitect:
         if self.fail:
             raise LlmFailed("LLM が答えを返せませんでした（error_max_turns）")
         task = json.loads(prompt.split(TASK_MARK, 1)[1])
-        if task["kind"] == "chapter":
+        if task["kind"] in ("chapter", "chapter_more"):
             return {
                 "intro": "注文を受け付ける機能です。",
                 "access": "誰でも使えます。",
@@ -429,3 +429,75 @@ def test_分割章の未確認名を後続の本文と一緒に返す(
     chapter = c.get(f"/api/maps/{mid}/course/{ch['id']}").json()
     assert chapter["steps"][1]["ai"]["what"] == "後続です。"
     assert chapter["ai"]["unverified"] == ["Later"]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_並行する章のパート進捗と中断後の再開(
+    monkeypatch: pytest.MonkeyPatch, secrets: MemoryCredentialStore, cancel: bool
+) -> None:
+    import asyncio
+    import json
+    import threading
+
+    from tansaku.application.usecases import narrator
+    from tansaku.application.usecases.insight import TASK_MARK
+
+    monkeypatch.setattr(narrator, "MAX_ASKED", 1)
+    chapter_repo = Path(SAMPLE).parent / "chapter_parts"
+    release = threading.Event()
+    both = threading.Event()
+
+    class Paused(FakeArchitect):
+        paused = 0
+        attempts = 0
+        resumed = False
+
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(TASK_MARK, 1)[1])
+            if task.get("part") == 7:
+                self.attempts += 1
+                if self.attempts == 1:
+                    return {"steps": []}  # 検証で再試行する
+            if task.get("part") == 18 or task.get("chapter") == "GET /short":
+                self.paused += 1
+                if self.paused % 2 == 0:
+                    both.set()
+                assert await asyncio.to_thread(release.wait, 10)
+                if not self.resumed:
+                    if cancel:
+                        raise asyncio.CancelledError
+                    raise LlmFailed("中断")
+            return await super().run(**kw)
+
+    model = Paused()
+    c = TestClient(create_app(credentials=secrets, architect_model=model))
+    mid = c.post("/api/maps", json={"source": str(chapter_repo)}).json()["id"]
+    url = f"/api/maps/{mid}/insights"
+    chapters = c.get(f"/api/maps/{mid}/course").json()["chapters"]
+    ids = {ch["title"]: ch["id"] for ch in chapters}
+    for resumed in (False, True):
+        model.resumed = resumed
+        both.clear()
+        release.clear()
+        try:
+            if resumed:
+                assert c.post(url).is_success
+            else:
+                assert c.put(url + "/consent", json={"allow": False}).is_success
+            assert both.wait(5)
+            assert model.attempts == 2  # 再開時も保存済みのパートは頼まない
+            body = c.get(url).json()
+            step = body["steps"][5]
+            assert body["chapters"] is None
+            assert (step["done"], step["total"]) == (1, 3)
+            assert sorted(step["active_chapters"], key=lambda row: row["title"]) == [
+                {"id": ids["GET /long"], "title": "GET /long", "done": 17, "total": 18},
+                {"id": ids["GET /short"], "title": "GET /short", "done": 0, "total": 1},
+            ]
+        finally:
+            release.set()
+            _wait(c)
+        body = c.get(url).json()
+        assert body["status"] == ("done" if resumed else "failed")
+        assert body["steps"][5]["active_chapters"] == []
+        assert body["steps"][5]["done"] == (3 if resumed else 1)

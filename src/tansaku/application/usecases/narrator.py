@@ -18,7 +18,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from tansaku.application.ports import AgentModel, InsightStore, LlmFailed, ScopeReader
@@ -629,13 +629,12 @@ def _more_key(repo: str, entry: str, part: int) -> str:
     return _key(repo, f"chapter:{entry}#{part}")
 
 
-async def _all_then(jobs: list[Coroutine[Any, Any, None]], then: Callable[[], None]) -> None:
-    """章の頼みごと（章と、長い章の続き）を全部終えてから、1 章できたと数える。"""
-    results = await asyncio.gather(*jobs, return_exceptions=True)
-    for r in results:
-        if isinstance(r, BaseException):
-            raise r
-    then()
+@dataclass
+class _ChapterProgress:
+    id: str
+    title: str
+    done: int
+    total: int
 
 
 def _labeler(pack: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
@@ -661,6 +660,7 @@ async def narrate(
     scopes: ScopeReader | None,
     feature_names: dict[str, str] | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
+    on_parts: Callable[[int, int, list[dict[str, Any]]], None] | None = None,
     on_plan: Callable[[dict[str, int]], None] | None = None,
     pool: Pool | None = None,
     roles: dict[str, str] | None = None,
@@ -686,6 +686,23 @@ async def narrate(
         finished += 1
         if on_chapter is not None:
             on_chapter(finished, total)
+        publish()
+
+    active: dict[str, _ChapterProgress] = {}
+
+    def publish() -> None:
+        if on_parts is not None:
+            on_parts(finished, total, [asdict(row) for row in active.values()])
+
+    async def finish(tasks: list[Coroutine[Any, Any, None]], chapter: _ChapterProgress) -> None:
+        try:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            if active.pop(chapter.id, None) is not None:
+                publish()
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     async def ask(
         kind: str,
@@ -696,16 +713,34 @@ async def narrate(
         schema: dict[str, Any],
         check: Callable[[Any, bool], N.Checked],
         label: Callable[[dict[str, Any]], None] | None = None,
+        chapter: _ChapterProgress | None = None,
     ) -> None:
-        # 一斉に流す。利用の上限に当たったら、数を絞って頼み直す（Issue #268）
-        got, again = await pool.run(lambda: _ask(pool, model, env, rules, task, schema, check))
+        async def send() -> tuple[N.Checked, int]:
+            # Pool で順番を待つ章はまだ表示しない。再試行でも同じ章を使う。
+            if chapter is not None and chapter.id not in active:
+                active[chapter.id] = chapter
+                publish()
+            return await _ask(pool, model, env, rules, task, schema, check)
+
+        got, again = await pool.run(send)
         stats["retried"] += again
         stats["asked"] += 1
-        if got.value is not None:
-            payload = N.to_json(got)
-            if label is not None:
-                label(payload)
-            store.put(kind, key, digest, payload)  # 置き場へは await の外で 1 つずつ書く
+        if got.value is None:
+            return
+        payload = N.to_json(got)
+        if label is not None:
+            label(payload)
+        store.put(kind, key, digest, payload)
+        # パートごとに 1 つの仕事。再試行を終えて保存できたときだけ数える。
+        if chapter is None:  # 本の前半
+            done()
+            return
+        chapter.done += 1
+        if chapter.done == chapter.total:
+            del active[chapter.id]
+            done()
+        else:
+            publish()
 
     jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
@@ -720,21 +755,14 @@ async def narrate(
         classes = {x["id"] for x in book["classes"]}
         book_known = known_for(book, known)
         jobs.append(
-            _all_then(
-                [
-                    ask(
-                        "book",
-                        _key(repo, "book"),
-                        digest,
-                        P.BOOK_RULES,
-                        book,
-                        P.book_schema(),
-                        lambda raw, final: N.check_book(
-                            raw, entries, classes, book_known, final=final
-                        ),
-                    )
-                ],
-                done,
+            ask(
+                "book",
+                _key(repo, "book"),
+                digest,
+                P.BOOK_RULES,
+                book,
+                P.book_schema(),
+                lambda raw, final: N.check_book(raw, entries, classes, book_known, final=final),
             )
         )
 
@@ -759,6 +787,7 @@ async def narrate(
             # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
             _labeler(pack)(kept)
             store.put("chapter", key, digest, kept)
+        progress = _ChapterProgress(ch.id, ch.title, 0, len(packs))
         todo: list[Coroutine[Any, Any, None]] = []
         if kept is None and pack["asked"]:
             want = pack["asked"]
@@ -775,6 +804,7 @@ async def narrate(
                         raw, want, k, final=final
                     ),
                     _labeler(pack),
+                    progress,
                 )
             )
         # 長い章の続き。全部そろって、できた章になる（Issue #261）
@@ -798,6 +828,7 @@ async def narrate(
                         raw, want, k, final=final
                     ),
                     _labeler(more),
+                    progress,
                 )
             )
         if not todo:
@@ -807,7 +838,8 @@ async def narrate(
             done()
             continue
         planned("chapter", key)
-        jobs.append(_all_then(todo, done))
+        progress.done = len(packs) - len(todo)  # 今の指紋で再利用できる分
+        jobs.append(finish(todo, progress))
     # 今の教科書に無い章（章の分け方を変える前のものなど）の解説は消す（Issue #210）
     store.prune("chapter", repo, {_key(repo, f"chapter:{ch.entry}") for ch in chapters})
     store.prune("chapter_more", repo, keep_more)

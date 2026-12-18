@@ -530,10 +530,10 @@ async def _build(
             if result.overview is not None
             else "全体像がこのリポジトリと合わなかったので、出しません",
         )
-    steps.set("chapters", "running")
+    steps.set("chapters", "running", active_chapters=[])
 
-    def chapter_tick(i: int, n: int) -> None:
-        steps.set("chapters", "running", done=i, total=n)
+    def chapter_tick(i: int, n: int, active: list[dict[str, Any]]) -> None:
+        steps.set("chapters", "running", done=i, total=n, active_chapters=active)
 
     def chapter_plan(plan: dict[str, int]) -> None:
         steps.set("chapters", "running", note=plan_note(plan))
@@ -551,7 +551,7 @@ async def _build(
         read=src,
         scopes=scopes,
         feature_names=names,
-        on_chapter=chapter_tick,
+        on_parts=chapter_tick,
         on_plan=chapter_plan,
         pool=pool,
         roles=_roles(store, repo, planned, digests),

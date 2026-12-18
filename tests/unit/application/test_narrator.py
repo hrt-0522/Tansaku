@@ -971,3 +971,80 @@ def test_分割章の未確認名は表示するパート順に一度だけ返�
         replace(ch, steps=steps[:1]), store, REPO, None, None, course(code_map)
     )
     assert single and single.get("unverified", []) == (head or [])
+
+
+@pytest.fixture
+def chapter_repo(monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(uc, "MAX_ASKED", 1)
+    return SAMPLE.parent / "chapter_parts"
+
+
+def test_18分割の途中と再試行と保存済みからの再開(chapter_repo: Path) -> None:
+    m = index(chapter_repo)
+    store = MemoryInsightStore()
+    seen: list[list[dict[str, Any]]] = []
+    counts: list[int] = []
+
+    class Interrupted(FakeNarrator):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(uc.TASK_MARK, 1)[1])
+            await asyncio.sleep(0)
+            if task.get("part") == 9:
+                await asyncio.sleep(0)
+                raise LlmFailed("中断")
+            return await super().run(**kw)
+
+    def run(model: FakeNarrator) -> dict[str, int]:
+        return asyncio.run(
+            uc.narrate(
+                m,
+                model,
+                store,
+                {},
+                repo=REPO,
+                read=None,
+                scopes=None,
+                on_parts=lambda i, n, rows: seen.append(rows),
+                on_chapter=lambda i, n: counts.append(i),
+            )
+        )
+
+    interrupted = Interrupted(broken_once=True)
+    with pytest.raises(LlmFailed):
+        run(interrupted)
+    assert len(chapter_runs(interrupted)) == 3  # 2 章の先頭と再試行 1 回
+    assert counts == [1, 2]
+    assert seen[-1] == []
+    assert any(len(rows) == 2 for rows in seen)
+    long = [r["done"] for rows in seen for r in rows if r["title"] == "GET /long"]
+    assert sorted(set(long)) == list(range(18))
+    seen.clear()
+    counts.clear()
+    assert run(FakeNarrator())["asked"] == 1
+    assert next(rows for rows in seen if rows)[0]["done"] == 17
+    assert seen[-1] == []
+    assert counts == [1, 2, 3]
+
+
+def test_保存できない答えは章の完了に含めない(chapter_repo: Path) -> None:
+    class Invalid(FakeNarrator):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(uc.TASK_MARK, 1)[1])
+            if task.get("part") == 3:
+                return {}
+            return await super().run(**kw)
+
+    counts: list[int] = []
+    asyncio.run(
+        uc.narrate(
+            index(chapter_repo),
+            Invalid(),
+            MemoryInsightStore(),
+            {},
+            repo=REPO,
+            read=None,
+            scopes=None,
+            on_chapter=lambda i, n: counts.append(i),
+        )
+    )
+    assert counts == [1, 2]
