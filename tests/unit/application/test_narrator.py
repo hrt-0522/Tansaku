@@ -1059,3 +1059,72 @@ def test_保存できない答えは章の完了に含めない(chapter_repo: Pa
     run(resumed)
     assert [r["task"].get("part") for r in resumed.runs] == [3]
     assert counts == [1, 2, 3]
+
+
+@pytest.mark.parametrize("part", [1, 2])
+def test_空の保存済みパートは進捗に含めずその回だけ再生成する(
+    chapter_repo: Path, part: int
+) -> None:
+    m = index(chapter_repo)
+    store = MemoryInsightStore()
+    progress: list[dict[str, Any]] = []
+
+    def run(model: FakeNarrator) -> None:
+        asyncio.run(
+            uc.narrate(
+                m,
+                model,
+                store,
+                {},
+                repo=REPO,
+                read=None,
+                scopes=None,
+                on_parts=lambda i, n, rows: progress.extend(rows),
+            )
+        )
+
+    run(FakeNarrator())
+    kind = "chapter" if part == 1 else "chapter_more"
+    key = (
+        uc._key(REPO, "chapter:main.long_route")
+        if part == 1
+        else uc._more_key(REPO, "main.long_route", part)
+    )
+    digest, payload = store._items[kind, key]
+    store.put(kind, key, digest, {**payload, "steps": []})
+    assert uc.written(m, store, repo=REPO, read=None, scopes=None) == {"done": 2, "total": 3}
+    progress.clear()
+    resumed = FakeNarrator()
+    run(resumed)
+    assert [(r["task"]["kind"], r["task"]["asked"]) for r in resumed.runs] == [(kind, [part])]
+    assert (progress[0]["done"], progress[0]["total"]) == (17, 18)
+    assert uc.written(m, store, repo=REPO, read=None, scopes=None) == {"done": 3, "total": 3}
+
+
+def test_行番号入りの指紋で残った空の解説は表示しても移行しない() -> None:
+    store = MemoryInsightStore()
+    key = uc._key(REPO, "chapter:main.run")
+    pack = {"asked": [1], "steps": [{"step": 1, "source": "1|def run(): ..."}]}
+    digest = uc._digest(pack, True)
+    old = uc._LEGACY[digest]
+    assert old != digest
+    payload = {"intro": "以前の導入です。", "steps": []}
+    store.put("chapter", key, old, payload)
+    assert uc._keep(store, "chapter", key, digest, [1]) is None
+    assert store.get("chapter", key, digest) is None
+    assert store.get("chapter", key, old) == payload
+    assert uc._shown(store, "chapter", key, digest) == payload
+
+
+def test_解説対象がない章は送信せず完了に数える(
+    chapter_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = index(chapter_repo)
+    original = course(m)
+    chapters = [replace(ch, steps=[]) if ch.kind == "feature" else ch for ch in original.chapters]
+    monkeypatch.setattr(uc, "course", lambda _: replace(original, chapters=chapters))
+    store = MemoryInsightStore()
+    model = FakeNarrator()
+    asyncio.run(uc.narrate(m, model, store, {}, repo=REPO, read=None, scopes=None))
+    assert [r["task"]["kind"] for r in model.runs] == ["book"]
+    assert uc.written(m, store, repo=REPO, read=None, scopes=None) == {"done": 3, "total": 3}

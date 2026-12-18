@@ -2,6 +2,8 @@
 
 from typing import Any
 
+import pytest
+
 from tansaku.domain import narration as N
 
 
@@ -229,3 +231,32 @@ def test_長い章の続きは_ステップの文だけを確かめる() -> None
     assert got.value is None and any("42" in p for p in got.problems)
     got = N.check_more(raw, [41], set(), final=False)
     assert got.value is not None and [s["step"] for s in got.value["steps"]] == [41]
+
+
+@pytest.mark.parametrize("check", [N.check_chapter, N.check_more])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        [],
+        [{"step": 1}],
+        [{**chapter()["steps"][0], "step": 9}],
+        [{**chapter()["steps"][0], "what": " "}],
+    ],
+)
+def test_対象があるのに検査後に何も残らなければ最終回も保存しない(
+    check: Any, invalid: list[dict[str, Any]]
+) -> None:
+    for final in (False, True):
+        got = check(chapter(steps=invalid), [1], {"create_order"}, final=final)
+        assert got.problems
+        assert got.value is None
+
+
+@pytest.mark.parametrize("check", [N.check_chapter, N.check_more])
+def test_対象なしと最終回の一部救済は保つ(check: Any) -> None:
+    assert check(chapter(steps=[]), [], set(), final=True).value is not None
+    raw = chapter(steps=[{"step": 1}, chapter()["steps"][1]])
+    assert check(raw, [1, 2], set(), final=False).value is None
+    got = check(raw, [1, 2], set(), final=True)
+    assert got.value is not None
+    assert [s["step"] for s in got.value["steps"]] == [2]
