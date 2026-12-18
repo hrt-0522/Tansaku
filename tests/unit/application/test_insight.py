@@ -431,3 +431,106 @@ def test_モジュールの解説も_並べて頼み_全部そろえる(
     assert len(planned) > 2 and model.most > 1
     assert set(uc.view(code_map, store, repo=REPO, read=_read)["modules"]) == set(planned)
     assert [d for d, _ in seen] == sorted(d for d, _ in seen)
+
+
+def test_部分変更と全再生成と設定変更(code_map: CodeMap, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tansaku.application.usecases import architect_prompt
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    first = FakeArchitect()
+    _build(code_map, first, store)
+
+    def changed(path: str) -> str:
+        return _read(path) + ("\n# changed" if path.endswith("/util.py") else "")
+
+    delta = FakeArchitect()
+    partial = _build(code_map, delta, store, read=changed)
+    tasks = [json.loads(r["prompt"].split(uc.TASK_MARK)[1]) for r in delta.runs]
+    sent = {m["id"] for t in tasks if t["kind"] == "modules" for m in t["modules"]}
+    assert {"sample_app.util", "sample_app.services.items"} <= sent
+    assert 0 < len(delta.runs) < len(first.runs)
+    assert partial["generation"]["generated"] == len(delta.runs)
+    assert partial["generation"]["reused"] == len(first.runs) - len(delta.runs)
+    full = FakeArchitect()
+    fresh = _build(code_map, full, store, read=changed, force=True)
+    assert len(full.runs) == len(first.runs)
+    assert fresh["generation"] == {"generated": len(full.runs), "reused": 0}
+    for field in ("modules", "overview", "features", "chapters"):
+        assert partial[field] == fresh[field]
+    for change in ("model", "prompt", "consent"):
+        if change == "prompt":
+            monkeypatch.setattr(architect_prompt, "SYSTEM", "new")
+        if change == "consent":
+            store.set_consent(REPO, False)
+        other = FakeArchitect()
+        _build(code_map, other, store, read=changed, model_id="other")
+        assert len(other.runs) == len(first.runs)
+
+
+def test_全再生成失敗後も成功済みの分を再送しない(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    _build(code_map, FakeArchitect(), store)
+    with pytest.raises(LlmFailed):
+        _build(code_map, StopsInChapters(), store, force=True)
+    resumed = FakeArchitect()
+    view = _build(code_map, resumed, store)
+    assert view["status"] == "done"
+    assert len(resumed.runs) == view["generation"]["generated"] == 1
+
+
+def test_地図だけでも保存した指紋で本文変更を検知(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, False)
+    files = {n.path: "one" for n in code_map.nodes}
+    _build(code_map, FakeArchitect(), store, files=files)
+    files["sample_app/util.py"] = "two"
+    model = FakeArchitect()
+    view = _build(code_map, model, store, files=files)
+    assert view["generation"]["generated"] > 0
+    assert view["generation"]["reused"] > 0
+    assert all("def " not in r["prompt"] and "two" not in r["prompt"] for r in model.runs)
+
+
+def test_参照先切替と削除と追加の道具(tmp_path: Path) -> None:
+    class ExtraReader(FakeArchitect):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(uc.TASK_MARK)[1])
+            if task["kind"] == "modules" and task["modules"][0]["id"] == "observer":
+                tool = next(t for t in kw["tools"] if t.name == "read_source")
+                tool.run({"file": "left.py"})
+            return await super().run(**kw)
+
+    for name in ("left", "right", "observer", "other"):
+        (tmp_path / f"{name}.py").write_text("def run():\n    return 1\n")
+    main = tmp_path / "main.py"
+
+    def select(target: str) -> None:
+        main.write_text(
+            f"""from fastapi import FastAPI
+app = FastAPI()
+from {target} import run
+@app.get('/')
+def start():
+    return run()
+"""
+        )
+
+    select("left")
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+
+    def build() -> set[str]:
+        model = ExtraReader()
+        _build(index(tmp_path), model, store, read=lambda p: (tmp_path / p).read_text())
+        tasks = [json.loads(r["prompt"].split(uc.TASK_MARK)[1]) for r in model.runs]
+        return {m["id"] for t in tasks if t["kind"] == "modules" for m in t["modules"]}
+
+    assert len(build()) == 5
+    assert not build()
+    select("right")
+    assert build() == {"left", "right", "main", "observer"}
+    (tmp_path / "right.py").unlink()
+    assert build() == {"main", "observer"}
+    assert not store.has("module", REPO + "\0right")

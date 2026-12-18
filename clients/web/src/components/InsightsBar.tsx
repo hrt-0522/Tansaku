@@ -302,6 +302,23 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       </div>
     );
   }
+  if (d.status === "done" && d.consent !== null) {
+    return (
+      <div className="insights-bar" role="status">
+        {d.generation && <span>再利用 {d.generation.reused} 件・新規生成 {d.generation.generated} 件</span>}
+        <button
+          className="secondary small"
+          disabled={busy || noKey}
+          title={`今の送信設定で ${destination} にすべての解説を頼み直します`}
+          onClick={() => run(() => api.startInsights(mapId, provider, true))}
+        >
+          すべて再生成
+        </button>
+        {noKey && settings}
+        {err && <span className="error small">{err}</span>}
+      </div>
+    );
+  }
   if (d.status === "partial") {
     const ch = d.chapters;
     return (
