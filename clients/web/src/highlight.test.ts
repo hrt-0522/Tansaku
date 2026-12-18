@@ -33,3 +33,9 @@ test("TSX の呼び出しを移動先に変え、タグは実行しない", () =
   expect(line).not.toContain("<div>");
   expect(linkify(line, "go", 'href="#"')).toContain('<a href="#">go</a>');
 });
+
+test("Go のキーワードを色付けし、コメント内のタグを逃がす", () => {
+  const [line] = highlightLines(["func Run() {} // <img>"], "run.go");
+  expect(line).toContain("hljs-keyword");
+  expect(line).not.toContain("<img>");
+});

@@ -59,6 +59,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `GET /api/maps/{id}/files` | 地図にあるファイルの一覧：`path`・`module`・`functions`・`classes`・`aside`（テスト・見本・スパイクか）。エディターの木（[ADR 0045](../adr/0045-code-editor-and-layer-graph.md)） | `code.files` |
 | `GET /api/maps/{id}/outline?file=` | ファイルの中の定義（`defs`：関数・クラスの名前・行・終わりの行・親）と、そのファイルから出る呼び出し・依存（`calls`：行・元の書き方 `raw`・行き先と行き先のファイルと行・状態・理由）。エディターで名前を押して定義へ飛ぶのに使う。地図に無いファイルは `file_not_in_map`（404） | `code.outline` |
 | `GET /api/maps/{id}/links?node=` | 点の場所と、呼ぶ側（`callers`）・呼ばれる側（`callees`。行の順）。無い点は `node_not_found`（404） | `code.links` |
+| `GET /api/maps/{id}/impact?node=` | 関数の呼び元（`callers` に最短距離 `depth` と呼び元から選択関数の直前までの呼び出し行・状態 `paths`）、入口（`entries`）、未解決の箇所（`unresolved`）。[上限](../adr/0096-change-impact.md)で省略すると `truncated` が真。関数が無ければ `node_not_found`（404） | `impact.impact` |
 | `GET /api/maps/{id}/inside?node=` | 関数・クラスの中身（ADR 0048）。関数は `{kind: "function", node, owner, params, locals, attrs: [{name, assigned, used, method}], returns}`、クラスは `{kind: "class", node, bases, methods: [{id, name, line, line_end, params}], class_vars, attrs: [{name, annotation, set_in: [{line, method}], used}]}`。変数は `{name, kind, line, annotation, default, assigned, used}`。関数・クラスでない点・無い点は `node_not_found`（404） | `code.inside`（読む役は `scope_python.py`） |
 | `GET /api/maps/{id}/unresolved?offset=&limit=` | 結べない呼び出しの一覧：呼ぶ関数・元の書き方・理由の符号と説明（`explain`。プログラムの決まった文）・場所 | `code.unresolved` |
 | `GET /api/maps/{id}/layer-graph` | 層どうしの依存：`layers`（高さ `rank`・モジュール数）と `edges`（`src`・`dst`・本数・向き `direction`：`down`・`skip`・`reverse`・`side`・`free`・例 5 つまで）。テスト・見本は除く | `code.layer_graph` |
@@ -72,7 +73,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `PUT /api/settings/llm` | Claude 選択中のみ。本文 `{"kind": "setup_token" または "api_key", "value": "…"}`。OS のキーチェーンに残し、`GET` と同じ形を返す。取り違え（API キーをトークンとして入れたなど）・短すぎ・空白入りは断る | `credentials.save` |
 | `DELETE /api/settings/llm` | Claude 選択中のみ。Claude の認証を消す | `credentials.clear` |
 | `GET /api/maps/{id}/progress` | 地図ごとの学んだ記録（ガイドの進み具合・答え・たどった道、ロードマップの読んだ印。Issue #112）。`{"items": {"<鍵>": <値>}, "updated_at": {"<鍵>": "<ISO>"}}`。サーバーの裏の DuckDB に残し、サーバーを立て直しても残る | `progress.read`（`usecases/progress.py`） |
-| `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`・`course.read`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
+| `PUT /api/maps/{id}/progress/{key}` | 本文 `{"value": <JSON>}`。鍵は英小文字・数字・`._-` の 1〜100 文字（画面は `guide`・`roadmap.read`・`course.read`・`reading.places`）。値の形は画面が決め、256 KiB まで。同じ鍵は置き換える。`GET` と同じ形を返す | `progress.save` |
 | `DELETE /api/maps/{id}/progress/{key}` | その鍵の記録を消す | `progress.delete` |
 | `DELETE /api/maps/{id}` | 読み込んだリポジトリについて Tansaku が持つものをまとめて消す（Issue #190・[ADR 0053](../adr/0053-delete-repository.md)）。一覧の記録・学んだ記録・地図・解説と許可・Tansaku のコピー（置き場の `workspaces/` の下だけ）。元のフォルダやリポジトリには触らない。`{"deleted": id}` を返す。無い id は 404 `map_not_found`、解説を作っている途中は 409 `insights_running` | `SourceRegistry.forget`・`InsightStore.forget_repo`・`composition.remove_workspace` |
 | `GET /api/settings/git` | 非公開のリポジトリの鍵が入っているホスト。`{"items": [{"host", "last4"}]}` | `credentials.git_status` |

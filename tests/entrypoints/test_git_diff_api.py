@@ -41,6 +41,7 @@ def test_git_diff(tmp_path: Path, provider: str, monkeypatch: pytest.MonkeyPatch
     f.write_text("def run():\n    return 2")
     (src / "gone.py").unlink()
     (src / "new.py").write_text("x=3")
+    (src / "main.go").write_text("package main\nfunc main() {}\n")
     git("add", ".")
     git("commit", "-qm", "two")
     publish()
@@ -58,7 +59,7 @@ def test_git_diff(tmp_path: Path, provider: str, monkeypatch: pytest.MonkeyPatch
     preview = url + "/preview"
     diff = c.post(preview, json=body).json()
     assert diff["verified"] and "return 1" in str(diff["before"])
-    for name in ["gone.py", "new.py"]:
+    for name in ["gone.py", "new.py", "main.go"]:
         assert c.post(preview, json={**body, "file": name}).json()["verified"]
     assert c.post(preview, json={**body, "file": "../a.py"}).status_code == 422
     send = {**body, "preview": diff["token"], "allow_previous": True}

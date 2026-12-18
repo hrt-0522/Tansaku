@@ -52,6 +52,7 @@ from tansaku.application.usecases import (
     chat,
     code,
     guide,
+    impact,
     incremental,
     narrator,
     reading_changes,
@@ -783,6 +784,14 @@ def create_app(
         except KeyError:
             raise ApiError(404, "node_not_found", f"点が地図に無い：{node}") from None
 
+    @app.get("/api/maps/{map_id}/impact")
+    def get_impact(map_id: str, node: str) -> dict[str, Any]:
+        """選択した関数の呼び元と影響しうる入口。"""
+        try:
+            return impact.impact(get(map_id).code_map, node)
+        except KeyError:
+            raise ApiError(404, "node_not_found", f"関数が地図に無い：{node}") from None
+
     scopes = TreeSitterScopeReader()
 
     @app.get("/api/maps/{map_id}/inside")
@@ -977,7 +986,7 @@ def create_app(
         kind = (pair.changes() or {}).get(file)
         if (
             kind not in ("added", "modified", "deleted")
-            or not file.endswith((".py", ".ts", ".tsx"))
+            or not file.endswith((".py", ".ts", ".tsx", ".go"))
             or (kind != "deleted" and not any(n.path == file for n in loaded.code_map.nodes))
         ):
             raise ApiError(422, "invalid_file", "変更対象のコードを選んでください")
