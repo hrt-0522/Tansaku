@@ -63,7 +63,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 | `GET /api/maps/{id}/unresolved?offset=&limit=` | 結べない呼び出しの一覧：呼ぶ関数・元の書き方・理由の符号と説明（`explain`。プログラムの決まった文）・場所 | `code.unresolved` |
 | `GET /api/maps/{id}/layer-graph` | 層どうしの依存：`layers`（高さ `rank`・モジュール数）と `edges`（`src`・`dst`・本数・向き `direction`：`down`・`skip`・`reverse`・`side`・`free`・例 5 つまで）。テスト・見本は除く | `code.layer_graph` |
 | `POST /api/maps/{id}/chat` | 本文 `{"provider", "question", "context": {"view", "entry", "zoom"}, "history": [{"role", "text"}]}`。地図への問い合わせ（道具）から答える。このリポジトリの送信許可が True のときだけ、本文を読む道具 `read_source` も渡す（ADR 0035・0040・0063）。返すのは `answer`・`origin`（いつも `llm`。AI の印）・`queries`（使った問い合わせ）・`nodes`（問い合わせに出てきた点）・`cited`（答えに挙げたファイルと行と、地図にあるか）・`source_sent`（本文を読める状態で答えたか） | `chat.ask`（`usecases/chat.py`） |
-| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
+| `GET /api/maps/{id}/insights` | 裏の設計読み役が作った解説と、作る仕事の状態（ADR 0044）。`{provider, consent（true・false・null）, status（idle・running・done・partial・failed。partial は全体像はあるが教科書の章の文が足りない、Issue #177）, steps: [{id, label, status（done・running・waiting・failed）, note, done, total, active_chapters?}]（手順。並びは consent・plan・modules・verify・overview・chapters・save、Issue #129・#145）, progress: {done, total}, chapters: {done, total}（章の文が今の中身に合っていくつあるか。許可を決める前と running の間は null）, error, overview: {purpose, how_to_read, start_at, unverified, origin}, modules: {モジュール: {role, detail, layer, key_defs, unverified, origin}}, features: {機能: {name, summary, unverified, origin}}, dropped, omitted, source_sent, prompt_version}`。中身が変わったモジュールの古い解説は出さない | `insight.view`（`usecases/insight.py`） |
 | `PUT /api/maps/{id}/insights/consent` | 本文 `{"provider", "allow": true か false}`。このリポジトリのソースを LLM に送るかを決め、認証があれば作り始める。GET と同じ形を返す。決めたリポジトリは、次から開くたびに裏で作る | `insight.build` |
 | `POST /api/maps/{id}/insights?provider=…` | 作り直しを始める（同じ中身なら使い回す）。許可を決めていなければ `consent_required`、認証が無ければ `no_credential` | `insight.build` |
 | `PUT /api/settings/provider` | `{"provider":"claude"}` または `{"provider":"codex"}` を保存。選択と認証状態を返す。チャット・許可・解説再開で送信先を省略すると従来どおり claude 扱い | [ADR 0071](../adr/0071-codex-provider.md) |
@@ -85,6 +85,30 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 - 一覧はどれも `{"total", "offset", "limit", "items"}` で返す。`limit` の既定は 50。総数を必ず返し、黙って落とさない
 - `summary` は `files`（モジュールの数）・`nodes`（種類ごと）・`calls`（状態ごと）・`entry_points`・`frameworks`（フレームワークごとの入口の数）・`unreached_functions`
 - 開いた地図の一覧も同じ DuckDB に残す。サーバーを立て直しても、`GET /api/maps` は残した記録を新しい順に返し（`updated_at` 付き）、`GET /api/maps/{id}` などはメモリに無ければ置き場から読み戻す（[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）。`--no-cache` のときは残さない
+
+### ステップ 6 の章とパートの進捗
+
+`GET /api/maps/{id}/insights` の `steps` から `id` が `chapters` の要素を読む。[ADR 0077](../adr/0077-chapter-part-progress.md) に従い、従来の項目に `active_chapters` を加える。次は合成データで 2 章を同時に処理したときの応答から、この要素を抜き出した例。
+
+```json
+{
+  "id": "chapters",
+  "label": "AI が教科書の章ごとに、各ステップを説明する",
+  "status": "running",
+  "note": "初めて書く章 3",
+  "done": 1,
+  "total": 3,
+  "active_chapters": [
+    {"id": "f1", "title": "GET /short", "done": 0, "total": 1},
+    {"id": "f2", "title": "GET /long", "done": 17, "total": 18}
+  ]
+}
+```
+
+- 手順の `done` と `total` は完了した章数と全章数。例では本の前半だけが完了し、残る 2 章は作成中。実行中も応答直下の `chapters` は従来どおり `null` で、直下の `progress` はモジュールと全体像の進捗を表す。
+- 一覧の `id` と `title` は現在の目次の章 ID と章名。配列の位置や章名で識別しない。最初のパートの処理を始めてから章の処理が終わるまで、再試行中も 1 章につき 1 件を返す。本の前半や全件再利用した章は一覧に載らない。
+- 一覧の `total` は先頭を含む実際の分割数（分割なしは 1）。`done` は今の指紋で再利用できた数と今回保存できた数の合計。順不同で終わるため、17 件完了でも次に必要なのが 18 番とは限らない。最後の保存で一覧から消え、手順の完了数が 1 増える。
+- 完了・失敗・キャンセル後は一覧が空になる。手順の開始前、サーバー再起動後、旧版では項目が無い場合もあり、空配列と同じ扱いにできる。
 
 ## 3. 誤りの形
 
