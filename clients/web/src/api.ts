@@ -368,7 +368,22 @@ const q = (params: Record<string, string | number | undefined>) => {
   return t ? `?${t}` : "";
 };
 
+export type ReadingVersion = { commit: string | null; fingerprint: string };
+export type ReadingChanges = {
+  previous: ReadingVersion | null;
+  current: ReadingVersion | null;
+  provider: Provider;
+  consent: boolean | null;
+  items: { file: string; kind: "added" | "modified" | "deleted"; readable: boolean }[];
+};
+export type ChangeExplanation = {
+  behavior: string; impact: string; line: number; quote: string; function: string | null; source_sent: boolean;
+};
+
 export const api = {
+  readingChanges: (id: string) => call<ReadingChanges>(`/api/maps/${id}/reading-changes`),
+  explainChange: (id: string, body: { provider: Provider; file: string; previous: ReadingVersion; current: ReadingVersion }) =>
+    call<ChangeExplanation>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
   // source は GitHub の URL か手元のフォルダ。今のサーバーは path を読むので両方を送る（Issue #94）
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),

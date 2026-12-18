@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -46,7 +47,7 @@ from tansaku.application.ports import (
     SourceRecord,
     StoreBusy,
 )
-from tansaku.application.usecases import chat, code, guide, incremental, narrator
+from tansaku.application.usecases import chat, code, guide, incremental, narrator, reading_changes
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
@@ -57,6 +58,7 @@ from tansaku.application.usecases.source_tool import Reader
 from tansaku.application.usecases.zoom import ZoomNotReady
 from tansaku.domain.intake import GitSpec, SourceRejected, Spec, classify_source
 from tansaku.domain.map import CodeMap
+from tansaku.domain.readings import Readings
 from tansaku.entrypoints.composition import (
     forget_record,
     index_and_remember,
@@ -128,6 +130,17 @@ Provider = Literal["claude", "codex"]
 
 class ProviderRequest(BaseModel):
     provider: Provider
+
+
+class ReadingVersion(BaseModel):
+    commit: str | None
+    fingerprint: str
+
+
+class ChangeRequest(ProviderRequest):
+    file: str
+    previous: ReadingVersion
+    current: ReadingVersion
 
 
 class ConsentRequest(BaseModel):
@@ -902,6 +915,84 @@ def create_app(
                 raise ApiError(409, "llm_busy", "解説の完了を待ってください")
             start_insights(loaded, force=force)
             return insight_view(loaded)
+
+    def comparison(map_id: str) -> tuple[_Loaded, Readings | None]:
+        loaded = get(map_id)
+        if cache_dir is None:
+            return loaded, None
+        try:
+            with locked(publication_lock(map_id)), closing(with_store(cache_dir)) as store:
+                rec = store.record(map_id)
+                pair = store.readings(map_id)
+                if (
+                    not rec
+                    or rec.root != str(loaded.root)
+                    or (
+                        pair
+                        and (pair.repo != loaded.repo or pair.current.fingerprint != rec.key.commit)
+                    )
+                ):
+                    raise ApiError(409, "map_changed", "地図を開き直してください")
+                return loaded, pair
+        except StoreBusy:
+            raise ApiError(503, "cache_busy", "比較を読み込めません") from None
+
+    @app.get("/api/maps/{map_id}/reading-changes")
+    def get_changes(map_id: str) -> dict[str, Any]:
+        loaded, pair = comparison(map_id)
+        view = reading_changes.summary(pair, loaded.code_map)
+        with switching:
+            return {**view, "provider": provider, "consent": notes.consent(repo_key(loaded.repo))}
+
+    @app.post("/api/maps/{map_id}/reading-changes")
+    async def explain_change(map_id: str, req: ChangeRequest) -> dict[str, Any]:
+        nonlocal chats
+        loaded, pair = await asyncio.to_thread(comparison, map_id)
+        if (
+            pair is None
+            or req.previous.model_dump() != reading_changes.version(pair.previous)
+            or req.current.model_dump() != reading_changes.version(pair.current)
+        ):
+            raise ApiError(409, "map_changed", "比較する版を確認してください")
+        with switching:
+            require_provider(req.provider)
+            if notes.consent(repo_key(loaded.repo)) is not True:
+                raise ApiError(409, "consent_required", "本文の送信許可が必要です")
+            chats += 1
+        try:
+            use_codex = req.provider == "codex"
+            if use_codex and not (await asyncio.to_thread(status))["configured"]:
+                raise cred.NoCredential
+            env = {} if use_codex else cred.sdk_env(secrets)
+            evidence = await asyncio.to_thread(
+                reading_changes.material, pair, loaded.code_map, req.file, reader(loaded)
+            )
+            with switching:
+                if maps.get(map_id) is not loaded:
+                    raise ApiError(409, "map_changed", "地図を開き直してください")
+                if notes.consent(repo_key(loaded.repo)) is not True:
+                    raise ApiError(409, "consent_required", "本文の送信許可が必要です")
+            model = codex_model() if use_codex else architect_model or _default_architect()
+            result = await model.run(
+                system=reading_changes.SYSTEM,
+                prompt=evidence.prompt,
+                tools=[],
+                env=env,
+                schema=reading_changes.SCHEMA,
+                max_turns=3,
+            )
+            if maps.get(map_id) is not loaded:
+                raise ApiError(409, "map_changed", "地図を開き直してください")
+            return evidence.verify(result)
+        except cred.NoCredential:
+            raise ApiError(409, "no_credential", "設定で認証を確認してください") from None
+        except (OSError, ValueError):
+            raise ApiError(422, "insufficient_evidence", "根拠を確認できません") from None
+        except LlmFailed:
+            raise ApiError(502, "llm_failed", "解説できませんでした") from None
+        finally:
+            with switching:
+                chats -= 1
 
     @app.post("/api/maps/{map_id}/chat")
     async def post_chat(map_id: str, req: ChatRequest) -> dict[str, Any]:
