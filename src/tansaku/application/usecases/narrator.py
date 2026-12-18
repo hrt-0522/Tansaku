@@ -121,9 +121,19 @@ def _sources(value: Any) -> list[str]:
 _BUILTINS = frozenset(dir(builtins))  # Python に最初から入っている名前（Issue #198）
 
 
-def known_for(pack: dict[str, Any], known: set[str]) -> set[str]:
+def known_for(pack: dict[str, Any], known: set[str], scopes: ScopeReader | None = None) -> N.Known:
     """文に書いてよい名前：地図の名前・Python の組み込みの名前と、この頼みで渡したソース・README に出てくるもの。"""
-    return N.Known(known | _BUILTINS, "\n".join(_sources(pack)))
+    names = N.Known(known | _BUILTINS, "\n".join(_sources(pack)))
+    if scopes is not None:
+        for item in pack.get("steps", []):
+            source = item.get("source")
+            if (
+                source
+                and re.search(r"\b_\b", source)
+                and scopes.binds_local(_LINE_NO.sub("", source), "_")
+            ):
+                names.underscore_steps.add(item["step"])
+    return names
 
 
 def shared_first(c: Course) -> dict[str, str]:
@@ -810,7 +820,7 @@ async def narrate(
         todo: list[Coroutine[Any, Any, None]] = []
         if kept is None and pack["asked"]:
             want = pack["asked"]
-            k = known_for(pack, known)
+            k = known_for(pack, known, scopes)
             todo.append(
                 ask(
                     "chapter",
@@ -834,7 +844,7 @@ async def narrate(
             if _keep(store, "chapter_more", more_key, more_digest, more["asked"]) is not None:
                 continue
             want = more["asked"]
-            k = known_for(more, known)
+            k = known_for(more, known, scopes)
             todo.append(
                 ask(
                     "chapter_more",
