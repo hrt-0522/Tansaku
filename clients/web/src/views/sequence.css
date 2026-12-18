@@ -1,0 +1,21 @@
+.sequence { min-width: 0; }
+.sequence .chips { margin-bottom: 10px; }
+.seq-names { margin-bottom: 8px; overflow-wrap: anywhere; }
+.seq-names summary { cursor: pointer; color: var(--accent); }
+.seq-scroll { overflow: auto; max-height: 62vh; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.seq-head, .seq-track { display: flex; }
+.seq-head { position: sticky; top: 0; z-index: 1; background: var(--accent-bg); align-items: center; }
+.seq-head > div, .seq-track span { flex: 1; min-width: 0; text-align: center; }
+.seq-head > div { padding: 9px 0; overflow-wrap: anywhere; }
+.seq-head .mono { display: inline-block; max-width: 95%; vertical-align: middle; text-align: center; overflow-wrap: anywhere; }
+.sequence ol { list-style: none; margin: 0; padding: 0; }
+.sequence li { position: relative; border-top: 1px solid var(--line2); padding: 8px 10px 32px; text-align: center; }
+.sequence li:hover { background: var(--soft); }
+.seq-caption { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; background: var(--panel); padding: 0 6px; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.seq-caption strong { color: var(--accent-ink); }
+.seq-track { position: absolute; inset: 0; }
+.seq-track span::before { content: ""; display: block; height: 100%; margin-left: 50%; border-left: 1px dashed var(--muted); }
+.seq-track b { position: absolute; bottom: 13px; border-bottom: 2px solid var(--accent); }
+.seq-track b::after { content: ""; position: absolute; bottom: -6px; border: 5px solid transparent; border-left: 8px solid var(--accent); right: -5px; }
+.seq-track .left::after, .seq-track .loop::after { transform: rotate(180deg); left: -5px; right: auto; }
+.seq-track .loop { height: 11px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
