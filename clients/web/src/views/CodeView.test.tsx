@@ -217,3 +217,15 @@ test("new の直後に呼ぶ TS のメソッドから定義へ移る", async () 
   await userEvent.click(await screen.findByRole("link", { name: "render" }));
   expect(go).toHaveBeenCalledWith("view.ts", 3);
 });
+test("Go のメソッドから定義へ移る", async () => {
+  const go = vi.fn();
+  const file = "app.go";
+  vi.mocked(api.source).mockResolvedValue({ file, start: 1, end: 1, total: 1, lines: ["View{}.render()"] });
+  vi.mocked(api.outline).mockResolvedValue({
+    file, module: "go:app.go", defs: [],
+    calls: [{ line: 1, src: "go:app.go", raw: "View{}.render", dst: "go:view.go.View.render", status: "resolved", reason: null, kind: "calls", target: null, origin: "program", dst_file: "view.go", dst_line: 3 }],
+  });
+  render(<CodeView mapId="m" file={file} onGo={go} />);
+  await userEvent.click(await screen.findByRole("link", { name: "render" }));
+  expect(go).toHaveBeenCalledWith("view.go", 3);
+});

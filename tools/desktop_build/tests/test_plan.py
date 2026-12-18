@@ -33,7 +33,13 @@ def test_Engine_は_PyInstaller_のフォルダの形で_要るものを入れ�
     assert a[:4] == ["uv", "run", "--with", "pyinstaller"]
     assert "--onedir" in a and "--onefile" not in a
     assert a[a.index("--name") + 1] == ENGINE_NAME
-    for pkg in ("claude_agent_sdk", "tree_sitter_python", "tree_sitter_typescript", "duckdb"):
+    for pkg in (
+        "claude_agent_sdk",
+        "tree_sitter_python",
+        "tree_sitter_typescript",
+        "tree_sitter_go",
+        "duckdb",
+    ):
         assert pkg in [a[i + 1] for i, x in enumerate(a) if x == "--collect-all"]
     assert "keyring" in [a[i + 1] for i, x in enumerate(a) if x == "--collect-submodules"]
     web = str(ROOT / "src/tansaku/entrypoints/server/web")

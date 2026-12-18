@@ -17,6 +17,7 @@ import tree_sitter_python
 from tree_sitter import Language, Node, Parser, Tree
 
 from tansaku.adapters.parsing import constant_filenames
+from tansaku.adapters.parsing.go import scopes as go_scopes
 from tansaku.adapters.parsing.typescript import scopes as ts_scopes
 from tansaku.languages.python.scope import (
     AttrUse,
@@ -629,6 +630,12 @@ class TreeSitterScopeReader:
     ) -> Scope | None:
         data = text.encode()
         digest = hashlib.blake2b(data, digest_size=16).digest()
+        if path.endswith(".go"):
+            if getattr(self._local, "go_key", None) != digest:
+                self._local.go = go_scopes(data)
+                self._local.go_key = digest
+            definitions: dict[tuple[int, int, str], Scope] = self._local.go
+            return definitions.get((line_start, line_end, name))
         if path.endswith((".ts", ".tsx")):
             ts_key = (digest, path.endswith(".tsx"))
             if getattr(self._local, "ts_key", None) != ts_key:

@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from tansaku.domain.intake import Spec
 from tansaku.domain.map import CodeMap, Edge, EdgeKind, EntryPoint, MapKey
+from tansaku.languages.go import File as GoFile
 from tansaku.languages.python.facts import ModuleFacts
 from tansaku.languages.python.resolver import Resolver
 from tansaku.languages.python.scope import Scope
@@ -183,6 +184,7 @@ class CredentialStore(Protocol):
 class ParsedSources:
     python: list[ModuleFacts]
     typescript: dict[str, Module]
+    go: list[GoFile]
 
 
 class SourceParser(Protocol):

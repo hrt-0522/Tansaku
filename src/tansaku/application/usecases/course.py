@@ -137,6 +137,8 @@ def entry_tier(ep: EntryPoint) -> int:
 def _entry_title(ep: EntryPoint, node_id: str) -> str:
     if ep.framework in LATER_FRAMEWORKS and ep.kind == "migration":
         return f"{ep.kind} {node_id.split('.')[-2]}"  # バージョンの名前（upgrade と downgrade を 1 章に）
+    if ep.framework == "go":
+        return f"{ep.kind} {node_id.removeprefix('go:')}"
     if ep.framework == "typescript":
         return f"{ep.kind} {node_id.removeprefix('ts:')}"
     if ep.method or ep.path:

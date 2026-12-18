@@ -2,15 +2,17 @@
 // 行をまたぐ色（複数行の文字列など）は、行の終わりで閉じて次の行で開き直す。
 import hljs from "highlight.js/lib/core";
 import python from "highlight.js/lib/languages/python";
+import go from "highlight.js/lib/languages/go";
 import typescript from "highlight.js/lib/languages/typescript";
 
 hljs.registerLanguage("python", python);
+hljs.registerLanguage("go", go);
 hljs.registerLanguage("typescript", typescript);
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function highlightLines(lines: string[], file: string): string[] {
-  const language = file.endsWith(".py") ? "python" : /\.tsx?$/.test(file) ? "typescript" : null;
+  const language = file.endsWith(".py") ? "python" : /\.tsx?$/.test(file) ? "typescript" : file.endsWith(".go") ? "go" : null;
   if (!language) return lines.map(escape);
   const html = hljs.highlight(lines.join("\n"), { language, ignoreIllegals: true }).value;
   const out: string[] = [];
