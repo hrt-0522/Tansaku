@@ -23,6 +23,7 @@ COLLECT_ALL = (
     "claude_agent_sdk",
     "tree_sitter_python",
     "tree_sitter_typescript",
+    "tree_sitter_go",
     "tree_sitter",
     "duckdb",
 )

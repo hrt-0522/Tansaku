@@ -60,7 +60,7 @@ export const GLOSSARY: Record<TermKey, { word: string; short: string; long: stri
   module: {
     word: "モジュール",
     short: "1 つのソースファイル",
-    long: "TypeScript では .ts や .tsx、Python では .py のファイルが 1 つのモジュールです。app/api/users.py なら app.api.users という名前になります。",
+    long: "Tansaku では .py、.ts、.tsx、.go の各ファイルを 1 つのモジュールとして表示します。Go では同じフォルダで package 宣言が同じファイルをまとめて名前を探します。",
   },
   layer: {
     word: "層",
