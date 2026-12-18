@@ -173,8 +173,9 @@ def index_and_remember(
         return index_repository(ws.root, RepositoryParser(), frameworks), None
     store = _store(data)
     try:
+        files: dict[str, str] = {}
         code_map, key = index_with_key(
-            ws.root, RepositoryParser(), frameworks, store, LocalSnapshot(), ws.repo
+            ws.root, RepositoryParser(), frameworks, store, LocalSnapshot(files), ws.repo
         )
         rec = SourceRecord(
             id=record_id,
@@ -186,7 +187,7 @@ def index_and_remember(
         )
         previous = store.record(record_id)
         with ws.lease.saving() if isinstance(ws.lease, Lease) else nullcontext():
-            store.remember(rec)
+            store.remember(rec, files)
         if previous is not None and previous.root != rec.root:
             retire(workspaces_dir(data), Path(previous.root))
         return code_map, rec
