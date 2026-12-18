@@ -1,7 +1,7 @@
 // 裏の設計読み役が作る解説（Issue #117、ADR 0044）。許可を一度だけ聞き、作っている間は進み具合を出す。
 // 解説は LLM が書いたものなので、いつも「AI が書いた」の印を付け、地図で確かめられなかった名前も出す。
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, type Insights, type InsightStep } from "../api";
+import { api, ApiError, type InsightConcurrency, type Insights, type InsightStep } from "../api";
 
 const POLL_MS = 3000;
 
@@ -60,6 +60,28 @@ function StepProgress({ step, number }: { step: InsightStep; number: number }) {
   );
 }
 
+function limitReason(c: InsightConcurrency) {
+  if (c.reason === "ai") return "AI の混雑・利用制限で送信を調整中";
+  if (c.reason !== "memory" || c.memory_limit !== c.limit) return null;
+  if (c.memory_pressure !== "warning" && c.memory_pressure !== "critical") return null;
+  return c.limit === 0 ? "メモリ不足で新規送信を停止中" : "メモリの負荷により送信を制限中";
+}
+
+function ChapterConcurrency({ step }: { step: InsightStep }) {
+  const c = step.concurrency;
+  if (step.id !== "chapters" || step.status !== "running" || !c) return null;
+  // 上限の縮小前に始めた送信は続く。現在値を上限で切り詰めない。
+  if (!Number.isSafeInteger(c.running) || c.running < 0 || !Number.isSafeInteger(c.limit) || c.limit < 0) return null;
+  const reason = limitReason(c);
+  return (
+    <span className="chapter-concurrency">
+      <span>実行中 {c.running}件・上限 {c.limit}件</span>
+      {Number.isSafeInteger(c.waiting) && c.waiting > 0 && <span>待機中 {c.waiting}件</span>}
+      {reason && <span>{reason}</span>}
+    </span>
+  );
+}
+
 function ChapterParts({ step }: { step: InsightStep }) {
   if (step.id !== "chapters" || step.status !== "running") return null;
   return step.active_chapters?.filter((ch) => ch.total > 1).map(({ id, title, done, total }) => {
@@ -77,9 +99,9 @@ function ChapterParts({ step }: { step: InsightStep }) {
 }
 
 // 裏の仕事の手順（Issue #129）。並びと文はサーバーのプログラムが決め、ここはそのまま出す。
-export function InsightSteps({ steps, showParts, failedStep }: {
+export function InsightSteps({ steps, showLiveProgress, failedStep }: {
   steps?: InsightStep[];
-  showParts: boolean;
+  showLiveProgress: boolean;
   failedStep?: string | null;
 }) {
   if (!steps?.length) return null;
@@ -95,7 +117,12 @@ export function InsightSteps({ steps, showParts, failedStep }: {
             <strong>ステップ{number} / {steps.length}</strong>{" "}
             <span>{now.status === "failed" ? "止まった手順" : "いまの手順"}：{now.label}</span>
             <StepProgress step={now} number={number} />
-            {showParts && <ChapterParts step={now} />}
+            {showLiveProgress && (
+              <>
+                <ChapterConcurrency step={now} />
+                <ChapterParts step={now} />
+              </>
+            )}
           </>
         ) : "手順を見る"}
       </summary>
@@ -248,7 +275,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
           <progress aria-label="解説全体の進捗" max={known ? total : undefined} value={known ? done : undefined} />
           {known && <span>{done} / {total}</span>}
         </div>
-        <InsightSteps key="steps" steps={d.steps} showParts={state.error === undefined} />
+        <InsightSteps key="steps" steps={d.steps} showLiveProgress={state.error === undefined} />
       </div>
     );
   }
@@ -271,7 +298,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
         </div>
         {noKey && <span className="error small">設定で認証を確認してください。</span>}
         {err && <span className="error small">{err}</span>}
-        <InsightSteps key="steps" steps={d.steps} failedStep={d.failed_step} showParts={false} />
+        <InsightSteps key="steps" steps={d.steps} failedStep={d.failed_step} showLiveProgress={false} />
       </div>
     );
   }

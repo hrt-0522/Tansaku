@@ -197,6 +197,16 @@ export type Inside =
       class_vars: ScopeVar[];
       attrs: { name: string; annotation: string | null; set_in: { line: number; method: string }[]; used: number[] }[];
     };
+// 章数とは独立した、AI への送信状況（ADR 0083）。
+export type InsightConcurrency = {
+  running: number;
+  waiting: number;
+  limit: number;
+  ai_limit: number;
+  memory_limit: number | null;
+  memory_pressure: "normal" | "warning" | "critical" | "unknown" | "unsupported";
+  reason: "ai" | "memory" | "ramping_up" | "recovering" | "capacity" | "no_waiting";
+};
 export type InsightStep = {
   id: string;
   label: string;
@@ -204,6 +214,7 @@ export type InsightStep = {
   note: string | null;
   done: number | null;
   total: number | null;
+  concurrency?: InsightConcurrency;
   active_chapters?: { id: string; title: string; done: number; total: number }[];
 };
 export type Insights = {
