@@ -501,3 +501,85 @@ def test_並行する章のパート進捗と中断後の再開(
         assert body["status"] == ("done" if resumed else "failed")
         assert body["steps"][5]["active_chapters"] == []
         assert body["steps"][5]["done"] == (3 if resumed else 1)
+
+
+def test_分割章の検証失敗後に再起動して不足分だけを解説する(
+    tmp_path: Path, secrets: MemoryCredentialStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from tansaku.application.usecases import narrator
+    from tansaku.application.usecases.insight import TASK_MARK
+
+    # GET /long の 18 ステップを 3 分割し、前後が保存されたまま中央だけ欠けさせる。
+    monkeypatch.setattr(narrator, "MAX_ASKED", 6)
+    repo = Path(SAMPLE).parent / "chapter_parts"
+
+    class RecordingArchitect(FakeArchitect):
+        def __init__(self, phase: str) -> None:
+            super().__init__()
+            self.phase = phase
+            self.sent: list[tuple[str, str, int, list[int]]] = []
+
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(TASK_MARK, 1)[1])
+            part = task.get("part", 1)
+            self.sent.append((task["kind"], task.get("chapter", ""), part, task.get("asked", [])))
+            answer = await super().run(**kw)
+            if self.phase == "初回" and part == 2:
+                return {}  # 必須の steps がなく、再試行しても保存できない
+            for step in answer.get("steps", []):
+                step["what"] = f"{self.phase}の解説その{step['step']}です。"
+            return answer
+
+    def explanations(client: TestClient, url: str) -> list[str | None]:
+        steps = client.get(url).json()["steps"]
+        return [s["ai"]["what"] if s.get("ai") else None for s in steps]
+
+    first = RecordingArchitect("初回")
+    missing = ("chapter_more", "GET /long", 2, list(range(7, 13)))
+    saved = [f"初回の解説その{i}です。" for i in range(1, 19)]
+    partial = saved[:6] + [None] * 6 + saved[12:]
+    with _client(tmp_path, secrets, first) as c:
+        mid = c.post("/api/maps", json={"source": str(repo)}).json()["id"]
+        url = f"/api/maps/{mid}/insights"
+        course = f"/api/maps/{mid}/course"
+        chapters = c.get(course).json()["chapters"]
+        ids = {ch["title"]: ch["id"] for ch in chapters}
+        long_url = f"{course}/{ids['GET /long']}"
+        short_url = f"{course}/{ids['GET /short']}"
+        assert c.put(url + "/consent", json={"allow": False}).is_success
+        _wait(c)
+        chapters_sent = [row for row in first.sent if row[0] in ("chapter", "chapter_more")]
+        assert sorted(chapters_sent) == [
+            ("chapter", "GET /long", 1, list(range(1, 7))),
+            ("chapter", "GET /short", 1, [1]),
+            missing,
+            missing,
+            ("chapter_more", "GET /long", 3, list(range(13, 19))),
+        ]
+        assert c.get(url).json()["status"] == "partial"
+        assert explanations(c, long_url) == partial
+
+    resumed = RecordingArchitect("再開")
+    with _client(tmp_path, secrets, resumed) as c:
+        body = c.get(url).json()
+        assert body["status"] == "partial"
+        assert body["chapters"] == {"done": 2, "total": 3}
+        step = next(s for s in body["steps"] if s["id"] == "chapters")
+        assert step["status"] != "running"
+        assert step.get("active_chapters", []) == []
+        assert explanations(c, long_url) == partial
+        assert explanations(c, short_url) == [saved[0]]
+        assert resumed.sent == []
+
+        assert c.post(url).is_success
+        _wait(c)
+        assert resumed.sent == [missing]
+        body = c.get(url).json()
+        assert body["status"] == "done"
+        assert body["chapters"] == {"done": 3, "total": 3}
+        assert next(s for s in body["steps"] if s["id"] == "chapters")["active_chapters"] == []
+        restored = [f"再開の解説その{i}です。" for i in range(7, 13)]
+        assert explanations(c, long_url) == saved[:6] + restored + saved[12:]
+        assert explanations(c, short_url) == [saved[0]]
