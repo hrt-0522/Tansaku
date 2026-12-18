@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -65,6 +66,9 @@ def _engine_step(root: Path) -> Step:
     argv += ["--additional-hooks-dir", str(root / "tools" / "desktop_build" / "hooks")]
     for pkg in ("mypy", "pytest", "_pytest"):
         argv += ["--exclude-module", pkg]
+    if sys.platform == "darwin":
+        # pyarrow.fs が任意で読む S3 拡張だけを外し、共有ライブラリは依存解析に任せる。
+        argv += ["--exclude-module", "pyarrow._s3fs"]
     for pkg in COLLECT_ALL:
         argv += ["--collect-all", pkg]
     for pkg in COLLECT_SUBMODULES:
