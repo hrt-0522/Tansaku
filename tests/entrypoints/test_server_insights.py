@@ -432,17 +432,39 @@ def test_分割章の未確認名を後続の本文と一緒に返す(
     assert chapter["ai"]["unverified"] == ["Later"]
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
 @pytest.mark.parametrize("cancel", [False, True])
 def test_並行する章のパート進捗と中断後の再開(
-    monkeypatch: pytest.MonkeyPatch, secrets: MemoryCredentialStore, cancel: bool
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: MemoryCredentialStore,
+    cancel: bool,
+    platform: str,
 ) -> None:
     import asyncio
     import json
     import threading
+    from types import SimpleNamespace
 
-    from tansaku.application.usecases import narrator
+    from tansaku.adapters import memory_pressure
+    from tansaku.application.usecases import narrator, pool
     from tansaku.application.usecases.insight import TASK_MARK
 
+    monkeypatch.setattr(memory_pressure, "sys", SimpleNamespace(platform=platform))
+    sampled = threading.Event()
+    level: int | None = 1
+    previous = level
+    lock = threading.Lock()
+
+    def read() -> int | None:
+        nonlocal previous
+        with lock:
+            if previous == level:
+                sampled.set()
+            previous = level
+            return previous
+
+    monkeypatch.setattr(pool, "POLL", 0.01)
+    monkeypatch.setattr(memory_pressure, "_read", read)
     monkeypatch.setattr(narrator, "MAX_ASKED", 1)
     chapter_repo = Path(SAMPLE).parent / "chapter_parts"
     release = threading.Event()
@@ -491,6 +513,31 @@ def test_並行する章のパート進捗と中断後の再開(
             step = body["steps"][5]
             assert body["chapters"] is None
             assert (step["done"], step["total"]) == (1, 3)
+            mac = platform == "darwin"
+            assert step["concurrency"] == {
+                "running": 2,
+                "waiting": 0,
+                "limit": 4 if mac else 32,
+                "ai_limit": 32,
+                "memory_limit": 4 if mac else None,
+                "memory_pressure": "normal" if mac else "unsupported",
+                "reason": "ramping_up" if mac else "no_waiting",
+            }
+            if mac:
+                for next_level, state, limit, reason in [
+                    (4, "critical", 0, "memory"),
+                    (None, "unknown", 1, "memory"),
+                    (1, "normal", 1, "recovering"),
+                ]:
+                    with lock:
+                        level = next_level
+                        sampled.clear()
+                    assert sampled.wait(3)
+                    current = c.get(url).json()["steps"][5]["concurrency"]
+                    assert current["memory_pressure"] == state
+                    assert current["limit"] == limit
+                    assert current["reason"] == reason
+                    assert current["running"] == 2  # 縮小前の送信は続く
             assert sorted(step["active_chapters"], key=lambda row: row["title"]) == [
                 {"id": ids["GET /long"], "title": "GET /long", "done": 17, "total": 18},
                 {"id": ids["GET /short"], "title": "GET /short", "done": 0, "total": 1},
@@ -500,6 +547,7 @@ def test_並行する章のパート進捗と中断後の再開(
             _wait(c)
         body = c.get(url).json()
         assert body["status"] == ("done" if resumed else "failed")
+        assert "concurrency" not in body["steps"][5]
         if resumed:
             assert not {"failed_step", "error_code", "retryable"}.intersection(body)
         else:
@@ -760,3 +808,52 @@ def test_他の組が検証済みでも失敗した生成手順を返す(
     c.put(url + "/consent", json={"allow": False})
     _wait(c)
     assert c.get(url).json()["failed_step"] == "modules"
+
+
+def test_章のAI再試行待ちをメモリの初期上限と区別する(
+    monkeypatch: pytest.MonkeyPatch, secrets: MemoryCredentialStore
+) -> None:
+    import asyncio
+    import json
+    import threading
+
+    from tansaku.adapters import memory_pressure
+    from tansaku.application.ports import LlmBusy
+    from tansaku.application.usecases import insight, pool
+
+    sleeping = threading.Event()
+    resume = threading.Event()
+
+    async def wait(_: float) -> None:
+        sleeping.set()
+        assert await asyncio.to_thread(resume.wait, 5)
+
+    class BusyBook(FakeArchitect):
+        attempts = 0
+
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(insight.TASK_MARK, 1)[1])
+            if task["kind"] == "book":
+                self.attempts += 1
+                if self.attempts == 1:
+                    raise LlmBusy("混雑")
+            return await super().run(**kw)
+
+    monkeypatch.setattr(memory_pressure, "reader", lambda: lambda: 1)
+    monkeypatch.setattr(insight, "Pool", lambda: pool.Pool(sleep=wait))
+    model = BusyBook()
+    c = TestClient(create_app(credentials=secrets, architect_model=model))
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    url = f"/api/maps/{mid}/insights"
+    try:
+        assert c.put(url + "/consent", json={"allow": False}).is_success
+        assert sleeping.wait(5)
+        status = c.get(url).json()["steps"][5]["concurrency"]
+        assert status["reason"] == "ai"
+        assert status["waiting"] >= 1
+        assert status["ai_limit"] == 16 and status["limit"] == 4
+    finally:
+        resume.set()
+        _wait(c)
+    assert model.attempts == 2
+    assert "concurrency" not in c.get(url).json()["steps"][5]
