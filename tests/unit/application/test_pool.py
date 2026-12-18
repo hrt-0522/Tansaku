@@ -102,6 +102,8 @@ def test_枠切れ後は待ち行列から送らない() -> None:
         pool = Pool(start=2, now=lambda: 0)
         results = await asyncio.gather(*(pool.run(busy) for _ in range(8)), return_exceptions=True)
         assert all(isinstance(r, LlmExhausted) for r in results)
+        assert pool.status()["limit"] == pool.status()["waiting"] == 0
+        assert pool.status()["reason"] == "ai"
 
     asyncio.run(run())
     assert calls == 2
@@ -134,3 +136,61 @@ def test_近い回復時刻まで未開始の仕事も待つ() -> None:
 
     asyncio.run(run())
     assert len(sent) == 3 and min(sent[1:]) >= 180
+
+
+def test_混雑で待つ間と上限を戻す間を区別する() -> None:
+    attempts = 0
+
+    async def sleep(_: float) -> None:
+        assert pool.status()["reason"] == "ai"
+        assert pool.status()["waiting"] == 1
+        assert pool.status()["running"] == 0
+        assert pool.status()["limit"] == 2
+
+    async def work() -> None:
+        nonlocal attempts
+        attempts += 1
+        async with pool.sending():
+            assert pool.status()["running"] == 1
+            if attempts == 1:
+                raise LlmBusy("混雑")
+
+    async def go() -> None:
+        await pool.run(work)
+        await pool.run(work)
+        assert pool.status()["reason"] == "recovering"
+        assert pool.status()["limit"] == 3
+        for _ in range(3):
+            await pool.run(work)
+        assert pool.status()["reason"] == "no_waiting"
+        assert pool.status()["limit"] == 4
+
+    pool = Pool(start=4, sleep=sleep)
+    asyncio.run(go())
+
+
+def test_空き待ちの取消と送信失敗を数に残さない() -> None:
+    async def go() -> None:
+        pool = Pool(start=1)
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def work() -> None:
+            async with pool.sending():
+                started.set()
+                await release.wait()
+                raise LlmFailed("失敗")
+
+        first = asyncio.create_task(pool.run(work))
+        await started.wait()
+        other = asyncio.create_task(pool.run(work))
+        await asyncio.sleep(0)
+        snapshot = pool.status()
+        other.cancel()
+        release.set()
+        await asyncio.gather(first, other, return_exceptions=True)
+        assert snapshot["waiting"] == snapshot["running"] == 1
+        assert snapshot["reason"] == "capacity"
+        assert pool.status()["waiting"] == pool.status()["running"] == 0
+
+    asyncio.run(go())
