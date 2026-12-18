@@ -411,6 +411,13 @@ span.mod-file { color: #6b7280; cursor: default; }
 .insight-steps summary { cursor: pointer; color: var(--ink2); }
 .insight-steps summary strong { color: var(--ai); margin-right: 6px; }
 .insight-steps summary .step-progress { margin-top: 4px; }
+.chapter-parts {
+  display: block; margin-top: 8px; padding-left: 10px; border-left: 2px solid #f3d2b0;
+}
+.chapter-parts .step-progress > span { flex: none; }
+@container insights (max-width: 280px) {
+  .chapter-parts .step-progress { flex-direction: column; align-items: stretch; gap: 2px; }
+}
 .insight-steps ol {
   list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px;
   grid-template-columns: max-content minmax(0, 1fr) 5em 30%;
