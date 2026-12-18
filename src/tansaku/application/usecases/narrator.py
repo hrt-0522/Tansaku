@@ -19,6 +19,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from typing import Any
 
 from tansaku.application.ports import (
@@ -46,6 +47,7 @@ from tansaku.application.usecases.roadmap import is_aside_module
 from tansaku.domain import insight as D
 from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap, NodeKind
+from tansaku.languages.python.typed_names import module_imports, typed_names
 
 TASK_MARK = "<<材料>>"
 MAX_ASKED = 40  # 1 回の上限。残りは続きで頼む
@@ -121,10 +123,29 @@ def _sources(value: Any) -> list[str]:
 _BUILTINS = frozenset(dir(builtins))  # Python に最初から入っている名前（Issue #198）
 
 
-def known_for(pack: dict[str, Any], known: set[str], scopes: ScopeReader | None = None) -> N.Known:
+def known_for(
+    pack: dict[str, Any],
+    known: set[str],
+    scopes: ScopeReader | None = None,
+    *,
+    imports: Callable[[str], dict[str, str]] | None = None,
+) -> N.Known:
     """文に書いてよい名前：地図の名前・Python の組み込みの名前と、この頼みで渡したソース・README に出てくるもの。"""
+    base = known | _BUILTINS
+    defined = {
+        item["id"]
+        for key in ("classes", "definitions")
+        for item in pack.get(key, [])
+        if "id" in item and item.get("via") != "alias"
+    }
+    for key in ("steps", "classes", "definitions"):
+        for item in pack.get(key, []):
+            source = item.get("source")
+            if isinstance(source, str):
+                bindings = imports(item["id"]) if imports and "id" in item else {}
+                base.update(typed_names(_LINE_NO.sub("", source), bindings, defined))
     sources = _sources(pack)
-    names = N.Known(known | _BUILTINS, "\n".join(sources))
+    names = N.Known(base, "\n".join(sources))
     masked: dict[str, str] = {}
     if scopes is not None:
         for item in pack.get("steps", []):
@@ -708,6 +729,20 @@ async def narrate(
     names = feature_names or {}
     chapters = [ch for ch in c.chapters if ch.kind == "feature"]
     known = D.known_names(code_map)
+    paths = {n.id: n.path for n in code_map.nodes}
+
+    @lru_cache(maxsize=128)
+    def file_imports(path: str) -> dict[str, str]:
+        if read is None:
+            return {}
+        try:
+            return module_imports(read(path))
+        except (OSError, KeyError):
+            return {}
+
+    def imports(node: str) -> dict[str, str]:
+        return file_imports(paths[node]) if node in paths else {}
+
     total = len(chapters) + 1
 
     stats = {"asked": 0, "reused": 0, "retried": 0}
@@ -791,7 +826,7 @@ async def narrate(
         planned("book", _key(repo, "book"))
         entries = {e["id"] for e in book["entries"]}
         classes = {x["id"] for x in book["classes"]}
-        book_known = known_for(book, known)
+        book_known = known_for(book, known, imports=imports)
         jobs.append(
             ask(
                 "book",
@@ -829,7 +864,7 @@ async def narrate(
         todo: list[Coroutine[Any, Any, None]] = []
         if kept is None and pack["asked"]:
             want = pack["asked"]
-            k = known_for(pack, known, scopes)
+            k = known_for(pack, known, scopes, imports=imports)
             todo.append(
                 ask(
                     "chapter",
@@ -853,7 +888,7 @@ async def narrate(
             if _keep(store, "chapter_more", more_key, more_digest, more["asked"]) is not None:
                 continue
             want = more["asked"]
-            k = known_for(more, known, scopes)
+            k = known_for(more, known, scopes, imports=imports)
             todo.append(
                 ask(
                     "chapter_more",
