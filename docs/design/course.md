@@ -164,6 +164,12 @@ LLM が無くても、章・ステップ・コードの場所・地図の事実�
 - バージョン（`NARRATOR_VERSION`）と情報の指紋が同じで、使える文が残っていれば LLM を呼ばない。機能の名前が変わっても使い回す
 - コード：`application/usecases/narrator.py`・頼み方 `narrator_prompt.py`
 
+#### 型名で書かれたメンバーの確認（[ADR 0080](../adr/0080-typed-name-evidence.md)）
+
+- 同じ関数に `path: Path` と `path.resolve()` があれば `Path.resolve`、`result: NodeResult` と `result.updates` があれば `NodeResult.updates` を認める。単純な引数・変数の型注釈、変数どうしの代入、クラスのメソッド・項目の定義と通常のメソッドの `self` を見る。
+- `from pathlib import Path as P` と `p = P(...)` のように、import 先と生成した型が分かる代入も使う。生成先は `pathlib.Path`、抜粋内のクラス、その回に添えたクラスの識別子と import 先が一致するものに限る。元ファイルの import は本文を読めるときだけ参照する。README は型の根拠にしない。
+- 変数の型が不明なとき、別の型に同名の項目があるだけのとき、定義にもその型の使用箇所にもない属性は未確認のままにする。型が分からない値での上書き、分岐の合流、内包表記を越えて型を追わない。ソースや README にそのままあるドット付きの名前も、`OtherPath.resolve` や `Path.resolve_later` の一部を `Path.resolve` として通さない。
+
 ### 8.4 出し方
 
 `GET /api/maps/{id}/course/{chapter}` の章に `ai`（AI の印 `origin: "llm"` と、確かめられなかった名前 `unverified`）。機能の章は `ai: {intro, access, prerequisites, flow, pitfalls, questions}` と各ステップの `ai: {what, why, tip}`。ほかの章で説明したステップ（共通の部品は、初めて出てきた章）には、その章の要点（`summary`）を `ai: {recap}` として付ける（画面は「第 N 章で説明済み」のリンクと並べて出す）。第 0 章は `ai: {product, use_cases（chapter つき）, glossary, stack}`、第 1 章は `ai: {design}`、第 2 章は `ai: {data}`。`GET /api/maps/{id}/course` の機能（部）には、設計読み役の名前（「〜機能」）があれば入る。
