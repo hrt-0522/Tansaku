@@ -411,6 +411,10 @@ span.mod-file { color: #6b7280; cursor: default; }
 .insight-steps summary { cursor: pointer; color: var(--ink2); }
 .insight-steps summary strong { color: var(--ai); margin-right: 6px; }
 .insight-steps summary .step-progress { margin-top: 4px; }
+.chapter-concurrency {
+  display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; font-variant-numeric: tabular-nums;
+}
+.chapter-concurrency > :first-child { color: var(--ink); font-weight: 600; }
 .chapter-parts {
   display: block; margin-top: 8px; padding-left: 10px; border-left: 2px solid #f3d2b0;
 }

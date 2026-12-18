@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { api, ApiError, type Insights } from "../api";
+import { api, ApiError, type InsightConcurrency, type Insights } from "../api";
 import { AiNote, InsightsBar, useInsights } from "./InsightsBar";
 
 const base: Insights = {
@@ -380,4 +380,106 @@ test("再試行の受付が失敗して状態が途中に戻っても例外本�
   await userEvent.click(await screen.findByRole("button", { name: "再試行" }));
   expect(await screen.findByRole("button", { name: "続きを作る" })).toBeEnabled();
   expect(screen.getByRole("status").innerHTML).not.toContain(secret);
+});
+
+const limits = {
+  running: 2, waiting: 0, limit: 4, ai_limit: 32, memory_limit: 4,
+  memory_pressure: "normal", reason: "ramping_up",
+} as const;
+
+function withConcurrency(concurrency: InsightConcurrency): Insights {
+  const data = withParts(long);
+  return { ...data, steps: data.steps?.map((s) => s.id === "chapters" ? { ...s, concurrency } : s) };
+}
+
+function concurrencyBar(data: Insights) {
+  return <InsightsBar mapId="m" state={{ data, set: vi.fn(), reload: vi.fn() }} onSettings={vi.fn()} />;
+}
+
+test("狭い解説欄でも送信中と上限を章数・パート数と区別し、手順を開いても重複しない", () => {
+  const { container } = render(<div style={{ width: 240 }}>{concurrencyBar(withConcurrency(limits))}</div>);
+  const summary = container.querySelector("summary")!;
+  expect(summary).toHaveTextContent("実行中 2件・上限 4件");
+  expect(summary).toHaveTextContent("113 / 114 章");
+  expect(summary).toHaveTextContent("7 / 18 パート完了");
+  expect(summary).not.toHaveTextContent(/メモリ|混雑|制限/);
+  summary.click();
+  expect(screen.getAllByText(/実行中 2件/)).toHaveLength(1);
+});
+
+test("メモリで新規送信を止めても送信済みの件数を残し、回復時に理由を消す", () => {
+  const { container, rerender } = render(concurrencyBar(withConcurrency({
+    ...limits, limit: 0, memory_limit: 0, memory_pressure: "critical", reason: "memory",
+  })));
+  const summary = container.querySelector("summary")!;
+  expect(summary).toHaveTextContent("実行中 2件・上限 0件");
+  expect(summary).toHaveTextContent(/メモリ.*新規送信を停止/);
+  rerender(concurrencyBar(withConcurrency({ ...limits, reason: "recovering", limit: 0, memory_limit: 0 })));
+  expect(summary).toHaveTextContent("実行中 2件・上限 0件");
+  expect(summary).not.toHaveTextContent(/メモリ|混雑/);
+});
+
+test.each([
+  ["unknown", "memory", 1],
+  ["unsupported", "no_waiting", null],
+  ["normal", "capacity", 32],
+  ["warning", "no_waiting", 32],
+] as const)("並列状況 %s / %s だけから制限理由を推測しない", (memory_pressure, reason, memory_limit) => {
+  const { container } = render(concurrencyBar(withConcurrency({
+    ...limits, memory_pressure, reason, memory_limit, limit: memory_limit ?? 32,
+  })));
+  const summary = container.querySelector("summary")!;
+  expect(summary).toHaveTextContent(`実行中 2件・上限 ${memory_limit ?? 32}件`);
+  expect(summary).not.toHaveTextContent(/メモリ|混雑|制限/);
+});
+
+test("並列状況は取得失敗で消し、再接続時に AI 待ちと最新の件数だけを出す", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(api, "insights")
+      .mockResolvedValueOnce(withConcurrency({ ...limits, memory_pressure: "warning", reason: "memory" }))
+      .mockRejectedValueOnce(new Error("切断"))
+      .mockResolvedValueOnce(withConcurrency({ ...limits, running: 0, waiting: 1, ai_limit: 16, reason: "ai" }))
+      .mockResolvedValueOnce(withParts(long))
+      .mockResolvedValueOnce(withConcurrency(limits))
+      .mockResolvedValue({ ...running, status: "done" });
+    const { container } = await act(async () => render(<Harness />));
+    const summary = container.querySelector("summary")!;
+    const poll = () => act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(summary).toHaveTextContent(/メモリ.*制限/);
+    await poll();
+    expect(summary).not.toHaveTextContent(/上限|メモリ|パート完了/);
+    await poll();
+    expect(summary).toHaveTextContent("実行中 0件・上限 4件");
+    expect(summary).toHaveTextContent("待機中 1件");
+    expect(summary).toHaveTextContent(/AI.*混雑/);
+    expect(summary).not.toHaveTextContent("メモリ");
+    await poll();
+    expect(summary).not.toHaveTextContent(/上限|待機中|混雑/);
+    expect(summary).toHaveTextContent("7 / 18 パート完了");
+    await poll();
+    expect(summary).toHaveTextContent("実行中 2件");
+    await poll();
+    expect(container).not.toHaveTextContent(/実行中|上限/);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("並列状況は旧 API、別手順、終了後、件数の欠落時には残さない", () => {
+  const data = withConcurrency(limits);
+  const { container, rerender } = render(concurrencyBar(data));
+  const step = data.steps![5];
+  for (const next of [
+    withParts(long),
+    { ...data, status: "failed" as const },
+    { ...data, steps: [{ ...step, id: "modules" }] },
+    { ...data, steps: [{ ...step, status: "done" as const }] },
+    { ...data, steps: [{ ...step, concurrency: { ...limits, limit: undefined } }] } as unknown as Insights,
+  ]) {
+    rerender(concurrencyBar(data));
+    expect(container).toHaveTextContent("実行中 2件・上限 4件");
+    rerender(concurrencyBar(next));
+    expect(container).not.toHaveTextContent(/実行中 2件|上限 \d+件|undefined/);
+  }
 });
