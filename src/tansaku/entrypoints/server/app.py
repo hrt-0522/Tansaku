@@ -47,7 +47,7 @@ from tansaku.application.ports import (
     SourceRecord,
     StoreBusy,
 )
-from tansaku.application.usecases import chat, code, guide, narrator, reading_changes
+from tansaku.application.usecases import chat, code, guide, incremental, narrator, reading_changes
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as insights
 from tansaku.application.usecases import operations as ops
@@ -92,6 +92,7 @@ class _Loaded:
     repo: str  # 地図の鍵のリポジトリ。ソースを送る許可はこれごと
     updated_at: str | None = None
     lease: object | None = None
+    files: dict[str, str] | None = None
 
 
 class MapRequest(BaseModel):
@@ -458,6 +459,7 @@ def create_app(
                 rec.key.repo,
                 rec.updated_at,
                 hold(work_dir, Path(rec.root)),
+                rec.files,
             )
             with lock:
                 maps[map_id] = loaded
@@ -550,6 +552,7 @@ def create_app(
                     ws.repo,
                     rec.updated_at if rec else None,
                     (ws.lease, temporary),
+                    rec.files if rec else None,
                 )
                 with lock:
                     maps[loaded.id] = loaded
@@ -702,13 +705,12 @@ def create_app(
             ch = next(c for c in course(loaded.code_map).chapters if c.id == chapter_id)
             with switching:
                 key = repo_key(loaded.repo)
-                names = {
-                    k: v["name"] for k, v in (insight_view(loaded).get("features") or {}).items()
-                }
+                context: dict[str, str] = {}
+                names = {k: v["name"] for k, v in _view(loaded, context)["features"].items()}
             return narrator.attach(
                 view,
                 ch,
-                notes,
+                incremental.ChapterStore(notes, context),
                 repo=key,
                 read=read,
                 scopes=scopes,
@@ -815,11 +817,21 @@ def create_app(
     def reader(loaded: _Loaded) -> Reader:
         return lambda rel: files.read_text(loaded.root, rel)
 
-    def start_insights(loaded: _Loaded) -> None:
+    def insight_model_id() -> str:
+        if provider == "codex":
+            from tansaku.adapters.llm.codex import MODEL
+        else:
+            from tansaku.adapters.llm.agent_sdk import MODEL
+        return f"{provider}:{MODEL}"
+
+    def start_insights(loaded: _Loaded, *, force: bool = False) -> None:
         key = repo_key(loaded.repo)
         use_codex = provider == "codex"
 
         async def work(progress: Any, steps: Any) -> None:
+            nonlocal force
+            # 自動再開は同じ世代の未完了分だけを頼む。
+            regenerate, force = force, False
             if use_codex:
                 # ジョブ専用の asyncio.run が終了時に回収する。Pool の後ろで再び待たせない。
                 asyncio.get_running_loop().set_default_executor(
@@ -832,6 +844,9 @@ def create_app(
                 None if use_codex else secrets,
                 repo=key,
                 read=reader(loaded),
+                model_id=insight_model_id(),
+                files=loaded.files,
+                force=regenerate,
                 on_progress=progress,
                 pressure=memory_pressure.reader(),
                 on_steps=steps,
@@ -844,13 +859,16 @@ def create_app(
         with switching:
             return _view(loaded)
 
-    def _view(loaded: _Loaded) -> dict[str, Any]:
+    def _view(loaded: _Loaded, chapter_context: dict[str, str] | None = None) -> dict[str, Any]:
         st = jobs.state.get(loaded.id, {}).copy()
         v = insights.view(
             loaded.code_map,
             notes,
             repo=repo_key(loaded.repo),
             read=reader(loaded),
+            model_id=insight_model_id(),
+            files=loaded.files,
+            chapter_context=chapter_context,
             status=st["status"] if st else None,
             error=st["error"] if st else None,
             steps=st["steps"] if st else None,
@@ -883,7 +901,9 @@ def create_app(
             return insight_view(loaded)
 
     @app.post("/api/maps/{map_id}/insights")
-    def post_insights(map_id: str, provider: Provider = "claude") -> dict[str, Any]:
+    def post_insights(
+        map_id: str, provider: Provider = "claude", force: bool = False
+    ) -> dict[str, Any]:
         loaded = get(map_id)
         with switching:
             require_provider(provider)
@@ -891,7 +911,9 @@ def create_app(
                 raise ApiError(409, "consent_required", "ソースを LLM に送るかを先に決めてください")
             if not status()["configured"]:
                 raise ApiError(409, "no_credential", "設定で送信先の認証を確認してください")
-            start_insights(loaded)
+            if force and jobs.running(map_id):
+                raise ApiError(409, "llm_busy", "解説の完了を待ってください")
+            start_insights(loaded, force=force)
             return insight_view(loaded)
 
     def comparison(map_id: str) -> tuple[_Loaded, Readings | None]:

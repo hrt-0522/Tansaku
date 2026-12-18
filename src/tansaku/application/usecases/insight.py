@@ -14,7 +14,6 @@ LLM が担うのは、言葉にすることと、決まりで分けられなか�
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 from collections.abc import Callable
 from typing import Any
@@ -27,7 +26,7 @@ from tansaku.application.ports import (
     ToolSpec,
 )
 from tansaku.application.usecases import architect_prompt as P
-from tansaku.application.usecases import architecture, chat, guide, narrator
+from tansaku.application.usecases import architecture, chat, guide, incremental, narrator
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases.pool import Pool
 from tansaku.application.usecases.roadmap import is_aside_module
@@ -198,21 +197,17 @@ def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
     return "\n\n".join(parts)
 
 
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
 def _key(repo: str, name: str) -> str:
     return f"{repo}\0{name}"
 
 
-def _digests(code_map: CodeMap, modules: list[str], read: Reader | None) -> dict[str, str]:
-    path = {n.id: n.path for n in code_map.nodes}
-    extras = {
-        m: f"{D.PROMPT_VERSION}|" + ("map-only" if read is None else "src:" + _sha(read(path[m])))
-        for m in modules
-    }
-    return D.module_digests(code_map, extras)
+def _module(
+    store: InsightStore, repo: str, m: str, inputs: incremental.Inputs
+) -> dict[str, Any] | None:
+    saved = store.get("module", _key(repo, m), inputs.module(m))
+    if saved and saved.get("tool_context", inputs.whole) != inputs.whole:
+        return None
+    return saved
 
 
 def _readme(read: Reader | None) -> str | None:
@@ -224,10 +219,6 @@ def _readme(read: Reader | None) -> str | None:
         except (OSError, PermissionError):
             continue
     return None
-
-
-def _overview_digest(digests: list[str], readme: str | None) -> str:
-    return D.digest_of([D.PROMPT_VERSION, D.OVERVIEW_VERSION, *sorted(digests), _sha(readme or "")])
 
 
 def _reader(store: InsightStore, repo: str, read: Reader) -> Reader | None:
@@ -306,6 +297,7 @@ async def _ask_modules(
     batch: list[str],
     read: Reader | None,
     known: set[str],
+    used: set[str],
 ) -> tuple[list[D.ModuleInsight], int, int]:
     layers = architecture.module_layers(code_map)
     may_layer = {m for m in batch if layers.get(m) == architecture.UNCLASSIFIED}
@@ -322,7 +314,7 @@ async def _ask_modules(
             raw = await model.run(
                 system=P.SYSTEM,
                 prompt=_prompt(P.MODULE_RULES, task, problems),
-                tools=_tools(code_map, read),
+                tools=incremental.tracked(_tools(code_map, read), used),
                 env=env,
                 schema=P.MODULES_SCHEMA,
                 max_turns=MAX_TURNS,
@@ -345,6 +337,9 @@ async def build(
     creds: CredentialStore | None,
     *,
     repo: str,
+    force: bool = False,
+    model_id: str = "",
+    files: dict[str, str] | None = None,
     pressure: Callable[[], int | None] | None = None,
     read: Reader,
     on_progress: Callable[[int, int], None] | None = None,
@@ -368,6 +363,9 @@ async def build(
                 steps,
                 pool,
                 repo=repo,
+                model_id=model_id,
+                files=files,
+                force=force,
                 read=read,
                 on_progress=on_progress,
                 max_modules=max_modules,
@@ -392,6 +390,9 @@ async def _build(
     read: Reader,
     on_progress: Callable[[int, int], None] | None,
     max_modules: int,
+    model_id: str,
+    files: dict[str, str] | None,
+    force: bool,
     scopes: ScopeReader | None = None,
 ) -> dict[str, Any]:
     steps.set("consent", "running")
@@ -410,9 +411,11 @@ async def _build(
     src = read if allow else None
     planned, omitted = plan(code_map, max_modules)
     known = D.known_names(code_map)
-    digests = _digests(code_map, planned, src)
+    inputs = incremental.inputs(code_map, store, repo, model_id, src, files=files, force=force)
+    store.prune("module", repo, {_key(repo, m) for m in planned})
+    generated = 0
     total = len(planned) + 1
-    todo = [m for m in planned if store.get("module", _key(repo, m), digests[m]) is None]
+    todo = [m for m in planned if _module(store, repo, m, inputs) is None]
     done = total - 1 - len(todo)
     reused = len(planned) - len(todo)
     steps.set(
@@ -448,9 +451,10 @@ async def _build(
     sent = 0
 
     async def one(batch: list[str]) -> None:
-        nonlocal sent, checked, retried, dropped_all, done
+        nonlocal sent, checked, retried, dropped_all, done, generated
+        used: set[str] = set()
         kept, dropped, again = await pool.run(
-            lambda: _ask_modules(pool, code_map, model, env, batch, src, known)
+            lambda: _ask_modules(pool, code_map, model, env, batch, src, known, used)
         )
         sent += 1
         steps.set(
@@ -466,7 +470,10 @@ async def _build(
         steps.set("verify", "running", note=verify_note())
         for k, m in enumerate(kept):
             payload = {"insight": D.module_json(m), "dropped": dropped if k == 0 else 0}
-            store.put("module", _key(repo, m.module), digests[m.module], payload)
+            if used:
+                payload["tool_context"] = inputs.whole
+            store.put("module", _key(repo, m.module), inputs.module(m.module), payload)
+            generated += 1
         done += len(batch)
         tick()
 
@@ -495,16 +502,13 @@ async def _build(
         steps.set("verify", "done", note=verify_note())
     steps.set("overview", "running")
     readme = _readme(src)
-    odigest = _overview_digest(list(digests.values()), readme)
+    roles = _roles(store, repo, planned, inputs)
+    task = _overview_task(code_map, roles, readme)
+    odigest = incremental.fingerprint(inputs.whole, task)
     if store.get("overview", _key(repo, "repo"), odigest) is not None:
+        reused += 1
         steps.set("overview", "done", note="前の全体像を使い回し（AI は呼びません）")
     else:
-        roles: dict[str, str] = {}
-        for mod in planned:
-            saved = store.get("module", _key(repo, mod), digests[mod])
-            if saved:
-                roles[mod] = saved["insight"]["role"]
-        task = _overview_task(code_map, roles, readme)
         fids = [f["id"] for f in task["features"]]
         problems: list[str] = []
         result = D.CheckedOverview()
@@ -523,6 +527,7 @@ async def _build(
                 break
             problems = result.problems
         if result.overview is not None:
+            generated += 1
             store.put(
                 "overview",
                 _key(repo, "repo"),
@@ -549,23 +554,30 @@ async def _build(
     def chapter_plan(plan: dict[str, int]) -> None:
         steps.set("chapters", "running", note=plan_note(plan))
 
-    ov = store.get(
-        "overview", _key(repo, "repo"), _overview_digest(list(digests.values()), _readme(src))
-    )
+    ov = store.get("overview", _key(repo, "repo"), odigest)
+
+    def counted(reuse: bool) -> None:
+        nonlocal generated, reused
+        if reuse:
+            reused += 1
+        else:
+            generated += 1
+
     names = {k: v["name"] for k, v in (ov or {}).get("features", {}).items()}
     told = await narrator.narrate(
         code_map,
         model,
-        store,
+        incremental.ChapterStore(store, inputs.chapters(code_map, roles, names)),
         env,
         repo=repo,
+        counted=counted,
         read=src,
         scopes=scopes,
         feature_names=names,
         on_parts=chapter_tick,
         on_plan=chapter_plan,
         pool=pool,
-        roles=_roles(store, repo, planned, digests),
+        roles=roles,
     )
     steps.set(
         "chapters",
@@ -575,19 +587,29 @@ async def _build(
     steps.set("save", "running")
     done = total
     tick()
-    out = view(code_map, store, repo=repo, read=read, max_modules=max_modules, scopes=scopes)
-    steps.set("save", "done", note="画面に出しました")
+    out = view(
+        code_map,
+        store,
+        repo=repo,
+        read=read,
+        max_modules=max_modules,
+        scopes=scopes,
+        model_id=model_id,
+        files=files,
+    )
+    out["generation"] = {"reused": reused, "generated": generated}
+    steps.set("save", "done", note="画面に出しました", generation=out["generation"])
     out["steps"] = [dict(s) for s in steps.items]
     return out
 
 
 def _roles(
-    store: InsightStore, repo: str, planned: list[str], digests: dict[str, str]
+    store: InsightStore, repo: str, planned: list[str], inputs: incremental.Inputs
 ) -> dict[str, str]:
     """第 1 段で書いたモジュールの役目（モジュール → 1 文）。章を頼む材料にする（Issue #268）。"""
     out: dict[str, str] = {}
     for mod in planned:
-        saved = store.get("module", _key(repo, mod), digests[mod])
+        saved = _module(store, repo, mod, inputs)
         if saved:
             out[mod] = saved["insight"]["role"]
     return out
@@ -600,6 +622,9 @@ def view(
     repo: str,
     read: Reader,
     max_modules: int = MAX_MODULES,
+    model_id: str = "",
+    files: dict[str, str] | None = None,
+    chapter_context: dict[str, str] | None = None,
     status: str | None = None,
     error: str | None = None,
     steps: list[dict[str, Any]] | None = None,
@@ -618,15 +643,15 @@ def view(
     dropped = 0
     if consent is not None:
         src = _reader(store, repo, read)
-        digests = _digests(code_map, planned, src)
+        inputs = incremental.inputs(code_map, store, repo, model_id, src, files=files)
         for m in planned:
-            got = store.get("module", _key(repo, m), digests[m])
+            got = _module(store, repo, m, inputs)
             if got:
                 modules[m] = got["insight"]
                 dropped += int(got.get("dropped", 0))
-        ov = store.get(
-            "overview", _key(repo, "repo"), _overview_digest(list(digests.values()), _readme(src))
-        )
+        roles = {m: item["role"] for m, item in modules.items()}
+        task = _overview_task(code_map, roles, _readme(src))
+        ov = store.get("overview", _key(repo, "repo"), incremental.fingerprint(inputs.whole, task))
         if ov:
             overview, features = ov["overview"], ov["features"]
             dropped += int(ov.get("dropped", 0))
@@ -635,15 +660,25 @@ def view(
     if status is None:
         status = "done" if consent is not None and overview is not None else "idle"
     chapters = None
+    if consent is not None and (status != "running" or chapter_context is not None):
+        names = {k: v["name"] for k, v in features.items()}
+        context = inputs.chapters(code_map, roles, names)
+        if chapter_context is not None:
+            chapter_context.update(context)
     if consent is not None and status != "running":
         chapters = narrator.written(
-            code_map, store, repo=repo, read=_reader(store, repo, read), scopes=scopes
+            code_map,
+            incremental.ChapterStore(store, context),
+            repo=repo,
+            read=_reader(store, repo, read),
+            scopes=scopes,
         )
         if status == "done" and chapters["done"] < chapters["total"]:
             status = "partial"
     if steps is None:
         steps = step_list("done" if status == "done" else "waiting")
     return {
+        "generation": next((s["generation"] for s in steps if "generation" in s), None),
         "consent": consent,
         "status": status,
         "steps": steps,

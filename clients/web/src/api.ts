@@ -218,6 +218,7 @@ export type InsightStep = {
   active_chapters?: { id: string; title: string; done: number; total: number }[];
 };
 export type Insights = {
+  generation?: { reused: number; generated: number } | null;
   provider?: Provider;
   consent: boolean | null;
   status: "idle" | "running" | "done" | "partial" | "failed";
@@ -423,7 +424,8 @@ export const api = {
   insights: (id: string) => call<Insights>(`/api/maps/${id}/insights`),
   insightsConsent: (id: string, allow: boolean, provider: Provider = "claude") =>
     call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow, provider }) }),
-  startInsights: (id: string, provider: Provider = "claude") => call<Insights>(`/api/maps/${id}/insights?provider=${provider}`, { method: "POST" }),
+  startInsights: (id: string, provider: Provider = "claude", force = false) =>
+    call<Insights>(`/api/maps/${id}/insights?provider=${provider}${force ? "&force=true" : ""}`, { method: "POST" }),
   loginCodex: () => call<LlmStatus>("/api/settings/codex/login", { method: "POST" }),
   selectProvider: (provider: Provider) => call<LlmStatus>("/api/settings/provider", { method: "PUT", body: JSON.stringify({ provider }) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),

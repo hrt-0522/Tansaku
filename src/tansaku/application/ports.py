@@ -224,6 +224,9 @@ class SourceRecord:
     summary: dict[str, Any]  # 地図の数（operations.summary）。一覧で地図を全部読まないため
     updated_at: str  # 最後に作った・使い回した時（ISO 8601）
 
+    # 解析直後・復元時だけ渡す。地図の一覧や API には載せない（ADR 0088）。
+    files: dict[str, str] | None = field(default=None, compare=False, repr=False)
+
 
 class SourceRegistry(Protocol):
     """開いた地図の一覧の置き場。地図と同じ置き場（DuckDB）に持つ。"""
