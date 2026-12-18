@@ -986,7 +986,7 @@ def create_app(
         kind = (pair.changes() or {}).get(file)
         if (
             kind not in ("added", "modified", "deleted")
-            or not file.endswith((".py", ".ts", ".tsx", ".go"))
+            or not file.endswith((".py", ".ts", ".tsx", ".go", ".rs"))
             or (kind != "deleted" and not any(n.path == file for n in loaded.code_map.nodes))
         ):
             raise ApiError(422, "invalid_file", "変更対象のコードを選んでください")

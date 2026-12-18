@@ -32,6 +32,10 @@ def test_git_diff(tmp_path: Path, provider: str, monkeypatch: pytest.MonkeyPatch
     def publish() -> str:
         return str(c.post("/api/maps", json={"source": str(src)}).json()["id"])
 
+    rust = src / "worker.rs"
+    prefix = "// filler\n" * 3000 + "pub fn run() {\n"
+    rust.write_text(prefix + "    save(1);\n}\n")
+    (src / "gone.rs").write_text("pub fn old() {}")
     f = src / "a.py"
     f.write_text("def run():\n    return 1")
     (src / "gone.py").write_text("x=1")
@@ -39,6 +43,9 @@ def test_git_diff(tmp_path: Path, provider: str, monkeypatch: pytest.MonkeyPatch
     git("commit", "-qm", "one")
     url = f"/api/maps/{publish()}/reading-changes"
     f.write_text("def run():\n    return 2")
+    rust.write_text(prefix + "    save(2);\n}\n")
+    (src / "gone.rs").unlink()
+    (src / "main.rs").write_text("mod worker; fn main() { worker::run(); }")
     (src / "gone.py").unlink()
     (src / "new.py").write_text("x=3")
     (src / "main.go").write_text("package main\nfunc main() {}\n")
@@ -59,7 +66,15 @@ def test_git_diff(tmp_path: Path, provider: str, monkeypatch: pytest.MonkeyPatch
     preview = url + "/preview"
     diff = c.post(preview, json=body).json()
     assert diff["verified"] and "return 1" in str(diff["before"])
-    for name in ["gone.py", "new.py", "main.go"]:
+    response = c.post(preview, json={**body, "file": "worker.rs"})
+    assert response.status_code == 200
+    rust_diff = response.json()
+    assert rust_diff["verified"]
+    for side, value in (("before", 1), ("after", 2)):
+        assert [row for row in rust_diff[side] if row["changed"]] == [
+            {"line": 3002, "quote": f"    save({value});", "changed": True}
+        ]
+    for name in ["gone.py", "new.py", "main.go", "gone.rs", "main.rs"]:
         assert c.post(preview, json={**body, "file": name}).json()["verified"]
     assert c.post(preview, json={**body, "file": "../a.py"}).status_code == 422
     send = {**body, "preview": diff["token"], "allow_previous": True}

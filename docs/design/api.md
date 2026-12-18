@@ -208,5 +208,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 
 ### Git の変更行と解説（[ADR 0097](../adr/0097-verified-git-diff.md)）
 
+対象は地図の指紋に含まれる .py、.ts、.tsx、.go、.rs の追加・変更・削除。削除したファイルは前回の本文だけを照合する。
+
 - `POST /api/maps/{map_id}/reading-changes/preview` に上記の二版と送信先、ファイルを渡す。外部には送信しない。照合成功時は `verified: true`、前後の抜粋 `before` と `after`（各行は `line`、`quote`、変更行かどうかの `changed`）、省略の有無 `truncated`、確認値 `token` を返す。不一致は `verified: false` と `reason: mismatch`、取得・比較不能は `reason: unavailable` を返す。
 - `POST /api/maps/{map_id}/reading-changes` に同じ入力と `preview`（確認値）を渡す場合だけ前後比較を行う。前回の行があれば `allow_previous: true` が必須。確認値の不一致や同意不足は 409。応答は `change`、`impact`、前後それぞれの根拠 `before` と `after`（行番号と引用、ファイルが存在しない側は null）、`origin` と `source_sent`。確認値を省略したときは従来どおり今回だけを解説する。
