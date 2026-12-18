@@ -198,3 +198,9 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 
 - 段 1 の分岐と段 3（地図に分岐と値の流れを足してから）、答えの点を真ん中の画面で光らせる、MCP からの質問
 - CLI と MCP がこの HTTP の API を呼ぶ形（今の CLI は同じ `operations` を中で直に呼ぶ）
+
+## 前回からの変更（[ADR 0093](../adr/0093-reading-changes.md)）
+
+- `GET /api/maps/{map_id}/reading-changes` は `previous` と `current`（各 `{commit, fingerprint}`、未記録なら null）、選択中の `provider`、本文送信の `consent`、相対パス順の `items` を返す。各項目は `file`、`kind`（added / modified / deleted）、今回のコードを開けるかを示す `readable`。Git 情報がなければ commit は null。二版があり items が空なら差分なし。
+- 同じ URL に `POST` するときは表示中の `previous`、`current`、`provider`、対象の `file` を指定する。本文はクライアントから受け取らない。応答の `behavior` は今回の挙動、`impact` は影響の推測（不明なら空文字）、`line` は 1 始まり、`quote` はその行、`function` は該当する関数名または null。`origin` は llm、`source_sent` は true。
+- 版や送信先の不一致、同意・認証の不足は 409、対象外・根拠不足は 422、モデルの失敗は 502。許可の変更は既存の `PUT /api/maps/{map_id}/insights/consent` を使う。
