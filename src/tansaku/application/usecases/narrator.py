@@ -940,13 +940,16 @@ def _saved_steps(
         ]
 
     steps = matching(packs[0], saved)
+    # 先頭は章の導入なども表示する。続きは本文を採用したパートだけを数える。
+    unverified = list(saved.get("unverified", []))
     for more in packs[1:]:
         got = _shown(
             store, "chapter_more", _more_key(repo, chapter.entry, more["part"]), _digest(more, sent)
         )
-        if got:
-            steps += matching(more, got)
-    return {**saved, "steps": steps}
+        if got and (matched := matching(more, got)):
+            steps.extend(matched)
+            unverified.extend(got.get("unverified", []))
+    return {**saved, "steps": steps, "unverified": list(dict.fromkeys(unverified))}
 
 
 def _recaps(
