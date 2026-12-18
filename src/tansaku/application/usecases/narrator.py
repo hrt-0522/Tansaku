@@ -134,8 +134,11 @@ def known_for(pack: dict[str, Any], known: set[str], scopes: ScopeReader | None 
             plain = _LINE_NO.sub("", source)
             if re.search(r"\b_\b", plain) and scopes.binds_local(plain, "_"):
                 names.underscore_steps.add(item["step"])
+            if "." in plain and ('"' in plain or "'" in plain):
+                files, masked[source] = scopes.constant_filenames(plain)
+                names.filenames_by_step[item["step"]] = files
             if "headers" in plain or "Headers" in plain:
-                keys, masked[source] = scopes.http_headers(plain)
+                keys, masked[source] = scopes.http_headers(masked.get(source, plain))
                 names.headers_by_step[item["step"]] = {key.lower() for key in keys}
     if masked:
         names.name_blob = "\n".join(masked.get(text, text) for text in sources)

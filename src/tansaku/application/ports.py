@@ -328,6 +328,10 @@ class ScopeReader(Protocol):
         """渡した関数の抜粋で、名前にローカルな値を入れているか。"""
         ...
 
+    def constant_filenames(self, source: str) -> tuple[set[str], str]:
+        """固定したファイル名と、名前の部分一致に使う抜粋。"""
+        ...
+
     def http_headers(self, source: str) -> tuple[set[str], str]:
         """関数で読み書きする HTTP ヘッダー名と、キーやコメントを除いた名前照合用の抜粋。"""
         ...

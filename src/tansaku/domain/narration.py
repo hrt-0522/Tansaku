@@ -148,6 +148,7 @@ class Known(set[str]):
         self.blob = blob
         self.underscore_steps: set[int] = set()
         self.headers_by_step: dict[int, set[str]] = {}
+        self.filenames_by_step: dict[int, set[str]] = {}
         self.name_blob = blob
 
     def __contains__(self, name: object) -> bool:
@@ -205,13 +206,20 @@ class _Checker:
             ).strip()
         local = None
         headers = None
+        filenames = None
         if step is not None and isinstance(self.known, Known):
             local = step in self.known.underscore_steps
+            if self.known.filenames_by_step:
+                filenames = self.known.filenames_by_step.get(step, set())
             if self.known.headers_by_step:
                 # 別のステップのハイフン付きヘッダー名も検査するが、根拠は共有しない。
                 headers = self.known.headers_by_step.get(step, set())
         for name in unknown_terms(
-            _FENCE.sub("", v), self.known, local_underscore=local, local_headers=headers
+            _FENCE.sub("", v),
+            self.known,
+            local_underscore=local,
+            local_headers=headers,
+            local_filenames=filenames,
         ):
             if name not in self.unverified:
                 self.unverified.append(name)
