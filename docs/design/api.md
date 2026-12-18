@@ -112,7 +112,7 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 
 ### 解説生成の失敗
 
-`GET /api/maps/{id}/insights` と同じ形式の応答では、ジョブが `failed` の間だけ直下に 3 項目を加える（[ADR 0079](../adr/0079-generation-error-codes.md)）。既存の `error` は文字列のまま。生成開始前の HTTP 409 などは従来どおり。以下は合成した応答の抜粋。
+`GET /api/maps/{id}/insights` と同じ形式の応答では、ジョブが `failed` の間だけ直下に 3 項目を加える（[ADR 0081](../adr/0081-generation-error-codes.md)）。既存の `error` は文字列のまま。生成開始前の HTTP 409 などは従来どおり。以下は合成した応答の抜粋。
 
 ```json
 {"provider":"claude","status":"failed","error":"AI の認証を確認してください","failed_step":"modules","error_code":"authentication","retryable":false}

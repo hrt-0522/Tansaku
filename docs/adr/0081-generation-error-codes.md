@@ -1,8 +1,8 @@
 ---
-title: ADR 0079：解説生成の失敗は確認できた原因と再試行可否を分けて返す
+title: ADR 0081：解説生成の失敗は確認できた原因と再試行可否を分けて返す
 status: accepted
 date: 2026-12-18
-kicker: ADR 0079
+kicker: ADR 0081
 lead: Claude と Codex の失敗を共通のコードで表し、自由文を公開しない。
 meta: 2026-12-18・Issue #317
 ---

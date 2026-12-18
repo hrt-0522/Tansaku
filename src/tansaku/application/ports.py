@@ -61,7 +61,7 @@ class ToolSpec:
 
 
 class GenerationError(StrEnum):
-    """解説の失敗で公開できる原因（ADR 0079）。"""
+    """解説の失敗で公開できる原因（ADR 0081）。"""
 
     AUTHENTICATION = "authentication"
     MODEL_UNAVAILABLE = "model_unavailable"
