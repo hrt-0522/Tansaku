@@ -26,3 +26,10 @@ test("linkify は、タグの外の名前の最初の 1 つだけを押せる印
   expect(out).toBe('<span class="hljs-keyword">return</span> svc.<a data-i="0" class="xref">place</a>(payload) <span class="hljs-comment"># place</span>');
   expect(linkify("replace(x)", "place", "")).toBe("replace(x)");
 });
+
+test("TSX の呼び出しを移動先に変え、タグは実行しない", () => {
+  const [line] = highlightLines(["const x = <div>{go()}</div>"], "view.tsx");
+  expect(line).toContain("hljs-keyword");
+  expect(line).not.toContain("<div>");
+  expect(linkify(line, "go", 'href="#"')).toContain('<a href="#">go</a>');
+});

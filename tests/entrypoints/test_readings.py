@@ -139,3 +139,54 @@ def test_保存途中の失敗で地図も二版も戻す(tmp_path: Path, monkey
     with closing(DuckDbGraphStore(db)) as store:
         assert store.record("a") == record
         assert store.readings("a") == pair
+
+
+@pytest.mark.parametrize(("edit", "other"), [("lib.ts", "view.tsx"), ("view.tsx", "lib.ts")])
+def test_TSとTSXだけの変更を比較し再読込でも前版を保つ(
+    tmp_path: Path, edit: str, other: str
+) -> None:
+    data, src = tmp_path / "data", tmp_path / "src"
+    src.mkdir()
+    sources = {
+        "lib.py": "def run(): pass",
+        "lib.ts": "export function run() { return 1 }",
+        "view.tsx": "export function View() { return <div/> }",
+    }
+    for path, text in sources.items():
+        (src / path).write_text(text)
+    publish(data, src)
+    db = data / "maps.duckdb"
+    with closing(DuckDbGraphStore(db)) as store:
+        first = store.readings("a")
+        assert first and first.changes() is None
+        assert first.current.files == {
+            path: hashlib.sha256(text.encode()).hexdigest() for path, text in sources.items()
+        }
+        record = store.record("a")
+        assert record
+        graph = store.load(record.key)
+        assert graph and {n.path for n in graph.nodes} == set(sources)
+
+    changed = sources[edit] + "\n// 更新"
+    (src / edit).write_text(changed)
+    publish(data, src)
+    (src / "types.d.ts").write_text("declare function run(): void;")
+    publish(data, src)
+    with closing(DuckDbGraphStore(db)) as store:
+        pair = store.readings("a")
+        assert pair and pair.previous == first.current
+        assert pair.current.fingerprint != first.current.fingerprint
+        assert pair.current.files[edit] == hashlib.sha256(changed.encode()).hexdigest()
+        assert pair.changes() == {edit: "modified", other: "unchanged", "lib.py": "unchanged"}
+
+    (src / edit).rename(src / ("new" + Path(edit).suffix))
+    publish(data, src)
+    with closing(DuckDbGraphStore(db)) as store:
+        moved = store.readings("a")
+        assert moved and moved.previous == pair.current
+        assert moved.changes() == {
+            edit: "deleted",
+            "new" + Path(edit).suffix: "added",
+            other: "unchanged",
+            "lib.py": "unchanged",
+        }

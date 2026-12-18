@@ -26,7 +26,7 @@ Application Creator の ADR と同じ形にする。
 | [0001](0001-program-first.md) | プログラムが先、LLM は判断と言葉だけ | 決めた | 2026-12-13 |
 | [0002](0002-code-map-is-source-of-truth.md) | 静的解析のコードの地図を正本にする | 決めた | 2026-12-13 |
 | [0003](0003-hexagonal-architecture.md) | このシステムをポートとアダプターの形で作る | 決めた | 2026-12-13 |
-| [0004](0004-python-first.md) | 最初の版は Python だけ | 決めた | 2026-12-13 |
+| [0004](0004-python-first.md) | 最初の版は Python だけ | [0091](0091-typescript-analysis.md) で更新 | 2026-12-13 |
 | [0005](0005-tree-sitter-parser.md) | 読む道具は tree-sitter にする | 決めた | 2026-12-13 |
 | [0006](0006-own-deterministic-resolver.md) | 呼び出しを結ぶのは自前の決まった手順にする | 決めた | 2026-12-13 |
 | [0007](0007-edge-status.md) | つながりに 4 つの状態と理由を持たせる | 決めた | 2026-12-13 |
@@ -110,6 +110,7 @@ Application Creator の ADR と同じ形にする。
 | [0085](0085-http-header-case.md) | HTTP ヘッダー名の大小の違いは読み書きしたステップだけで認める | 決めた | 2026-12-18 |
 | [0086](0086-constant-filenames.md) | 固定文字列で組み立てたファイル名を同じステップで照合する | 決めた | 2026-12-18 |
 | [0087](0087-reading-snapshots.md) | 開いた地図ごとに解析に成功した直近の二版の指紋を残す | 決めた | 2026-12-19 |
+| [0091](0091-typescript-analysis.md) | Python と TypeScript を別々に結び、地図を共有する | 決めた | 2026-12-19 |
 
 ## 企画とスパイクの判断との対応
 
