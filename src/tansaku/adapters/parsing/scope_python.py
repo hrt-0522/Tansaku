@@ -18,6 +18,7 @@ from tree_sitter import Language, Node, Parser, Tree
 
 from tansaku.adapters.parsing import constant_filenames
 from tansaku.adapters.parsing.go import scopes as go_scopes
+from tansaku.adapters.parsing.rust import scopes as rust_scopes
 from tansaku.adapters.parsing.typescript import scopes as ts_scopes
 from tansaku.languages.python.scope import (
     AttrUse,
@@ -630,6 +631,12 @@ class TreeSitterScopeReader:
     ) -> Scope | None:
         data = text.encode()
         digest = hashlib.blake2b(data, digest_size=16).digest()
+        if path.endswith(".rs"):
+            if getattr(self._local, "rust_key", None) != digest:
+                self._local.rust = rust_scopes(data)
+                self._local.rust_key = digest
+            rust_defs: dict[tuple[int, int, str], Scope] = self._local.rust
+            return rust_defs.get((line_start, line_end, name))
         if path.endswith(".go"):
             if getattr(self._local, "go_key", None) != digest:
                 self._local.go = go_scopes(data)

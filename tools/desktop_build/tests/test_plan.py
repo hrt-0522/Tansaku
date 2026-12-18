@@ -38,6 +38,7 @@ def test_Engine_は_PyInstaller_のフォルダの形で_要るものを入れ�
         "tree_sitter_python",
         "tree_sitter_typescript",
         "tree_sitter_go",
+        "tree_sitter_rust",
         "duckdb",
     ):
         assert pkg in [a[i + 1] for i, x in enumerate(a) if x == "--collect-all"]

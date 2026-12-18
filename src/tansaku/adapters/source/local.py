@@ -25,6 +25,7 @@ from tansaku.application.ports import FetchFailed, GitUnavailable, Origin, Works
 from tansaku.domain.intake import MAX_FILE_BYTES, LocalSpec, Spec
 from tansaku.languages.go import source as go_source
 from tansaku.languages.python.layout import PROJECT_MARKERS, SKIP_DIRS
+from tansaku.languages.rust import source as rust_source
 from tansaku.languages.typescript import source as typescript_source
 
 
@@ -33,12 +34,13 @@ def _skipped(rel: Path) -> bool:
 
 
 def _read_files(root: Path) -> Iterator[Path]:
-    """読む役が開くファイル（Python・TypeScript・Go とプロジェクトの印）。読まないフォルダは外す。"""
+    """読む役が開くファイル（Python・TypeScript・Go・Rust とプロジェクトの印）。読まないフォルダは外す。"""
     names = set(PROJECT_MARKERS)
     for p in root.rglob("*"):
         if not p.is_file() or not (
             p.suffix == ".py"
             or go_source(p.relative_to(root))
+            or rust_source(p.relative_to(root))
             or typescript_source(p)
             or p.name in names
         ):

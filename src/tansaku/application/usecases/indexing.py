@@ -16,10 +16,10 @@ from tansaku.application.ports import (
     SourceSnapshot,
 )
 from tansaku.domain.map import CodeMap, MapKey, check_map
-from tansaku.languages import go, typescript
+from tansaku.languages import go, rust, typescript
 from tansaku.languages.python.resolver import Resolver
 
-SCHEMA_VERSION = 7  # Go の地図を含める
+SCHEMA_VERSION = 8  # Rust の地図を含める
 """地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""
 
 
@@ -45,7 +45,11 @@ def index_repository(
         code_map.entry_points += entries
         code_map.edges += edges
     if isinstance(parsed, ParsedSources):
-        for graph in (typescript.resolve(parsed.typescript), go.resolve(parsed.go)):
+        for graph in (
+            typescript.resolve(parsed.typescript),
+            go.resolve(parsed.go),
+            rust.resolve(parsed.rust),
+        ):
             code_map.nodes.extend(graph.nodes)
             code_map.edges.extend(graph.edges)
             code_map.entry_points.extend(graph.entry_points)

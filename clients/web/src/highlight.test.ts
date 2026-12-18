@@ -39,3 +39,8 @@ test("Go のキーワードを色付けし、コメント内のタグを逃が�
   expect(line).toContain("hljs-keyword");
   expect(line).not.toContain("<img>");
 });
+test("Rust のキーワードを色付けし、コメント内のタグを逃がす", () => {
+  const [line] = highlightLines(["fn run() {} // <img>"], "run.rs");
+  expect(line).toContain("hljs-keyword");
+  expect(line).not.toContain("<img>");
+});

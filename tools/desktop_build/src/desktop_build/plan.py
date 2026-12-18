@@ -24,6 +24,7 @@ COLLECT_ALL = (
     "tree_sitter_python",
     "tree_sitter_typescript",
     "tree_sitter_go",
+    "tree_sitter_rust",
     "tree_sitter",
     "duckdb",
 )

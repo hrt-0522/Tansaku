@@ -229,3 +229,15 @@ test("Go のメソッドから定義へ移る", async () => {
   await userEvent.click(await screen.findByRole("link", { name: "render" }));
   expect(go).toHaveBeenCalledWith("view.go", 3);
 });
+test("Rust の関連関数から定義へ移る", async () => {
+  const go = vi.fn();
+  const file = "app.rs";
+  vi.mocked(api.source).mockResolvedValue({ file, start: 1, end: 1, total: 1, lines: ["View::render()"] });
+  vi.mocked(api.outline).mockResolvedValue({
+    file, module: "rust:app.rs", defs: [],
+    calls: [{ line: 1, src: "rust:app.rs", raw: "View::render", dst: "rust:view.rs.View.render", status: "resolved", reason: null, kind: "calls", target: null, origin: "program", dst_file: "view.rs", dst_line: 3 }],
+  });
+  render(<CodeView mapId="m" file={file} onGo={go} />);
+  await userEvent.click(await screen.findByRole("link", { name: "render" }));
+  expect(go).toHaveBeenCalledWith("view.rs", 3);
+});
