@@ -368,7 +368,26 @@ const q = (params: Record<string, string | number | undefined>) => {
   return t ? `?${t}` : "";
 };
 
+export type ImpactSite = { id: string; file: string; line: number };
+export type ImpactCaller = { id: string; depth: number; paths: (ImpactSite & { status: "resolved" | "candidate" })[][] };
+export type Impact = { callers: ImpactCaller[]; entries: Omit<Entry, "file" | "line">[]; unresolved: ImpactSite[]; truncated: boolean };
+
+export type ReadingVersion = { commit: string | null; fingerprint: string };
+export type ReadingChanges = {
+  previous: ReadingVersion | null;
+  current: ReadingVersion | null;
+  provider: Provider;
+  consent: boolean | null;
+  items: { file: string; kind: "added" | "modified" | "deleted"; readable: boolean }[];
+};
+export type ChangeExplanation = {
+  behavior: string; impact: string; line: number; quote: string; function: string | null; source_sent: boolean;
+};
+
 export const api = {
+  readingChanges: (id: string) => call<ReadingChanges>(`/api/maps/${id}/reading-changes`),
+  explainChange: (id: string, body: { provider: Provider; file: string; previous: ReadingVersion; current: ReadingVersion }) =>
+    call<ChangeExplanation>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
   // source は GitHub の URL か手元のフォルダ。今のサーバーは path を読むので両方を送る（Issue #94）
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
@@ -395,6 +414,7 @@ export const api = {
   files: (id: string) => call<{ items: FileEntry[] }>(`/api/maps/${id}/files`),
   outline: (id: string, file: string) => call<Outline>(`/api/maps/${id}/outline${q({ file })}`),
   links: (id: string, node: string) => call<Links>(`/api/maps/${id}/links${q({ node })}`),
+  impact: (id: string, node: string) => call<Impact>(`/api/maps/${id}/impact${q({ node })}`),
   inside: (id: string, node: string) => call<Inside>(`/api/maps/${id}/inside${q({ node })}`),
   unresolved: (id: string, p: { offset?: number; limit?: number } = {}) => call<Page<UnresolvedCall>>(`/api/maps/${id}/unresolved${q(p)}`),
   layerGraph: (id: string) => call<LayerGraph>(`/api/maps/${id}/layer-graph`),

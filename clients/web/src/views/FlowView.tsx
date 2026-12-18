@@ -1,3 +1,4 @@
+import { SequenceDiagram } from "./SequenceDiagram";
 import { AiDot } from "../components/AiDot";
 import { useContext, useMemo, useState } from "react";
 import { api, type FlowRow, type FlowView as Flow } from "../api";
@@ -53,7 +54,10 @@ export function FlowView(props: Props) {
 
 function FlowBody({ mapId, entry, zoom, onZoom, onSource, onClear, bare }: Props & { entry: string }) {
   const [external, setExternal] = useState(false);
-  const s = useAsync(() => api.flow(mapId, entry, { zoom, external }), [mapId, entry, zoom, external]);
+  const [sequence, setSequence] = useState(false);
+  const level = sequence ? 2 : zoom;
+  const Display = sequence ? SequenceDiagram : FlowTree;
+  const s = useAsync(() => api.flow(mapId, entry, { zoom: level, external }), [mapId, entry, level, external]);
   return (
     <div className={bare ? undefined : "read-page"}>
       {!bare && (
@@ -67,22 +71,31 @@ function FlowBody({ mapId, entry, zoom, onZoom, onSource, onClear, bare }: Props
             )}
           </div>
           <p className="read-lead">
-            この<Term k="entry" />から、何がどの順で<Term k="calls">呼ば</Term>れるかを、木でたどります。
+            {sequence ? "関数ごとの呼び出しを、上から下へ読みます。" : <>この<Term k="entry" />から、何がどの順で<Term k="calls">呼ば</Term>れるかを、木でたどります。</>}
           </p>
           <TermList keys={["entry", "calls", "depends", "references", "decorated_by", "zoom", "unresolved", "candidate", "external"]} />
         </>
       )}
       <div className="flow-head">
-        <div className="segmented" role="group" aria-label="レベル">
-          {ZOOMS.map((z) => (
-            <button key={z.z} aria-pressed={zoom === z.z} disabled={!z.ready} title={z.note} onClick={() => onZoom(z.z)}>
-              {z.label}
-            </button>
-          ))}
-        </div>
-        <span className="small muted">{ZOOMS.find((z) => z.z === zoom)?.note}</span>
+        <button className="secondary small" onClick={() => setSequence(!sequence)}>
+          {sequence ? "処理フローに戻る" : "シーケンス図"}
+        </button>
+        {!sequence && (
+          <>
+            <div className="segmented" role="group" aria-label="レベル">
+              {ZOOMS.map((z) => (
+                <button key={z.z} aria-pressed={zoom === z.z} disabled={!z.ready} title={z.note} onClick={() => onZoom(z.z)}>
+                  {z.label}
+                </button>
+              ))}
+            </div>
+            <span className="small muted">{ZOOMS.find((z) => z.z === zoom)?.note}</span>
+          </>
+        )}
       </div>
-      <Status s={s}>{(flow) => <FlowTree flow={flow} external={external} setExternal={setExternal} onSource={onSource} />}</Status>
+      <Status s={s}>
+        {(flow) => <Display flow={flow} external={external} setExternal={setExternal} onSource={onSource} />}
+      </Status>
     </div>
   );
 }
