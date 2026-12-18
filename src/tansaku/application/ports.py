@@ -17,6 +17,7 @@ from tansaku.languages.go import File as GoFile
 from tansaku.languages.python.facts import ModuleFacts
 from tansaku.languages.python.resolver import Resolver
 from tansaku.languages.python.scope import Scope
+from tansaku.languages.rust import Module as RustModule
 from tansaku.languages.typescript import Module
 
 
@@ -185,6 +186,7 @@ class ParsedSources:
     python: list[ModuleFacts]
     typescript: dict[str, Module]
     go: list[GoFile]
+    rust: list[RustModule]
 
 
 class SourceParser(Protocol):

@@ -157,7 +157,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
       const seen = new Set<string>();
       calls.forEach((c, k) => {
         if (c.line !== n || c.kind !== "calls") return;
-        const name = /\.tsx?$/.test(file) ? c.raw?.split(".").pop() : callName(c.raw);
+        const name = file.endsWith(".rs") ? c.raw?.split(/::|\./).pop()?.replace(/!$/, "") : /\.tsx?$/.test(file) ? c.raw?.split(".").pop() : callName(c.raw);
         if (!name || seen.has(name)) return;
         seen.add(name);
         const cls = c.dst_file ? `xref ${c.status}` : `xref ${c.status} nolink`;

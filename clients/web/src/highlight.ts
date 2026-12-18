@@ -3,16 +3,18 @@
 import hljs from "highlight.js/lib/core";
 import python from "highlight.js/lib/languages/python";
 import go from "highlight.js/lib/languages/go";
+import rust from "highlight.js/lib/languages/rust";
 import typescript from "highlight.js/lib/languages/typescript";
 
 hljs.registerLanguage("python", python);
 hljs.registerLanguage("go", go);
+hljs.registerLanguage("rust", rust);
 hljs.registerLanguage("typescript", typescript);
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function highlightLines(lines: string[], file: string): string[] {
-  const language = file.endsWith(".py") ? "python" : /\.tsx?$/.test(file) ? "typescript" : file.endsWith(".go") ? "go" : null;
+  const language = file.endsWith(".py") ? "python" : /\.tsx?$/.test(file) ? "typescript" : file.endsWith(".go") ? "go" : file.endsWith(".rs") ? "rust" : null;
   if (!language) return lines.map(escape);
   const html = hljs.highlight(lines.join("\n"), { language, ignoreIllegals: true }).value;
   const out: string[] = [];

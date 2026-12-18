@@ -19,6 +19,7 @@ dependencies = [
     "uvicorn>=0.56.0",
     "tree-sitter-typescript>=0.23.2,<0.24",
     "tree-sitter-go>=0.25,<0.26",
+    "tree-sitter-rust>=0.24,<0.25",
 ]
 
 [project.scripts]
@@ -95,6 +96,7 @@ forbidden_modules = [
     "tree_sitter_python",
     "tree_sitter_typescript",
     "tree_sitter_go",
+    "tree_sitter_rust",
     "duckdb",
     "pyarrow",
     "claude_agent_sdk",
