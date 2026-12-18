@@ -77,9 +77,15 @@ function ChapterParts({ step }: { step: InsightStep }) {
 }
 
 // 裏の仕事の手順（Issue #129）。並びと文はサーバーのプログラムが決め、ここはそのまま出す。
-export function InsightSteps({ steps, showParts }: { steps?: InsightStep[]; showParts: boolean }) {
+export function InsightSteps({ steps, showParts, failedStep }: {
+  steps?: InsightStep[];
+  showParts: boolean;
+  failedStep?: string | null;
+}) {
   if (!steps?.length) return null;
-  const now = steps.find((s) => s.status === "failed") ?? steps.find((s) => s.status === "running");
+  const now = failedStep === undefined
+    ? steps.find((s) => s.status === "failed") ?? steps.find((s) => s.status === "running")
+    : steps.find((s) => s.id === failedStep && s.status === "failed");
   const number = now ? steps.indexOf(now) + 1 : 0;
   return (
     <details className="insight-steps small">
@@ -102,12 +108,52 @@ export function InsightSteps({ steps, showParts }: { steps?: InsightStep[]; show
             <span className="step-label">{s.label}</span>
             <span className={`pill step-pill ${s.status}`}>{MARK[s.status]}</span>
             <StepProgress step={s} number={i + 1} />
-            {s.note && <span className="step-note">{s.note}</span>}
+            {s.status !== "failed" && s.note && <span className="step-note">{s.note}</span>}
           </li>
         ))}
       </ol>
     </details>
   );
+}
+
+// 旧版と現行版の定型案内から、再開時刻だけを取り出す。原因の判断には使わない。
+const RESUME = /^(?:AI の利用上限に達しました|解説を作れませんでした|AI の利用上限に達したか、混み合っています)。((?:\d{1,2}\/\d{1,2}（[月火水木金土日]）)?(?:[01]\d|2[0-3]):[0-5]\d) に自動で続きを作ります（アプリを開いている間。「続きを作る」でも始められます）$/;
+
+type Recovery = { message: string; retry?: string; settings?: boolean };
+
+function recovery(d: Insights): Recovery {
+  const provider = d.provider === "codex" ? "Codex" : "Claude";
+  const retry = d.retryable === true ? "再試行" : undefined;
+  switch (d.error_code) {
+    case "authentication":
+      return {
+        message: provider === "Codex"
+          ? "Codex の認証に失敗しました。設定で ChatGPT のログイン状態を確認してください。"
+          : "Claude の認証に失敗しました。設定でセットアップトークンまたは API キーを確認してください。",
+        settings: true,
+      };
+    case "model_unavailable":
+      return { message: provider + " のモデルを利用できません。設定で送信先と利用できるモデルを確認してください。", settings: true };
+    case "network":
+      return { message: "通信に失敗しました。ネットワーク接続を確認してください。", retry };
+    case "idle_timeout":
+      return { message: "Codex から 110 秒間応答がありませんでした。少し時間をおいてください。", retry };
+    case "rate_limit":
+      return {
+        message: retry
+          ? provider + " の利用上限に達しました。利用枠が戻るまでお待ちください。"
+          : provider + " の利用上限に達しました。契約先で利用枠と予算を確認してください。",
+        retry,
+      };
+    case "input_too_large":
+      return { message: "入力が上限を超えました。対象を小さなフォルダに絞って読み込み直してください。" };
+    default:
+      return {
+        message: "理由が分かりません。設定を確認してください。",
+        retry: d.retryable === false ? undefined : "作り直す",
+        settings: true,
+      };
+  }
 }
 
 const SKIP = (mapId: string) => `tansaku:insights-skip:${mapId}`;
@@ -138,7 +184,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
       state.set(await f());
     } catch (e) {
       if (e instanceof ApiError && e.code === "no_credential") setNoKey(true);
-      else setErr((e as Error).message);
+      else setErr(d.status === "failed" ? "再試行を開始できませんでした。" : "解説の作成を開始できませんでした。");
       // 許可は残っているかもしれないので、今の状態を読み直す。
       state.reload();
     } finally {
@@ -207,16 +253,25 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
     );
   }
   if (d.status === "failed") {
+    const advice = recovery(d);
+    const resume = advice.retry && RESUME.exec(d.error ?? "")?.[1];
     return (
       <div className="insights-bar warn with-steps" role="status">
         <div className="insights-row">
-          <span>解説を作れませんでした：{d.error ?? "理由が分かりません"}</span>
-          <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
-            作り直す
-          </button>
-          {settings}
+          <span>
+            <strong>解説を作れませんでした。</strong>{advice.message}
+            {resume && <>アプリを開いたままにすると、{resume} ごろに自動で再開します。</>}
+          </span>
+          {advice.retry && !noKey && (
+            <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
+              {advice.retry}
+            </button>
+          )}
+          {(advice.settings || noKey) && settings}
         </div>
-        <InsightSteps key="steps" steps={d.steps} showParts={false} />
+        {noKey && <span className="error small">設定で認証を確認してください。</span>}
+        {err && <span className="error small">{err}</span>}
+        <InsightSteps key="steps" steps={d.steps} failedStep={d.failed_step} showParts={false} />
       </div>
     );
   }
