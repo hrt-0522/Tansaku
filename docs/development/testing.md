@@ -43,6 +43,12 @@ meta:
 
 [Claude の偽の応答](../../tests/entrypoints/test_server_insights.py)と [Codex の模擬 App Server](../../tests/entrypoints/test_codex.py) で解説を開始し、失敗後の応答を [API 仕様](../design/api.md#解説生成の失敗)と照合する。Codex の無応答は短縮した待ち時間でプロセスの解放を、[擬似時計](../../tests/unit/adapters/test_codex_idle.py)で 110 秒の境界を確かめる。
 
+### 解説の復旧案内を確かめる（#318）
+
+`clients/web/` で `npm test -- src/components/InsightsBar.test.tsx` を実行する。複数の失敗、再試行不可、旧版、再試行の受付失敗を含め、認証情報・ソース・プロンプト・CLI 出力の目印が DOM に残らないことを確認する。
+
+Chromium ではビルドした概要画面 `#/m/m/overview` に合成した [失敗応答](../design/api.md#解説生成の失敗)を返す。Claude の認証と Codex のモデル利用不可では設定を開き、地図と送信先が保たれることを確認する。通信障害・一時制限ではボタンを押すまで生成の POST がなく、押すと同じ送信先に 1 回だけ送信し進捗に切り替わることを確認する。入力超過には再送操作がなく、旧版では固定文と従来の操作が出ることも確かめる。
+
 ## 3. CI で回すもの
 
 [ADR 0017](../adr/0017-ci-by-scene.md) のとおり、場面で分ける。

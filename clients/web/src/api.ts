@@ -211,6 +211,10 @@ export type Insights = {
   consent: boolean | null;
   status: "idle" | "running" | "done" | "partial" | "failed";
   steps?: InsightStep[];
+  // 失敗時のみ。旧版では省略される（ADR 0081）。
+  failed_step?: string | null;
+  error_code?: string;
+  retryable?: boolean;
   progress: { done: number; total: number };
   // 教科書の章の文がいくつできているか（本の前半を 1 と数える）。許可を決める前と作っている間は null
   chapters?: { done: number; total: number } | null;
