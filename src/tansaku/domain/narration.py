@@ -154,7 +154,11 @@ class Known(set[str]):
     def __contains__(self, name: object) -> bool:
         if set.__contains__(self, name):
             return True
-        return isinstance(name, str) and len(name) >= 2 and name in self.name_blob
+        if not isinstance(name, str) or len(name) < 2 or name not in self.name_blob:
+            return False
+        if "." in name and all(part.isidentifier() for part in name.split(".")):
+            return re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", self.name_blob) is not None
+        return True
 
 
 _FENCE = re.compile(r"```[^\n`]*\n(.*?)\n?```", re.DOTALL)
