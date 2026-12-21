@@ -34,3 +34,36 @@ def save(x):
         "結果を保存します。",
     ):
         assert effects.conflict(text, facts) is None, text
+
+
+def test_クラスごとの呼び先を混ぜない(tmp_path: Path) -> None:
+    source = """
+def save(x):
+    return x
+
+def store(x):
+    x.write_text("ok")
+
+class Sender:
+    def handle(self, x):
+        return save(x)
+
+class Writer:
+    def handle(self, x):
+        return store(x)
+
+class Mixed:
+    def accept(self, x):
+        return save(x)
+
+    def record(self, x):
+        return store(x)
+"""
+    (tmp_path / "work.py").write_text(source)
+    graph = index(tmp_path)
+    owners = {n.id: "work" for n in graph.nodes}
+    facts = effects.Evidence(graph, owners, lambda _: source).for_module("work")
+    assert effects.conflict("`Sender` は保存します。", facts)
+    assert effects.conflict("`Mixed` の accept が保存します。", facts)
+    for subject in ("Writer", "Mixed", "Mixed.record", "Unrelated"):
+        assert not effects.conflict(f"`{subject}` は保存します。", facts)

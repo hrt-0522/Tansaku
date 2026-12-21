@@ -4,6 +4,7 @@ import ast
 import re
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus, NodeKind
 
@@ -55,6 +56,26 @@ def _facts(source: str) -> dict[tuple[int, str], str]:
     }
 
 
+@dataclass
+class Facts:
+    bodies: dict[str, str]
+    calls: dict[str, set[str]]
+
+    def matching(self, subject: str, group: str) -> list[str]:
+        keys = set(self.bodies)
+        if subject:
+            suffix = "." + subject
+            direct = [k for k in keys if ("." + k).endswith(suffix)]
+            if direct and any(self.bodies[k] for k in direct):
+                return direct
+            # クラスの場合はそのメソッド、関数の場合はその関数の呼び先に限る。
+            callers = direct or [k for k in keys if k.rpartition(".")[0].endswith(suffix)]
+            keys = {dst for src in callers for dst in self.calls.get(src, ())}
+        return sorted(
+            k for k in keys if _HINTS[group].intersection(k.split(".")[-1].lower().split("_"))
+        )
+
+
 class Evidence:
     def __init__(
         self, code_map: CodeMap, owners: dict[str, str], read: Callable[[str], str] | None
@@ -67,6 +88,7 @@ class Evidence:
             if n.kind == NodeKind.FUNCTION and n.path.endswith(".py")
         }
         self.targets: dict[str, dict[str, str]] = defaultdict(dict)
+        self.calls: dict[str, set[str]] = defaultdict(set)
         names: dict[str, list[str]] = defaultdict(list)
         if read is None:
             return
@@ -78,26 +100,28 @@ class Evidence:
                 continue
             targets = self.targets[owners.get(edge.src, "")]
             if edge.dst and edge.dst in self.nodes:
+                self.calls[edge.src].add(edge.dst)
                 targets[edge.dst] = "" if edge.status == EdgeStatus.RESOLVED else CANDIDATE
             elif edge.status == EdgeStatus.UNRESOLVED and edge.raw:
                 matches = names.get(edge.raw.split(".")[-1], [])
                 if len(matches) == 1:
+                    self.calls[edge.src].add(matches[0])
                     targets.setdefault(matches[0], CANDIDATE)
 
-    def for_module(self, module: str) -> dict[str, str]:
+    def for_module(self, module: str) -> Facts:
         facts: dict[str, str] = {}
         if self.read is None:
-            return facts
+            return Facts(facts, self.calls)
         for key, prefix in self.targets[module].items():
             n = self.nodes[key]
             if n.path not in self.files:
                 self.files[n.path] = _facts(self.read(n.path))
             fact = self.files[n.path].get((n.line_start, n.name))
             facts[key] = prefix + fact if fact else ""
-        return facts
+        return Facts(facts, self.calls)
 
 
-def conflict(text: str, facts: dict[str, str]) -> str | None:
+def conflict(text: str, facts: Facts) -> str | None:
     for sentence in re.split(r"[。！？\n]", text):
         for action in _ACTION.finditer(sentence):
             if re.match(
@@ -113,23 +137,28 @@ def conflict(text: str, facts: dict[str, str]) -> str | None:
                 if verb in ("再試行", "リトライ")
                 else "保存"
             )
-            names = re.findall(r"`@?([\w.]+)`", sentence[: action.start()])
-            # 主語がなければ、同じ動作を示す定義がどれも単純な場合に限る。
-            matches = [
-                key
-                for key in facts
-                if (
-                    ("." + key).endswith("." + names[-1])
-                    if names
-                    else _HINTS[group].intersection(key.split(".")[-1].lower().split("_"))
+            names = list(re.finditer(r"`@?([\w.]+)`", sentence[: action.start()]))
+            subject = ""
+            if names:
+                subject = names[-1][1]
+                method = re.match(
+                    r"\s*の\s*([a-zA-Z_]\w*?)\s*(?:が|は|を|\s)", sentence[names[-1].end() :]
                 )
-            ]
+                if method:
+                    subject += "." + method[1]
+            matches = facts.matching(subject, group)
             if not matches or any(
-                not facts[k] or (facts[k].endswith(ONCE) and group != "再試行") for k in matches
+                not facts.bodies[k] or (facts.bodies[k].endswith(ONCE) and group != "再試行")
+                for k in matches
             ):
                 continue
             key = matches[0]
-            return (
-                f"{key}：{facts[key]}。{verb}すると断定せず、実装から分かることを書いてください。"
-            )
+            return f"{key}：{facts.bodies[key]}。{verb}すると断定せず、実装から分かることを書いてください。"
     return None
+
+
+def supported(text: str, facts: Facts) -> str:
+    """最後の試行でも食い違う文だけを除く。"""
+    return "".join(
+        part for part in re.split(r"(?<=[。！？\n])", text) if not conflict(part, facts)
+    ).strip()

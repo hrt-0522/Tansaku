@@ -592,6 +592,8 @@ def test_全体像の指紋は送る材料と全体の指紋から作る(code_ma
     "claim",
     [
         "注文をデータベースに保存します。",
+        "`OrderService` は空の注文を拒み、種類別の処理を呼んで保存します。",
+        "`OrderService` の place が、注文を確かめてから種類ごとの処理を呼び、最後に保存します。",
         "`Session.save` が注文を保存する。",
         "`_ship_normal` が商品を配送します。",
         "`retry` が失敗時に再試行する。",
@@ -634,3 +636,21 @@ def test_未解決の呼び先候補の変更も照合する(code_map: CodeMap) 
     asked = {m["id"] for task in tasks if task["kind"] == "modules" for m in task["modules"]}
     assert "sample_app.services.orders" in asked
     assert "sample_app.services.items" not in asked
+
+
+def test_再試行後も誤りが残っても正しい文と役目を残す(code_map: CodeMap) -> None:
+    target = "sample_app.services.orders"
+
+    class Persistent(FakeArchitect):
+        async def run(self, **kwargs: Any) -> dict[str, Any]:
+            result = await super().run(**kwargs)
+            for m in result.get("modules", []):
+                if m["module"] == target:
+                    m["detail"] = "空の注文を拒みます。`Session.save` が注文を保存します。"
+            return result
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    module = _build(code_map, Persistent(), store)["modules"][target]
+    assert module["role"] == "orders の役目を受け持つ"
+    assert module["detail"] == "空の注文を拒みます。"

@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from tansaku.application.ports import (
@@ -310,6 +311,7 @@ async def _ask_modules(
     layers = architecture.module_layers(code_map)
     may_layer = {m for m in batch if layers.get(m) == architecture.UNCLASSIFIED}
     kept: list[D.ModuleInsight] = []
+    partial: dict[str, D.ModuleInsight] = {}
     dropped = 0
     todo = list(batch)
     problems: list[str] = []
@@ -331,18 +333,32 @@ async def _ask_modules(
             raw, todo, code_map, may_layer=may_layer, final=attempt == RETRIES, known=known
         )
         for item in got.items:
-            problem = effects.conflict(
-                item.role + "\n" + item.detail, evidence.for_module(item.module)
-            )
+            facts = evidence.for_module(item.module)
+            first = partial.get(item.module)
+            if first:
+                item = replace(
+                    first,
+                    role=item.role if effects.conflict(first.role, facts) else first.role,
+                    detail=item.detail if effects.conflict(first.detail, facts) else first.detail,
+                )
+            problem = effects.conflict(item.role + "\n" + item.detail, facts)
             if problem:
                 got.failed.append(item.module)
                 got.problems.append(problem)
+                partial.setdefault(item.module, item)
             else:
+                partial.pop(item.module, None)
                 kept.append(item)
         dropped += got.dropped
         todo, problems = got.failed, got.problems
         if not todo:
             break
+    for item in partial.values():
+        facts = evidence.for_module(item.module)
+        role = effects.supported(item.role, facts)
+        detail = effects.supported(item.detail, facts)
+        if role or detail:
+            kept.append(replace(item, role=role or detail[: D.MAX_ROLE], detail=detail or role))
     return kept, dropped, retried
 
 
