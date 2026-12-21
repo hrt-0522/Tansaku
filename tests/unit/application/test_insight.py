@@ -698,3 +698,49 @@ def test_章と概要の保存の矛盾だけ直し別機能と正常な文を�
     model.runs.clear()
     assert _build(code_map, model, store)["features"] == view["features"]
     assert not model.runs
+
+
+@pytest.mark.parametrize(
+    ("summary", "expected"),
+    [
+        (
+            "注文を受け付け、検査と種類ごとの処理をしてから保存します。アプリが動いているかを確かめる窓口もあります。",
+            "注文を受け付け、検査と種類ごとの処理をします。アプリが動いているかを確かめる窓口もあります。",
+        ),
+        (
+            "ウェブ経由で稼働確認に応答し、注文を受け付けます。注文データが空でないかを確かめ、種類に応じて処理を切り替えます。",
+            "ウェブ経由で稼働確認に応答し、注文を受け付けます。注文データが空でないかを確かめ、種類に応じて処理を切り替えます。",
+        ),
+    ],
+)
+def test_機能要約の誤った保存だけを除き主機能を残す(
+    code_map: CodeMap, summary: str, expected: str
+) -> None:
+    target = "fastapi:sample_app.main"
+    name = "注文の受け付けと稼働確認機能"
+
+    class Measured(FakeArchitect):
+        async def run(self, **kwargs: Any) -> dict[str, Any]:
+            result = await super().run(**kwargs)
+            for feature in result.get("features", []):
+                if feature["feature"] == target:
+                    feature.update(name=name, summary=summary)
+                else:
+                    feature["summary"] = "内容を確認してから保存します。"
+            return result
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = Measured()
+    features = _build(code_map, model, store)["features"]
+    assert features[target]["name"] == name
+    assert features[target]["summary"] == expected
+    assert (
+        features["fastapi:sample_app.routers.items"]["summary"] == "内容を確認してから保存します。"
+    )
+    assert (
+        sum(
+            json.loads(r["prompt"].split(uc.TASK_MARK)[1])["kind"] == "overview" for r in model.runs
+        )
+        == 1
+    )

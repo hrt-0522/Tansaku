@@ -184,14 +184,34 @@ def conflict(text: str, facts: Facts) -> str | None:
     return f"{key}：{facts.bodies[key]}。{verb}すると断定せず、実装から分かることを書いてください。"
 
 
-def supported(text: str, facts: Facts) -> str:
-    """最後の試行でも食い違う文だけを除く。"""
-    return "".join(
-        part for part in re.split(r"(?<=[。！？\n])", text) if not conflict(part, facts)
-    ).strip()
+# 処理の順を表す接続と保存の断定が文末にそろう場合だけ、前の述語を終止形に戻す。
+_SAVE_END = re.compile(
+    r"(?P<verb>(?<=[をに一-龥ァ-ヶー])し|行い|行っ)(?:てから|た(?:後|あと)(?:に)?|て|(?=、))、?"
+    r"(?:最後に)?(?:(?:DB|データベース|ファイル)(?:に|へ))?"
+    r"(?:保存|永続化)(?P<ending>します|する)(?P<punct>[。！？\n]?)$"
+)
 
 
-def reconcile(row: dict[str, Any], fields: tuple[str, ...], facts: Facts) -> bool:
+def supported(text: str, facts: Facts, *, summary: bool = False) -> str:
+    """食い違う文を除く。機能要約では独立して読める先行処理を残す。"""
+    kept = []
+    for part in re.split(r"(?<=[。！？\n])", text):
+        if not conflict(part, facts):
+            kept.append(part)
+        elif summary and (end := _SAVE_END.search(part)):
+            stem = part[: end.start()]
+            ending = end["ending"]
+            if end["verb"] != "し":
+                ending = "行います" if ending == "します" else "行う"
+            sentence = stem + ending + end["punct"]
+            if stem.strip() and not conflict(sentence, facts):
+                kept.append(sentence)
+    return "".join(kept).strip()
+
+
+def reconcile(
+    row: dict[str, Any], fields: tuple[str, ...], facts: Facts, *, summary: bool = False
+) -> bool:
     """正しい文を保ち、断定だけで構成された欄には実装から分かる範囲を書く。"""
     changed = False
     for column in fields:
@@ -204,7 +224,7 @@ def reconcile(row: dict[str, Any], fields: tuple[str, ...], facts: Facts) -> boo
             fallback = f"呼び先が確定しないため、{verb}するかは分かりません。"
         else:
             fallback = f"この処理は{fact}です。"
-        row[column] = supported(text, facts) or fallback
+        row[column] = supported(text, facts, summary=summary) or fallback
         changed = True
     return changed
 
@@ -248,7 +268,9 @@ class Consistency:
         for feature, scope in self.features.items():
             all_bodies.update(scope.bodies)
             if feature in payload["features"]:
-                changed |= reconcile(payload["features"][feature], ("summary",), scope)
+                changed |= reconcile(
+                    payload["features"][feature], ("summary",), scope, summary=True
+                )
         changed |= reconcile(
             payload["overview"], ("purpose", "how_to_read"), Facts(all_bodies, calls)
         )

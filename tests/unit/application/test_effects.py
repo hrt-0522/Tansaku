@@ -85,3 +85,36 @@ def test_章が明示した名前と否定を同じ機能の要約に結びつ�
     assert review.overview(overview)
     assert "保存します" not in overview["features"]["one"]["summary"]
     assert overview["features"]["two"]["summary"] == "記録を保存します。"
+
+
+def test_保存前の処理を残すのは実装と矛盾する断定だけ(tmp_path: Path) -> None:
+    source = """
+def save(x):
+    return x
+
+def store(x):
+    x.write_text("ok")
+"""
+    (tmp_path / "work.py").write_text(source)
+    graph = index(tmp_path)
+    review = effects.Consistency(
+        effects.Evidence(graph, {n.id: "work" for n in graph.nodes}, lambda _: source)
+    )
+    review.chapter("one", {"work.save"}, {})
+    review.chapter("two", {"work.store"}, {})
+    for text, expected in (
+        ("検査を行ってから保存します。", "検査を行います。"),
+        ("入力の確認を行い、最後に永続化する。", "入力の確認を行う。"),
+        ("値を検証し、保存します。", "値を検証します。"),
+        ("入力を確認した後に保存する。", "入力を確認する。"),
+        ("内容を検査してから、DBに保存します。", "内容を検査します。"),
+        ("内容を検査してから保存しません。", "内容を検査してから保存しません。"),
+        (
+            "内容を検査してから保存するとは限りません。",
+            "内容を検査してから保存するとは限りません。",
+        ),
+    ):
+        payload = {"overview": {}, "features": {k: {"summary": text} for k in ("one", "two")}}
+        review.overview(payload)
+        assert payload["features"]["one"]["summary"] == expected
+        assert payload["features"]["two"]["summary"] == text
