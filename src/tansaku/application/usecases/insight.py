@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from tansaku.application.ports import (
@@ -26,7 +27,7 @@ from tansaku.application.ports import (
     ToolSpec,
 )
 from tansaku.application.usecases import architect_prompt as P
-from tansaku.application.usecases import architecture, chat, guide, incremental, narrator
+from tansaku.application.usecases import architecture, chat, effects, guide, incremental, narrator
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases.pool import Pool
 from tansaku.application.usecases.roadmap import is_aside_module
@@ -305,10 +306,12 @@ async def _ask_modules(
     read: Reader | None,
     known: set[str],
     used: set[str],
+    evidence: effects.Evidence,
 ) -> tuple[list[D.ModuleInsight], int, int]:
     layers = architecture.module_layers(code_map)
     may_layer = {m for m in batch if layers.get(m) == architecture.UNCLASSIFIED}
     kept: list[D.ModuleInsight] = []
+    partial: dict[str, D.ModuleInsight] = {}
     dropped = 0
     todo = list(batch)
     problems: list[str] = []
@@ -329,11 +332,33 @@ async def _ask_modules(
         got = D.check_modules(
             raw, todo, code_map, may_layer=may_layer, final=attempt == RETRIES, known=known
         )
-        kept += got.items
+        for item in got.items:
+            facts = evidence.for_module(item.module)
+            first = partial.get(item.module)
+            if first:
+                item = replace(
+                    first,
+                    role=item.role if effects.conflict(first.role, facts) else first.role,
+                    detail=item.detail if effects.conflict(first.detail, facts) else first.detail,
+                )
+            problem = effects.conflict(item.role + "\n" + item.detail, facts)
+            if problem:
+                got.failed.append(item.module)
+                got.problems.append(problem)
+                partial.setdefault(item.module, item)
+            else:
+                partial.pop(item.module, None)
+                kept.append(item)
         dropped += got.dropped
         todo, problems = got.failed, got.problems
         if not todo:
             break
+    for item in partial.values():
+        facts = evidence.for_module(item.module)
+        role = effects.supported(item.role, facts)
+        detail = effects.supported(item.detail, facts)
+        if role or detail:
+            kept.append(replace(item, role=role or detail[: D.MAX_ROLE], detail=detail or role))
     return kept, dropped, retried
 
 
@@ -461,7 +486,9 @@ async def _build(
         nonlocal sent, checked, retried, dropped_all, done, generated
         used: set[str] = set()
         kept, dropped, again = await pool.run(
-            lambda: _ask_modules(pool, code_map, model, env, batch, src, known, used)
+            lambda: _ask_modules(
+                pool, code_map, model, env, batch, src, known, used, inputs.evidence
+            )
         )
         sent += 1
         steps.set(
