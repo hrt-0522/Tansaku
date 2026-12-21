@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -16,7 +17,7 @@ from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import Chapter, Course, Step, course
 from tansaku.application.usecases.pool import Pool
 from tansaku.domain import narration as N
-from tansaku.domain.map import CodeMap
+from tansaku.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, EntryPoint, Node, NodeKind
 from tansaku.domain.narration import Checked
 from tansaku.entrypoints.composition import index
 
@@ -1243,3 +1244,29 @@ def test_共有関数は最初の章の初出だけを分割境界で一度頼�
     assert packs[1]["part"] == 2
     assert uc.chapter_pack(first, None, None, course_=c) == packs[0]
     assert uc.chapter_pack(later, None, None, course_=c)["asked"] == [1, 4]
+
+
+def test_共有の初出は空でも生成と集計で各一度調べ地図が変われば更新する() -> None:
+    entries = ["app.a", "app.b"]
+    m = CodeMap(
+        nodes=[Node("app", NodeKind.MODULE, "app", "app.py")]
+        + [
+            Node(n, NodeKind.FUNCTION, n.split(".")[-1], "app.py", i, i, "app")
+            for i, n in enumerate([*entries, "app.log"], 1)
+        ],
+        entry_points=[EntryPoint(n, "fastapi", "route", "GET", f"/{n}") for n in entries],
+    )
+    assert uc.shared_first(course(m)) == {}
+    with patch.object(uc, "shared_first", wraps=uc.shared_first) as first:
+        _narrate(m, FakeNarrator(), MemoryInsightStore(), None)
+        assert first.call_count == 1
+        first.reset_mock()
+        before = uc._wanted(m, REPO, None, None)
+        assert uc._wanted(m, REPO, None, None) == before
+        assert first.call_count == 1
+
+        m.edges.extend(Edge(n, "app.log", EdgeKind.CALLS, EdgeStatus.RESOLVED) for n in entries)
+        after = uc._wanted(m, REPO, None, None)
+        assert first.call_count == 2
+        assert after[1][0][3] == (1, 2)
+        assert after[2][0][3] == (1,)
