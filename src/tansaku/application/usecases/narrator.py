@@ -29,11 +29,9 @@ from tansaku.application.ports import (
     LlmFailed,
     ScopeReader,
 )
-from tansaku.application.usecases import architecture, chapter_context
-from tansaku.application.usecases import definitions as defs
+from tansaku.application.usecases import architecture, chapter_input, source_tool
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import (
-    EXPLAIN,
     EXPLAINED,
     SHARED,
     Chapter,
@@ -44,20 +42,23 @@ from tansaku.application.usecases.course import (
 )
 from tansaku.application.usecases.pool import Pool
 from tansaku.application.usecases.roadmap import is_aside_module
-from tansaku.application.usecases.source_tool import Reader, read_readme
+from tansaku.application.usecases.source_tool import LINE_NO, Reader, read_readme, source_lines
 from tansaku.domain import insight as D
 from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap, NodeKind
 from tansaku.languages.python.typed_names import module_imports, typed_names
 
-TASK_MARK = "<<材料>>"
+# 既存の呼び出し元が参照する上限と材料の区切り。
+FUNC_LINES = source_tool.FUNC_LINES
+RECAP_LINES = chapter_input.RECAP_LINES
+MAX_RECAP = chapter_input.MAX_RECAP
+MAX_MODULES = chapter_input.MAX_MODULES
+MAX_DEFS = chapter_input.MAX_DEFS
+DEF_LINES = chapter_input.DEF_LINES
+PROMPT_LIMIT = P.PROMPT_LIMIT
+TASK_MARK = P.TASK_MARK
+shared_first = chapter_input.shared_first
 MAX_ASKED = 40  # 1 回の上限。残りは続きで頼む
-PROMPT_LIMIT = 512_000  # Codex の 1 ターンの上限。Claude も同じ分け方で保存する
-FUNC_LINES = 60  # 頼むときに入れる関数・クラスの本文の行
-RECAP_LINES = 30  # ほかの章で説明した関数の本文の行（流れの中で一言触れるため。Issue #182）
-MAX_RECAP = 12
-MAX_DEFS = 12  # 1 回の頼みで添える、使うクラスの定義の上限（Issue #267）
-DEF_LINES = 40  # 定義の本文の行  # 1 章で本文を添える、ほかの章で説明した関数の上限
 README_LINES = 150
 MAX_ENTRIES = 60
 MAX_CLASSES = 20
@@ -72,27 +73,6 @@ def _key(repo: str, name: str) -> str:
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
-def _lines(
-    read: Reader | None, path: str, start: int, end: int, limit: int = FUNC_LINES
-) -> str | None:
-    if read is None:
-        return None
-    try:
-        text = read(path)
-    except (OSError, KeyError):
-        return None
-    lines = text.splitlines()[start - 1 : min(end, start - 1 + limit)]
-    return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
-
-
-def _rows(
-    chapter: Chapter, read: Reader | None, scopes: ScopeReader | None
-) -> list[dict[str, Any]]:
-    if read is not None and scopes is not None:
-        return chapter_outline(chapter, read, scopes)
-    return [asdict(s) for s in chapter.steps]
 
 
 def _sources(value: Any) -> list[str]:
@@ -130,7 +110,7 @@ def known_for(
             source = item.get("source")
             if isinstance(source, str):
                 bindings = imports(item["id"]) if imports and "id" in item else {}
-                base.update(typed_names(_LINE_NO.sub("", source), bindings, defined))
+                base.update(typed_names(LINE_NO.sub("", source), bindings, defined))
     sources = _sources(pack)
     names = N.Known(base, "\n".join(sources))
     masked: dict[str, str] = {}
@@ -139,7 +119,7 @@ def known_for(
             source = item.get("source")
             if not source:
                 continue
-            plain = _LINE_NO.sub("", source)
+            plain = LINE_NO.sub("", source)
             if re.search(r"\b_\b", plain) and scopes.binds_local(plain, "_"):
                 names.underscore_steps.add(item["step"])
             if "." in plain and ('"' in plain or "'" in plain):
@@ -151,18 +131,6 @@ def known_for(
     if masked:
         names.name_blob = "\n".join(masked.get(text, text) for text in sources)
     return names
-
-
-def shared_first(c: Course) -> dict[str, str]:
-    """共通の部品が初めて出てくる機能の章（関数 → 章）。その章で説明を頼む（Issue #194）。"""
-    out: dict[str, str] = {}
-    for ch in c.chapters:
-        if ch.kind != "feature":
-            continue
-        for s in ch.steps:
-            if s.status == SHARED and s.kind == NodeKind.FUNCTION.value:
-                out.setdefault(s.node_id, ch.id)
-    return out
 
 
 def chapter_pack(
@@ -193,217 +161,14 @@ def chapter_parts(
     roles: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """章とその続き。1 回の対象数と送信量の両方で分ける（ADR 0062・0076）。"""
-    rows = _rows(chapter, read, scopes)
+    rows = (
+        chapter_outline(chapter, read, scopes)
+        if read is not None and scopes is not None
+        else [asdict(step) for step in chapter.steps]
+    )
     first = shared_first(course_) if course_ is not None else {}
-    seen: set[str] = set()
-
-    def wanted(r: dict[str, Any]) -> bool:
-        if r["status"] == EXPLAIN:
-            return True
-        if r["status"] == SHARED and first.get(r["node_id"]) == chapter.id:
-            if r["node_id"] in seen:
-                return False
-            seen.add(r["node_id"])
-            return True
-        return False
-
-    every = [r["order"] for r in rows if wanted(r)]
-    guard_rows = {r["order"]: r for r in rows if r["depth"] == 1 and r.get("edge") == "depends"}
-    guards = [r["node_id"] for r in guard_rows.values()]
-    explained = sum(1 for r in rows if r["status"] == EXPLAIN)
-    out: list[dict[str, Any]] = []
-    outline: dict[str, Any] = {}
-
-    def add(asked: list[int]) -> None:
-        head = not out
-        pack: dict[str, Any]
-        if head:
-            pack = {
-                "kind": "chapter",
-                "feature": part_name,
-                "chapter": chapter.title,
-                "entry": chapter.entry,
-                "entries": list(chapter.entries),
-                "guards": guards,
-                "asked": asked,
-                "asked_omitted": max(0, explained - len(asked)),
-            }
-        else:
-            pack = {
-                "kind": "chapter_more",
-                "chapter": chapter.title,
-                "entry": chapter.entry,
-                "part": len(out) + 1,
-                "asked": asked,
-            }
-        steps = _items(rows, asked, read, recap=head)
-        pack["steps"] = steps
-        _add_definitions(pack, rows, asked, read, code_map)
-        if head and roles and code_map is not None:
-            pack["modules"] = _modules(rows, roles, code_map)
-        rules = _chapter_rules(head)
-        if not asked or _fits(rules, pack):
-            out.append(pack)
-            return
-
-        if not outline:
-            outline.update(chapter_context.outline(rows))
-        pack.update(outline)
-        pack["guards"] = guards
-        pack["steps"] = chapter_context.details(steps, asked, set(guard_rows))
-        if head:
-            pack["outcomes"] = [[st["step"], st["exits"]] for st in steps if st.get("exits")]
-        # 入口の依存の中身を、説明対象の外でも既存の抜粋枠内で優先する。
-        picked = set(asked)
-        remaining = MAX_RECAP
-        for st in pack["steps"]:
-            if st["step"] in picked:
-                continue
-            st.pop("source", None)
-            if st["step"] in guard_rows and remaining:
-                r = guard_rows[st["step"]]
-                src = _lines(read, r["file"], r["line"], r["line_end"], RECAP_LINES)
-                if src is not None:
-                    st["source"] = src
-                    remaining -= 1
-        if _fits(rules, pack):
-            out.append(pack)
-            return
-        smaller = chapter_context.share_prefixes(outline)
-        if smaller is not outline:
-            pack.update(smaller)
-            if _fits(rules, pack):
-                out.append(pack)
-                return
-        pack.pop("outcomes", None)
-        if not _fits(rules, pack):
-            pack["steps"] = [
-                st for st in pack["steps"] if st["step"] in picked or st["step"] in guard_rows
-            ]
-        # 全件の経路だけで超えるなら、分割を繰り返さず _ask で送信前に知らせる。
-        if (
-            len(asked) > 1
-            and not _fits(rules, pack)
-            and _fits(rules, {"kind": pack["kind"], **smaller})
-        ):
-            mid = len(asked) // 2
-            add(asked[:mid])
-            add(asked[mid:])
-            return
-        out.append(pack)
-
-    for start in range(0, max(1, len(every)), MAX_ASKED):
-        add(every[start : start + MAX_ASKED])
-    return out
-
-
-MAX_MODULES = 12  # 章の材料に入れる、通るモジュールの役目の上限
-
-
-def _modules(
-    rows: list[dict[str, Any]], roles: dict[str, str], code_map: CodeMap
-) -> list[dict[str, str]]:
-    """章が通るモジュールの役目（第 1 段の結果。出てくる順。Issue #268）。"""
-    by_id = {n.id: n for n in code_map.nodes}
-    out: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for r in rows:
-        if r["node_id"] not in by_id:
-            continue
-        mod = architecture.module_of(r["node_id"], by_id)
-        if mod in seen or mod not in roles:
-            continue
-        seen.add(mod)
-        out.append({"id": mod, "role": roles[mod]})
-    return out[:MAX_MODULES]
-
-
-def _add_definitions(
-    pack: dict[str, Any],
-    rows: list[dict[str, Any]],
-    asked: list[int],
-    read: Reader | None,
-    code_map: CodeMap | None,
-) -> None:
-    """頼む関数が使うクラスの定義の本文を添える（Issue #267）。出てくる順に、上限まで。"""
-    if read is None or code_map is None:
-        return
-    picked = set(asked)
-    found: dict[str, str | None] = {}  # id → 別名なら文。クラスなら None（あとで本文を読む）
-    via: dict[str, str] = {}  # 親クラス・別名の印（Issue #270）
-    for r in rows:
-        if r["order"] not in picked:
-            continue
-        body = _lines(read, r["file"], r["line"], r["line_end"])
-        if body is None:
-            continue
-        plain = _LINE_NO.sub("", body)
-        for aid, text in defs.used_aliases(code_map, r["node_id"], plain, read):
-            found.setdefault(aid, text)
-            via.setdefault(aid, "alias")
-        for cid in defs.used_classes(code_map, r["node_id"], plain):
-            if cid in found:
-                continue
-            found[cid] = None
-            for base in defs.bases_of(code_map, cid, read):
-                if base not in found:
-                    found[base] = None
-                    via[base] = "base"
-    ids = list(found)
-    items = []
-    for did in ids[:MAX_DEFS]:
-        shown = found[did]
-        if shown is None:
-            span = defs.class_span(code_map, did)
-            shown = _lines(read, *span, DEF_LINES) if span is not None else None
-        if shown is not None:
-            item = {"id": did, "source": shown}
-            if did in via:
-                item["via"] = via[did]
-            items.append(item)
-    pack["definitions"] = items
-    if len(ids) > MAX_DEFS:
-        pack["definitions_omitted"] = len(ids) - MAX_DEFS
-
-
-def _items(
-    rows: list[dict[str, Any]], asked: list[int], read: Reader | None, *, recap: bool
-) -> list[dict[str, Any]]:
-    """頼むステップの並び。asked の関数には本文を添える。"""
-    picked = set(asked)
-    n_recap = 0
-    steps = []
-    for r in rows:
-        item: dict[str, Any] = {
-            "step": r["order"],
-            "id": r["node_id"],
-            "kind": r["kind"],
-            "depth": r["depth"],
-            "via": r["via"],
-            "status": r["status"],
-        }
-        if r.get("branch"):
-            item["branch"] = r["branch"]["label"]
-        if r["status"] == EXPLAIN or r["order"] in picked:
-            item["exits"] = [x["text"] for x in r.get("exits", [])]
-            item["branches"] = [b["label"] for b in r.get("blocks", [])]
-            item["outside"] = [o["raw"] for o in r.get("outside", [])][:12]
-            src = (
-                _lines(read, r["file"], r["line"], r["line_end"]) if r["order"] in picked else None
-            )
-            if src is not None:
-                item["source"] = src
-        elif r["status"] in (EXPLAINED, SHARED):
-            # ほかの章で説明した関数も、何をするかが分かるように中身を添える（文は頼まない）
-            item["explained_in"] = r["ref"]
-            item["exits"] = [x["text"] for x in r.get("exits", [])]
-            if recap and n_recap < MAX_RECAP:
-                src = _lines(read, r["file"], r["line"], r["line_end"], RECAP_LINES)
-                if src is not None:
-                    item["source"] = src
-                    n_recap += 1
-        steps.append(item)
-    return steps
+    materials = chapter_input.ChapterInput(chapter, rows, read, part_name, code_map, roles)
+    return materials.parts(first, MAX_ASKED)
 
 
 def book_pack(
@@ -459,7 +224,7 @@ def book_pack(
     for cid in classes:
         n = by_id[cid]
         item: dict[str, Any] = {"id": cid, "file": n.path}
-        src = _lines(read, n.path, n.line_start, n.line_end)
+        src = source_lines(read, n.path, n.line_start, n.line_end)
         if src is not None:
             item["source"] = src
         pack["classes"].append(item)
@@ -475,14 +240,13 @@ _OLDER: dict[str, tuple[str, ...]] = {}
 
 # 今の指紋 → 同じバージョンで、行番号を入れて作っていた前の指紋（Issue #265）
 _LEGACY: dict[str, str] = {}
-_LINE_NO = re.compile(r"(?m)^\d+\|")
 
 
 def _no_line_numbers(value: Any) -> Any:
     """ソースの行番号（`12|`）を外す。上に行が足されてずれただけなら、同じ中身とみなす。"""
     if isinstance(value, dict):
         return {
-            k: _LINE_NO.sub("", v) if k == "source" and isinstance(v, str) else _no_line_numbers(v)
+            k: LINE_NO.sub("", v) if k == "source" and isinstance(v, str) else _no_line_numbers(v)
             for k, v in value.items()
         }
     if isinstance(value, list):
@@ -574,66 +338,6 @@ def _shown(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, A
     return got if got is not None else store.latest(kind, key)
 
 
-def _chapter_rules(head: bool) -> str:
-    return (P.CHAPTER_RULES if head else P.MORE_RULES) + "\n\n" + P.EXAMPLE_STEP
-
-
-def _stable_task(task: dict[str, Any]) -> dict[str, Any]:
-    # 読出し時に無い機能名・役目で分割位置が変わると、保存した続きを引けない。
-    if task["kind"] != "chapter":
-        return task
-    return {k: ("" if k == "feature" else v) for k, v in task.items() if k != "modules"}
-
-
-def _fits(rules: str, task: dict[str, Any]) -> bool:
-    # 通常の章は従来のまま。巨大な章は指摘を書き込む余地を残す。
-    reserve = 2048 if "outline" in task else 0
-    return len(_prompt(rules, _stable_task(task), []).encode()) <= PROMPT_LIMIT - reserve
-
-
-def _prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
-    compact = "outline" in task
-    if compact:
-        rules += "\n\n" + chapter_context.GUIDE
-        if "prefixes" in task:
-            rules += "\nids の [i, 名前] は prefixes[i] に名前をつないだ完全修飾名です。"
-    note = ""
-    if problems:
-        note = (
-            "前の答えには次の問題がありました。直して、もう一度すべて書いてください：\n"
-            + "\n".join(f"- {p}" for p in problems[:30])
-            + "\n\n"
-        )
-
-    def material(data: dict[str, Any]) -> str:
-        body = (
-            json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            if compact
-            else json.dumps(data, ensure_ascii=False, indent=1)
-        )
-        return TASK_MARK + "\n" + body
-
-    prefix = rules + "\n\n"
-    tail = material(task)
-    prompt = prefix + note + tail
-    if task.get("kind") not in ("chapter", "chapter_more") or len(prompt.encode()) <= PROMPT_LIMIT:
-        return prompt
-    if task.get("feature") or "modules" in task:
-        tail = material(_stable_task(task))
-    if not problems:
-        return prefix + tail
-
-    # 確定済みの番号・本文を維持するため、まずインデントを省き、長い指摘だけを縮める。
-    if not compact:
-        compact = True
-        tail = material(_stable_task(task))
-    room = PROMPT_LIMIT - len((prefix + tail).encode()) - 2
-    if len(note.encode()) > room + 2:
-        note = "修正：" + "、".join(problems[:30])
-        note = note.encode()[: max(0, room)].decode(errors="ignore") + "\n\n"
-    return prefix + note + tail
-
-
 async def _ask(
     pool: Pool,
     model: AgentModel,
@@ -649,7 +353,7 @@ async def _ask(
     for attempt in range(RETRIES + 1):
         if attempt:
             retried += 1
-        prompt = _prompt(rules, task, problems)
+        prompt = P.prompt(rules, task, problems)
         if task.get("kind") in ("chapter", "chapter_more") and len(prompt.encode()) > PROMPT_LIMIT:
             raise LlmFailed(
                 "章の解説に必要な情報が分割後も送信サイズの上限（512,000 バイト）を超えるため、送信できませんでした。",
@@ -864,7 +568,7 @@ async def narrate(
                     "chapter",
                     key,
                     digest,
-                    _chapter_rules(True),
+                    P.chapter_rules(True),
                     pack,
                     P.chapter_schema(),
                     lambda raw, final, want=want, k=k: N.check_chapter(  # type: ignore[misc]
@@ -890,7 +594,7 @@ async def narrate(
                     "chapter_more",
                     more_key,
                     more_digest,
-                    _chapter_rules(False),
+                    P.chapter_rules(False),
                     more,
                     P.more_schema(),
                     lambda raw, final, want=want, k=k: N.check_more(  # type: ignore[misc]
