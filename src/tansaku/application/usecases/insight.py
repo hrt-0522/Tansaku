@@ -225,7 +225,25 @@ def _reader(store: InsightStore, repo: str, read: Reader) -> Reader | None:
     return read if store.consent(repo) is True else None
 
 
-def _overview_task(code_map: CodeMap, roles: dict[str, str], readme: str | None) -> dict[str, Any]:
+def _saved_modules(
+    store: InsightStore, repo: str, planned: list[str], inputs: incremental.Inputs
+) -> tuple[dict[str, Any], int]:
+    modules = {}
+    dropped = 0
+    for m in planned:
+        saved = _module(store, repo, m, inputs)
+        if saved:
+            modules[m] = saved["insight"]
+            dropped += int(saved.get("dropped", 0))
+    return modules, dropped
+
+
+def _overview_input(
+    code_map: CodeMap, modules: dict[str, Any], read: Reader | None, whole: str
+) -> tuple[dict[str, str], dict[str, Any], str]:
+    """生成と表示で同じ材料を使い、送る内容から全体像の指紋を作る。"""
+    roles = {m: item["role"] for m, item in modules.items()}
+    readme = _readme(read)
     by_id = {n.id: n for n in code_map.nodes}
     feats = architecture.features(code_map)
     task: dict[str, Any] = {
@@ -262,7 +280,7 @@ def _overview_task(code_map: CodeMap, roles: dict[str, str], readme: str | None)
     }
     if readme is not None:
         task["readme"] = readme
-    return task
+    return roles, task, incremental.fingerprint(whole, task)
 
 
 def done_note(plan: dict[str, int]) -> str:
@@ -501,10 +519,8 @@ async def _build(
         )
         steps.set("verify", "done", note=verify_note())
     steps.set("overview", "running")
-    readme = _readme(src)
-    roles = _roles(store, repo, planned, inputs)
-    task = _overview_task(code_map, roles, readme)
-    odigest = incremental.fingerprint(inputs.whole, task)
+    modules, _ = _saved_modules(store, repo, planned, inputs)
+    roles, task, odigest = _overview_input(code_map, modules, src, inputs.whole)
     if store.get("overview", _key(repo, "repo"), odigest) is not None:
         reused += 1
         steps.set("overview", "done", note="前の全体像を使い回し（AI は呼びません）")
@@ -603,18 +619,6 @@ async def _build(
     return out
 
 
-def _roles(
-    store: InsightStore, repo: str, planned: list[str], inputs: incremental.Inputs
-) -> dict[str, str]:
-    """第 1 段で書いたモジュールの役目（モジュール → 1 文）。章を頼む材料にする（Issue #268）。"""
-    out: dict[str, str] = {}
-    for mod in planned:
-        saved = _module(store, repo, mod, inputs)
-        if saved:
-            out[mod] = saved["insight"]["role"]
-    return out
-
-
 def view(
     code_map: CodeMap,
     store: InsightStore,
@@ -644,14 +648,9 @@ def view(
     if consent is not None:
         src = _reader(store, repo, read)
         inputs = incremental.inputs(code_map, store, repo, model_id, src, files=files)
-        for m in planned:
-            got = _module(store, repo, m, inputs)
-            if got:
-                modules[m] = got["insight"]
-                dropped += int(got.get("dropped", 0))
-        roles = {m: item["role"] for m, item in modules.items()}
-        task = _overview_task(code_map, roles, _readme(src))
-        ov = store.get("overview", _key(repo, "repo"), incremental.fingerprint(inputs.whole, task))
+        modules, dropped = _saved_modules(store, repo, planned, inputs)
+        roles, _, odigest = _overview_input(code_map, modules, src, inputs.whole)
+        ov = store.get("overview", _key(repo, "repo"), odigest)
         if ov:
             overview, features = ov["overview"], ov["features"]
             dropped += int(ov.get("dropped", 0))
