@@ -348,11 +348,12 @@ async def _ask(
     task: dict[str, Any],
     schema: dict[str, Any],
     check: Callable[[Any, bool], N.Checked],
+    retries: int = RETRIES,
 ) -> tuple[N.Checked, int]:
     problems: list[str] = []
     got = N.Checked()
     retried = 0
-    for attempt in range(RETRIES + 1):
+    for attempt in range(retries + 1):
         if attempt:
             retried += 1
         prompt = P.prompt(rules, task, problems)
@@ -370,7 +371,7 @@ async def _ask(
                 schema=schema,
                 max_turns=MAX_TURNS,
             )
-        got = check(raw, attempt == RETRIES)
+        got = check(raw, attempt == retries)
         if not got.problems:
             break
         problems = got.problems
@@ -399,6 +400,10 @@ def _labeler(pack: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
             st["node_id"] = ids.get(st.get("step"))
 
     return label
+
+
+def _missing_data(c: Course, book: dict[str, Any]) -> set[str]:
+    return {i.node_id for i in c.chapter("data").items} - N.data_rows(book).keys()
 
 
 async def narrate(
@@ -480,12 +485,12 @@ async def narrate(
         task: dict[str, Any],
         schema: dict[str, Any],
         check: Callable[[Any, bool], N.Checked],
-        label: Callable[[dict[str, Any]], None] | None = None,
-        chapter: _ChapterProgress | None = None,
+        label: Callable[[dict[str, Any]], None],
+        chapter: _ChapterProgress,
     ) -> None:
         async def send() -> tuple[N.Checked, int]:
             # Pool で順番を待つ章はまだ表示しない。再試行でも同じ章を使う。
-            if chapter is not None and chapter.id not in active:
+            if chapter.id not in active:
                 active[chapter.id] = chapter
                 publish()
             return await _ask(pool, model, env, rules, task, schema, check)
@@ -496,15 +501,11 @@ async def narrate(
         if got.value is None:
             return
         payload = N.to_json(got)
-        if label is not None:
-            label(payload)
+        label(payload)
         store.put(kind, key, digest, payload)
         if counted:
             counted(False)
         # パートごとに 1 つの仕事。再試行を終えて保存できたときだけ数える。
-        if chapter is None:  # 本の前半
-            done()
-            return
         chapter.done += 1
         if chapter.done == chapter.total:
             del active[chapter.id]
@@ -514,29 +515,78 @@ async def narrate(
 
     jobs: list[Coroutine[Any, Any, None]] = []
     book = book_pack(code_map, c, read, names)
-    digest = _digest(book, read is not None)
-    if _keep(store, "book", _key(repo, "book"), digest, ()) is not None:
+    book_digest = _digest(book, read is not None)
+    book_key = _key(repo, "book")
+    saved_book = _keep(store, "book", book_key, book_digest, ())
+    if saved_book is not None and not _missing_data(c, saved_book):
         if counted:
             counted(True)
         stats["reused"] += 1
         plan["reused"] += 1
         done()
     else:
-        planned("book", _key(repo, "book"))
+        planned("book", book_key)
         entries = {e["id"] for e in book["entries"]}
         classes = {x["id"] for x in book["classes"]}
         book_known = known_for(book, known, imports=imports)
-        jobs.append(
-            ask(
-                "book",
-                _key(repo, "book"),
-                digest,
-                P.BOOK_RULES,
-                book,
-                P.book_schema(),
-                lambda raw, final: N.check_book(raw, entries, classes, book_known, final=final),
-            )
-        )
+
+        async def write_book() -> None:
+            async def send() -> None:
+                nonlocal saved_book
+                again = 0
+                if saved_book is None:
+                    got, again = await _ask(
+                        pool,
+                        model,
+                        env,
+                        P.BOOK_RULES,
+                        book,
+                        P.book_schema(),
+                        lambda raw, final: N.check_book(
+                            raw, entries, classes, book_known, final=final
+                        ),
+                    )
+                    stats["retried"] += again
+                    if got.value is None:
+                        return
+                    saved_book = N.to_json(got)
+                    store.put("book", book_key, book_digest, saved_book)
+                missing = _missing_data(c, saved_book)
+                if not missing or again >= RETRIES:
+                    return
+                # 初回が済んだら、その結果を先に残す。通信エラーからの再開も不足分だけ。
+                task = {
+                    "kind": "book_data",
+                    "classes": [x for x in book["classes"] if x["id"] in missing],
+                }
+                extra, _ = await _ask(
+                    pool,
+                    model,
+                    env,
+                    P.DATA_RULES,
+                    task,
+                    N.schema(N.DATA_SPEC),
+                    lambda raw, final: N.check_data(raw, missing, book_known),
+                    retries=0,
+                )
+                stats["retried"] += 1
+                rows = N.data_rows(saved_book)
+                added = N.data_rows(extra.value or {})
+                if added:
+                    saved_book["data"] = list((rows | added).values())
+                    saved_book["unverified"] = sorted(
+                        set(saved_book.get("unverified", [])) | set(extra.unverified)
+                    )
+                    store.put("book", book_key, book_digest, saved_book)
+
+            await pool.run(send)
+            stats["asked"] += 1
+            if saved_book is not None and not _missing_data(c, saved_book):
+                if counted:
+                    counted(False)
+                done()
+
+        jobs.append(write_book())
 
     parts = {p.id: names.get(p.id, p.name) for p in c.parts}
     first = shared_first(c)
@@ -660,7 +710,12 @@ def written(
     地図はソースを読み直すたびに作り直すので、同じ地図なら中身も同じ。
     """
     wanted = _wanted(code_map, repo, read, scopes)
-    done = sum(1 for parts in wanted if all(_reusable(store, *part) is not None for part in parts))
+    (front,), *chapters = wanted
+    book = _reusable(store, *front)
+    done = int(book is not None and not _missing_data(course(code_map), book))
+    done += sum(
+        1 for parts in chapters if all(_reusable(store, *part) is not None for part in parts)
+    )
     return {"done": done, "total": len(wanted)}
 
 

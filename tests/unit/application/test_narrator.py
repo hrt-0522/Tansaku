@@ -108,6 +108,8 @@ class FakeNarrator:
     ) -> dict[str, Any]:
         task = json.loads(prompt.split(uc.TASK_MARK, 1)[1])
         self.runs.append({"system": system, "task": task, "schema": schema, "prompt": prompt})
+        if task["kind"] == "book_data":
+            return {"data": book_answer({**task, "entries": [{"id": "unused"}]})["data"]}
         if task["kind"] == "book":
             return book_answer(task)
         if task["kind"] == "chapter_more":
@@ -1270,3 +1272,102 @@ def test_共有の初出は空でも生成と集計で各一度調べ地図が�
         assert first.call_count == 2
         assert after[1][0][3] == (1, 2)
         assert after[2][0][3] == (1,)
+
+
+@pytest.mark.parametrize("mode", ["missing", "empty", "blank", "partial"])
+def test_大事なデータの不足分だけを頼み直す(code_map: CodeMap, mode: str) -> None:
+    target = course(code_map).chapter("data").items[0].node_id
+
+    class Missing(FakeNarrator):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(uc.TASK_MARK, 1)[1])
+            result = await super().run(**kw)
+            if task["kind"] == "book":
+                if mode == "missing":
+                    del result["data"]
+                elif mode == "empty":
+                    result["data"] = []
+                elif mode == "blank":
+                    result["data"][0]["fields"] = "　 "
+                else:
+                    result["data"][0]["class"] = task["classes"][1]["id"]
+            return result
+
+    store = MemoryInsightStore()
+    model = Missing()
+    stats = _narrate(code_map, model, store, read=None)
+    books = [r for r in model.runs if r["task"]["kind"].startswith("book")]
+    assert [r["task"]["kind"] for r in books] == ["book", "book_data"]
+    assert stats["retried"] == 1
+    assert books[1]["schema"]["required"] == ["data"]
+    assert [c["id"] for c in books[1]["task"]["classes"]] == [target]
+    assert "source" not in books[1]["task"]["classes"][0]
+    saved = store.latest("book", uc._key(REPO, "book"))
+    assert saved and saved["product"] == book_answer(books[0]["task"])["product"]
+    assert target in {r["class"] for r in saved["data"]}
+    assert len(saved["data"]) == (2 if mode == "partial" else 1)
+    again = FakeNarrator()
+    _narrate(code_map, again, store, read=None)
+    assert not again.runs
+
+
+def test_空のままなら未完了で次回はデータだけを補う(code_map: CodeMap) -> None:
+    class Empty(FakeNarrator):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(uc.TASK_MARK, 1)[1])
+            if task["kind"] == "book_data":
+                self.runs.append({"task": task})
+                return {"data": []}
+            result = await super().run(**kw)
+            if task["kind"] == "book":
+                result["data"] = []
+            return result
+
+    store = MemoryInsightStore()
+    model = Empty()
+    _narrate(code_map, model, store)
+    assert len([r for r in model.runs if r["task"]["kind"].startswith("book")]) == 2
+
+    def count() -> dict[str, int]:
+        return uc.written(code_map, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader())
+
+    assert count()["done"] == count()["total"] - 1
+    again = FakeNarrator()
+    _narrate(code_map, again, store)
+    assert [r["task"]["kind"] for r in again.runs] == ["book_data"]
+    assert count()["done"] == count()["total"]
+
+
+def test_補完時の通信エラーを伝え本文と完了した章は残す(code_map: CodeMap) -> None:
+    class Interrupted(FakeNarrator):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            result = await super().run(**kw)
+            if "product" in result:
+                result["data"] = []
+            elif "data" in result:
+                raise LlmFailed("補完中に切断")
+            return result
+
+    store = MemoryInsightStore()
+    with pytest.raises(LlmFailed, match="補完中に切断"):
+        _narrate(code_map, Interrupted(), store)
+    saved = store.latest("book", uc._key(REPO, "book"))
+    assert saved and saved["product"] and not saved["data"]
+    model = FakeNarrator()
+    _narrate(code_map, model, store)
+    assert [r["task"]["kind"] for r in model.runs] == ["book_data"]
+
+
+def test_データ対象なしなら空でも再送せず完了(tmp_path: Path) -> None:
+    (tmp_path / "main.py").write_text(
+        "def run():\n    pass\nif __name__ == '__main__':\n    run()\n"
+    )
+    graph = index(tmp_path)
+    store = MemoryInsightStore()
+    model = FakeNarrator()
+    assert _narrate(graph, model, store, None)["retried"] == 0
+    saved = store.latest("book", uc._key(REPO, "book"))
+    assert saved and saved["data"] == []
+    again = FakeNarrator()
+    _narrate(graph, again, store, None)
+    assert again.runs == []

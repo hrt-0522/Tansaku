@@ -334,10 +334,33 @@ def _check_steps(
     return got
 
 
+DATA_SPEC = Obj({"data": BOOK_SPEC.fields["data"]})
+
+
+def data_rows(book: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """クラスごとに必須の説明がそろった最初の一件を使う。旧キャッシュも同じ判定。"""
+    rows: dict[str, dict[str, Any]] = {}
+    items = book.get("data")
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and all(
+            isinstance(item.get(k), str) and item[k].strip()
+            for k in ("class", "represents", "fields", "lifecycle")
+        ):
+            rows.setdefault(item["class"], item)
+    return rows
+
+
+def check_data(raw: Any, classes: set[str], known: set[str]) -> Checked:
+    return _check(raw, DATA_SPEC, known, {"classes": classes}, final=True)
+
+
 def check_book(
     raw: Any, entries: set[str], classes: set[str], known: set[str], *, final: bool
 ) -> Checked:
     """第 0〜2 章（このプロダクトについて・全体の作り・大事なデータ）の文。"""
+    # データの欠落は本全体を再送せず、対象のクラスだけ別途補う。
+    if isinstance(raw, dict):
+        raw = {**raw, "data": list(data_rows(raw).values())}
     return _check(raw, BOOK_SPEC, known, {"entries": entries, "classes": classes}, final=final)
 
 
