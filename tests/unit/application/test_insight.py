@@ -10,7 +10,7 @@ import pytest
 from tansaku.adapters.secrets.memory import MemoryCredentialStore
 from tansaku.adapters.store.memory import MemoryInsightStore
 from tansaku.application.ports import LlmFailed, ToolSpec
-from tansaku.application.usecases import architecture, source_tool
+from tansaku.application.usecases import architecture, incremental, source_tool
 from tansaku.application.usecases import credentials as cred
 from tansaku.application.usecases import insight as uc
 from tansaku.domain import insight
@@ -534,3 +534,49 @@ def start():
     (tmp_path / "right.py").unlink()
     assert build() == {"main", "observer"}
     assert not store.has("module", REPO + "\0right")
+
+
+def test_全体像は生成直後に表示でき_README変更で無効になる(code_map: CodeMap) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    readme = "最初の説明"
+
+    def read(path: str) -> str:
+        return readme if path == "README.md" else _read(path)
+
+    model = FakeArchitect()
+    built = _build(code_map, model, store, read=read)
+    shown = uc.view(code_map, store, repo=REPO, read=read)
+    assert built["overview"] is not None
+    assert shown["overview"] == built["overview"]
+    assert shown["features"] == built["features"]
+    tasks = [json.loads(run["prompt"].split(uc.TASK_MARK, 1)[1]) for run in model.runs]
+    (task,) = [t for t in tasks if t["kind"] == "overview"]
+    assert task["readme"] == readme
+    inputs = incremental.inputs(code_map, store, REPO, "", read)
+    assert store.get("overview", f"{REPO}\0repo", incremental.fingerprint(inputs.whole, task))
+
+    readme = "書き直した説明"
+    stale = uc.view(code_map, store, repo=REPO, read=read)
+    assert stale["overview"] is None
+    assert stale["features"] == {}
+    assert stale["modules"] == built["modules"]
+    again = FakeArchitect()
+    rebuilt = _build(code_map, again, store, read=read)
+    assert rebuilt["overview"] == built["overview"]
+    assert [json.loads(r["prompt"].split(uc.TASK_MARK, 1)[1])["kind"] for r in again.runs] == [
+        "overview",
+        "book",
+    ]
+
+
+def test_全体像の指紋は送る材料と全体の指紋から作る(code_map: CodeMap) -> None:
+    modules = {"b": {"role": "受付"}, "a": {"role": "保存"}}
+    roles, task, digest = uc._overview_input(code_map, modules, lambda _: "説明", "whole")
+    assert roles == {"b": "受付", "a": "保存"}
+    assert task["modules"] == [{"id": "b", "role": "受付"}, {"id": "a", "role": "保存"}]
+    assert task["readme"] == "説明"
+    assert digest == incremental.fingerprint("whole", task)
+    _, private, private_digest = uc._overview_input(code_map, modules, None, "whole")
+    assert "readme" not in private
+    assert private_digest != digest
