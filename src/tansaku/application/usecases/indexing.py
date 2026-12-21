@@ -99,10 +99,9 @@ def index_with_key(
 ) -> tuple[CodeMap, MapKey]:
     """index_cached と同じ。地図の鍵も返す（開いた地図の記録に残すため。ADR 0043）。"""
     key = map_key(root, frameworks, snapshot, repo)
-    if store.has(key):
-        cached = store.load(key)
-        if cached is not None:
-            return cached, key
+    cached = store.load(key)
+    if cached is not None:
+        return cached, key
     code_map = index_repository(root, parser, frameworks)
     store.save(key, code_map)
     return code_map, key

@@ -1,16 +1,24 @@
 """地図を使い回す：同じ中身なら作り直さず、変えたら作り直す（ADR 0026）。"""
 
 import shutil
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from tansaku.adapters.parsing.treesitter_python import TreeSitterParser
 from tansaku.adapters.source.local import LocalSnapshot
+from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
 from tansaku.adapters.store.memory import MemoryGraphStore
-from tansaku.application.usecases.indexing import SCHEMA_VERSION, index_cached, map_key
-from tansaku.domain.map import CodeMap
+from tansaku.application.usecases.indexing import (
+    SCHEMA_VERSION,
+    index_cached,
+    index_with_key,
+    map_key,
+)
+from tansaku.domain.map import CodeMap, MapKey
 
 SAMPLE = Path(__file__).parents[2] / "fixtures" / "sample_repo"
 
@@ -89,3 +97,42 @@ def test_版7の地図を残して版8で作り直す(repo: Path) -> None:
     assert parser.calls == 1 and graph.nodes
     assert store.load(old) == CodeMap()
     assert store.load(key) == graph
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_DuckDBの存在照会は毎回一度で空の地図も再利用する(
+    repo: Path, tmp_path: Path, empty: bool
+) -> None:
+    if empty:
+        repo = tmp_path / "empty"
+        repo.mkdir()
+    parser = CountingParser()
+    snapshot = LocalSnapshot()
+    origin = "git:example.org/sample"
+    expected = MapKey(origin, snapshot.fingerprint(repo), SCHEMA_VERSION, ())
+    with (
+        closing(DuckDbGraphStore()) as store,
+        patch.object(store, "save", wraps=store.save) as save,
+    ):
+        store.con.execute("CALL enable_logging('QueryLog')")
+
+        def lookup_count() -> int:
+            return len(
+                store.con.execute(
+                    "SELECT message FROM duckdb_logs() WHERE message ILIKE ?",
+                    ["SELECT % FROM maps WHERE %"],
+                ).fetchall()
+            )
+
+        first, key = index_with_key(repo, parser, [], store, snapshot, origin)
+        assert key == expected
+        assert (first == CodeMap()) == empty
+        assert parser.calls == 1
+        save.assert_called_once_with(expected, first)
+
+        before_hit = lookup_count()
+        assert before_hit == 1
+        assert index_with_key(repo, parser, [], store, snapshot, origin) == (first, expected)
+        assert lookup_count() - before_hit == 1
+        assert parser.calls == 1
+        save.assert_called_once_with(expected, first)
