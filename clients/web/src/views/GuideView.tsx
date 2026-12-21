@@ -12,6 +12,7 @@ import { STEPS } from "../guideText";
 import { useProgress } from "../useProgress";
 import { Splitter, usePaneWidth } from "../components/Splitter";
 import { AiNote, InsightsBar, useInsights } from "../components/InsightsBar";
+import { LAYER_LABELS } from "../layerLabels";
 import { Status, useAsync } from "../useAsync";
 import { FlowView } from "./FlowView";
 import { IoView } from "./IoView";
@@ -29,18 +30,7 @@ type Saved = {
 
 const DEFAULTS: Saved = { step: 1, answers: {}, revealed: [] };
 
-
-const LAYER: Record<string, string> = {
-  api: "API（受け口）",
-  deps: "依存の注入",
-  service: "処理",
-  model: "モデル",
-  infra: "基盤",
-  migration: "DB の移行",
-  test: "テスト",
-  unclassified: "まだ分けていない",
-};
-const layerName = (id: string | null) => (id ? LAYER[id] ?? id : "");
+const layerName = (id: string | null) => (id ? LAYER_LABELS[id] ?? id : "");
 
 const QuizMode = createContext(false);
 
