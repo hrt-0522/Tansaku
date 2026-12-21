@@ -34,6 +34,7 @@ from tansaku.application.usecases.source_tool import (
     READ_BUDGET,
     ReadBudget,
     Reader,
+    read_readme,
     read_source_tool,
 )
 from tansaku.application.usecases.source_tool import numbered as _numbered
@@ -49,7 +50,6 @@ RETRIES = 1
 PACK_LIMIT = 30
 TASK_MARK = "<<材料>>"
 _MAP_TOOLS = {"node", "callers", "find_nodes"}
-_READMES = ("README.md", "README.rst", "README.txt", "README")
 
 
 # 裏の仕事の手順（Issue #129）。並びと名前はプログラムが決め、画面はそのまま出す。
@@ -210,17 +210,6 @@ def _module(
     return saved
 
 
-def _readme(read: Reader | None) -> str | None:
-    if read is None:
-        return None
-    for name in _READMES:
-        try:
-            return "\n".join(read(name).splitlines()[:README_LINES])
-        except (OSError, PermissionError):
-            continue
-    return None
-
-
 def _reader(store: InsightStore, repo: str, read: Reader) -> Reader | None:
     return read if store.consent(repo) is True else None
 
@@ -243,7 +232,7 @@ def _overview_input(
 ) -> tuple[dict[str, str], dict[str, Any], str]:
     """生成と表示で同じ材料を使い、送る内容から全体像の指紋を作る。"""
     roles = {m: item["role"] for m, item in modules.items()}
-    readme = _readme(read)
+    readme = read_readme(read, README_LINES)
     by_id = {n.id: n for n in code_map.nodes}
     feats = architecture.features(code_map)
     task: dict[str, Any] = {
