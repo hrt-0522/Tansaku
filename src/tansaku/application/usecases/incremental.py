@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from tansaku.application.ports import InsightStore, ToolSpec
-from tansaku.application.usecases import architect_prompt, architecture, narrator_prompt
+from tansaku.application.usecases import architect_prompt, architecture, effects, narrator_prompt
 from tansaku.application.usecases.course import course
 from tansaku.domain import insight, narration
 from tansaku.domain.map import CodeMap, NodeKind
@@ -27,6 +27,7 @@ class Inputs:
     whole: str
     owners: dict[str, str]
     settings: str
+    evidence: effects.Evidence
 
     def chapters(
         self, code_map: CodeMap, roles: dict[str, str], names: dict[str, str]
@@ -95,6 +96,10 @@ def inputs(
             # 呼び元の一覧・件数もモジュールの材料に入る。
             facts[dst].append((edge.src, edge.dst, edge.kind, edge.status))
 
+    evidence = effects.Evidence(code_map, owners, read)
+    for module, calls in evidence.targets.items():
+        targets[module].update(owners[key] for key in calls if owners[key] != module)
+
     def source(path: str) -> str | None:
         if files is not None and path in files:
             return files[path]
@@ -123,7 +128,7 @@ def inputs(
                 pending.extend(targets.get(current, ()))
         return fingerprint([(m, local.get(m)) for m in sorted(seen)])
 
-    return Inputs(dependencies, fingerprint(settings, local), owners, settings)
+    return Inputs(dependencies, fingerprint(settings, local), owners, settings, evidence)
 
 
 class ChapterStore:

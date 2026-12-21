@@ -17,7 +17,7 @@ from typing import Any
 
 from tansaku.domain.map import CodeMap, NodeKind
 
-PROMPT_VERSION = "architect-2"  # 頼み方（決まり・形・材料）を変えたら上げる。上げると作り直す
+PROMPT_VERSION = "architect-3"  # 頼み方（決まり・形・材料）を変えたら上げる。上げると作り直す
 # 全体像と機能の名前の頼み方だけを変えたら上げる（モジュールの解説は作り直さない）
 OVERVIEW_VERSION = "overview-2"
 FEATURE_SUFFIX = "機能"  # 機能の名前は「ログイン機能」のように、機能要件の言葉で
