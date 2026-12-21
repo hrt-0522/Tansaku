@@ -196,16 +196,12 @@ class Candidates:
         return set().union(*self.reaches.values()) if self.reaches else set()
 
 
-def candidates(code_map: CodeMap) -> Candidates:
-    return _candidates(code_map, _Graph(code_map))
-
-
-def shared_functions(code_map: CodeMap) -> list[str]:
-    """共通の部品（上限なし）。並びはロードマップの段 4 と同じ。"""
+def course_candidates(code_map: CodeMap) -> tuple[Candidates, list[str]]:
+    """教科書の入口と、同じ到達結果で順位を付けた共通の部品（段 4 と同順、上限なし）。"""
     g = _Graph(code_map)
     c = _candidates(code_map, g)
     _, step = _shared(g, c.reaches, c.reachable, c.test_modules, NO_LIMITS)
-    return [i.node_id for i in step.items]
+    return c, [i.node_id for i in step.items]
 
 
 def _candidates(code_map: CodeMap, g: _Graph) -> Candidates:

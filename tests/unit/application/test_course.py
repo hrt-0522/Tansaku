@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from tansaku.application.usecases import roadmap
 from tansaku.application.usecases.course import course
 from tansaku.domain.map import (
     CodeMap,
@@ -341,3 +344,31 @@ def test_各ステップは呼ばれ方_呼び出しか依存か_を持つ() -> 
     assert edge["sample_app.main.create_order"] is None  # 入口
     assert edge["sample_app.db.get_db"] == "depends"
     assert edge["sample_app.services.orders.OrderService.place"] == "calls"
+
+
+def test_テスト入口だけならそこから章を作る() -> None:
+    m = sample()
+    m.entry_points = [ep for ep in m.entry_points if ep.framework == "pytest"]
+    c = course(m)
+    assert [ch.entry for ch in c.chapters if ch.kind == "feature"] == ["tests.test_api.test_create"]
+    assert c.unexplained == []
+
+
+def test_共有順位を決めるときも各入口からの探索は一度だけ(monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [f"app.f{i}" for i in range(12)]
+    m = CodeMap(
+        nodes=[mod("app"), *(fn(n) for n in entries), fn("app.a"), fn("app.z")],
+        edges=[call(n, "app.z") for n in entries] + [call(n, "app.a") for n in entries[:5]],
+        entry_points=[EntryPoint(n, "fastapi", "route", "GET", f"/{n}") for n in entries],
+    )
+    visits = []
+    reach = roadmap._Graph.reach_functions
+
+    def counted(graph: roadmap._Graph, start: str) -> set[str]:
+        visits.append(start)
+        return reach(graph, start)
+
+    monkeypatch.setattr(roadmap._Graph, "reach_functions", counted)
+    c = course(m)
+    assert [i.node_id for i in c.chapter("shared").items] == ["app.z", "app.a"]
+    assert sorted(visits) == sorted(entries)

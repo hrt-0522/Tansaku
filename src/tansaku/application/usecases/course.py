@@ -26,7 +26,7 @@ from tansaku.application.ports import ScopeReader
 from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import FLOW_KINDS
-from tansaku.application.usecases.roadmap import candidates, is_aside_module, shared_functions
+from tansaku.application.usecases.roadmap import course_candidates, is_aside_module
 from tansaku.domain.map import CodeMap, Edge, EdgeStatus, EntryPoint, Node, NodeKind, Origin
 from tansaku.languages.python.scope import Block, FunctionScope
 
@@ -263,11 +263,11 @@ def course(code_map: CodeMap) -> Course:
 
 def _build(code_map: CodeMap) -> Course:
     by_id = {n.id: n for n in code_map.nodes}
-    cand = candidates(code_map)
+    cand, ranked = course_candidates(code_map)
     reachable = cand.reachable
     walker = _Walker(code_map)
     # 共通の部品は中を開かないので、中から別の関数へ届くもの（関数を値で渡すなど）は入れない
-    shared_order = [f for f in shared_functions(code_map) if not walker.leads_to_function(f)]
+    shared_order = [f for f in ranked if not walker.leads_to_function(f)]
     shared = set(shared_order)
     feats = architecture.features(code_map)
     feature_of = {e: f for f in feats for e in f.entries}
