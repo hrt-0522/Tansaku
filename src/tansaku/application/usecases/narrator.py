@@ -196,8 +196,7 @@ def book_pack(
                 "feature": entry_part[ep.node_id],
             }
         )
-    data = c.chapter("data")
-    classes = [i.node_id for i in data.items]
+    classes = _required_classes(c)
     for n in code_map.nodes:
         if len(classes) >= MAX_CLASSES:
             break
@@ -402,8 +401,12 @@ def _labeler(pack: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
     return label
 
 
+def _required_classes(c: Course) -> list[str]:
+    return [i.node_id for i in c.chapter("data").items]
+
+
 def _missing_data(c: Course, book: dict[str, Any]) -> set[str]:
-    return {i.node_id for i in c.chapter("data").items} - N.data_rows(book).keys()
+    return set(_required_classes(c)) - N.data_rows(book).keys()
 
 
 async def narrate(
@@ -540,7 +543,7 @@ async def narrate(
                         model,
                         env,
                         P.BOOK_RULES,
-                        book,
+                        {**book, "required_classes": _required_classes(c)},
                         P.book_schema(),
                         lambda raw, final: N.check_book(
                             raw, entries, classes, book_known, final=final

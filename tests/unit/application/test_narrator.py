@@ -1366,8 +1366,83 @@ def test_データ対象なしなら空でも再送せず完了(tmp_path: Path) 
     store = MemoryInsightStore()
     model = FakeNarrator()
     assert _narrate(graph, model, store, None)["retried"] == 0
+    assert (
+        next(r["task"] for r in model.runs if r["task"]["kind"] == "book")["required_classes"] == []
+    )
     saved = store.latest("book", uc._key(REPO, "book"))
     assert saved and saved["data"] == []
     again = FakeNarrator()
     _narrate(graph, again, store, None)
     assert again.runs == []
+
+
+@pytest.mark.parametrize("fail_first", [False, True])
+def test_初回と全体再試行で章の必須クラスだけを明示する(
+    code_map: CodeMap, fail_first: bool
+) -> None:
+    class BookModel(FakeNarrator):
+        retry = fail_first
+
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            result = await super().run(**kw)
+            if "product" in result and self.retry:
+                self.retry = False
+                del result["product"]
+            return result
+
+    model = BookModel()
+    store = MemoryInsightStore()
+    stats = _narrate(code_map, model, store, read=None)
+    books = [r for r in model.runs if r["task"]["kind"].startswith("book")]
+    assert len(books) == 1 + int(fail_first)
+    assert stats["retried"] == int(fail_first)
+    for request in books:
+        task = request["task"]
+        assert task["kind"] == "book"
+        assert task["required_classes"] == ["sample_app.db.Session"]
+        assert "sample_app.services.orders.OrderService" in {x["id"] for x in task["classes"]}
+        assert not uc._sources(task)
+        rules = request["prompt"].split(uc.TASK_MARK)[0]
+        for term in (
+            "required_classes",
+            "必須",
+            "任意",
+            "class",
+            "represents",
+            "fields",
+            "lifecycle",
+            "空白",
+        ):
+            assert term in rules
+    again = FakeNarrator()
+    _narrate(code_map, again, store, read=None)
+    assert not again.runs
+
+
+def test_本全体を頼み直してもデータが空なら上限を守り次回は不足分だけ(code_map: CodeMap) -> None:
+    class Empty(FakeNarrator):
+        first = True
+
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            result = await super().run(**kw)
+            if "product" in result:
+                if self.first:
+                    self.first = False
+                    del result["product"]
+                result["data"] = []
+            return result
+
+    store = MemoryInsightStore()
+    model = Empty()
+    stats = _narrate(code_map, model, store)
+    books = [r["task"] for r in model.runs if r["task"]["kind"].startswith("book")]
+    assert stats["retried"] == 1
+    assert [task["kind"] for task in books] == ["book", "book"]
+    assert books[0]["required_classes"] == books[1]["required_classes"] == ["sample_app.db.Session"]
+    again = FakeNarrator()
+    _narrate(code_map, again, store)
+    assert [r["task"]["kind"] for r in again.runs] == ["book_data"]
+    assert [x["id"] for x in again.runs[0]["task"]["classes"]] == books[0]["required_classes"]
+    assert N.data_rows(store.latest("book", uc._key(REPO, "book")) or {}).keys() == set(
+        books[0]["required_classes"]
+    )

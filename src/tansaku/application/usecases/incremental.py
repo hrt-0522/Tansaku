@@ -71,7 +71,7 @@ def inputs(
         architect_prompt.MODULES_SCHEMA,
         architect_prompt.OVERVIEW_SCHEMA,
         narrator_prompt.SYSTEM,
-        narrator_prompt.BOOK_RULES,
+        narrator_prompt.BOOK_CACHE_RULES,
         narrator_prompt.CHAPTER_RULES,
         narrator_prompt.MORE_RULES,
         narrator_prompt.EXAMPLE_STEP,
