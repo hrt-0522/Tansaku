@@ -6,9 +6,14 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+from tansaku.application.usecases import chapter_context
 from tansaku.domain import narration
+
+TASK_MARK = "<<材料>>"
+PROMPT_LIMIT = 512_000  # Codex の 1 ターンの上限。Claude も同じ分け方で保存する
 
 STYLE = """文体の決まり：
 - 技術書の書き言葉で、です・ます調にそろえる。口語（〜じゃん・〜だよね・〜みたいな）は使わない
@@ -122,3 +127,63 @@ def chapter_schema() -> dict[str, Any]:
 
 def more_schema() -> dict[str, Any]:
     return narration.schema(narration.MORE_SPEC)
+
+
+def chapter_rules(head: bool) -> str:
+    return (CHAPTER_RULES if head else MORE_RULES) + "\n\n" + EXAMPLE_STEP
+
+
+def _stable_task(task: dict[str, Any]) -> dict[str, Any]:
+    # 読出し時に無い機能名・役目で分割位置が変わると、保存した続きを引けない。
+    if task["kind"] != "chapter":
+        return task
+    return {k: ("" if k == "feature" else v) for k, v in task.items() if k != "modules"}
+
+
+def fits(rules: str, task: dict[str, Any]) -> bool:
+    # 通常の章は従来のまま。巨大な章は指摘を書き込む余地を残す。
+    reserve = 2048 if "outline" in task else 0
+    return len(prompt(rules, _stable_task(task), []).encode()) <= PROMPT_LIMIT - reserve
+
+
+def prompt(rules: str, task: dict[str, Any], problems: list[str]) -> str:
+    compact = "outline" in task
+    if compact:
+        rules += "\n\n" + chapter_context.GUIDE
+        if "prefixes" in task:
+            rules += "\nids の [i, 名前] は prefixes[i] に名前をつないだ完全修飾名です。"
+    note = ""
+    if problems:
+        note = (
+            "前の答えには次の問題がありました。直して、もう一度すべて書いてください：\n"
+            + "\n".join(f"- {p}" for p in problems[:30])
+            + "\n\n"
+        )
+
+    def material(data: dict[str, Any]) -> str:
+        body = (
+            json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            if compact
+            else json.dumps(data, ensure_ascii=False, indent=1)
+        )
+        return TASK_MARK + "\n" + body
+
+    prefix = rules + "\n\n"
+    tail = material(task)
+    prompt = prefix + note + tail
+    if task.get("kind") not in ("chapter", "chapter_more") or len(prompt.encode()) <= PROMPT_LIMIT:
+        return prompt
+    if task.get("feature") or "modules" in task:
+        tail = material(_stable_task(task))
+    if not problems:
+        return prefix + tail
+
+    # 確定済みの番号・本文を維持するため、まずインデントを省き、長い指摘だけを縮める。
+    if not compact:
+        compact = True
+        tail = material(_stable_task(task))
+    room = PROMPT_LIMIT - len((prefix + tail).encode()) - 2
+    if len(note.encode()) > room + 2:
+        note = "修正：" + "、".join(problems[:30])
+        note = note.encode()[: max(0, room)].decode(errors="ignore") + "\n\n"
+    return prefix + note + tail

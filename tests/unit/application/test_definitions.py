@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from tansaku.adapters.parsing.scope_python import TreeSitterScopeReader
+from tansaku.application.usecases import chapter_input, narrator
 from tansaku.application.usecases import definitions as uc
-from tansaku.application.usecases import narrator
 from tansaku.application.usecases.course import course
 from tansaku.domain.map import CodeMap
 from tansaku.entrypoints.composition import index
@@ -113,7 +113,7 @@ def test_章の材料に_使うクラスの親と_型の別名も入る(tiny: tu
         }
     ]
     pack: dict[str, object] = {}
-    narrator._add_definitions(pack, rows, [1], lambda rel: (root / rel).read_text(), m)
+    chapter_input._add_definitions(pack, rows, [1], lambda rel: (root / rel).read_text(), m)
     ids = [d["id"].rsplit(".", 1)[-1] for d in pack["definitions"]]  # type: ignore[attr-defined]
     vias = [d.get("via") for d in pack["definitions"]]  # type: ignore[attr-defined]
     assert vias == ["alias", None, "base", "base"]

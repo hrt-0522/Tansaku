@@ -171,7 +171,7 @@ LLM が無くても、章・ステップ・コードの場所・地図の事実�
   - [読み取り処理](../../src/tansaku/adapters/parsing/constant_filenames.py)は 1 抜粋 8,192 文字、名前付き構文ノード 512 個、式の深さ 8（根は 0）、各値 120 文字まで。[合成テスト](../../tests/unit/application/test_constant_filenames.py)で循環、上限、別の拡張子、回答順の入れ替え、ヘッダーや下線との併用を確かめる。保存済みの文はそのまま使う。
 - 答えの形と確かめる決まりは 1 つの定め（`domain/narration.py` の `CHAPTER_SPEC`・`BOOK_SPEC`）から作る。確かめること：形・長さ・日本語か・本当にある名前か・作りの話や口語が無いか・使い方の入口とデータのクラスとステップの番号が頼んだものの中か。外れたら問題を添えて 1 回頼み直し、最後の回は名前に印を付けて残す
 - バージョン（`NARRATOR_VERSION`）と情報の指紋が同じで、使える文が残っていれば LLM を呼ばない。機能の名前が変わっても使い回す
-- コード：`application/usecases/narrator.py`・頼み方 `narrator_prompt.py`
+- [語り役](../../src/tansaku/application/usecases/narrator.py)は生成の進行、回答の検証、保存と再利用を担当する。[章の材料](../../src/tansaku/application/usecases/chapter_input.py)は、共有関数の初出を含む説明対象を章全体で決めてから、呼び出し順に最大 40 件ずつに分ける。送信量を超える場合は経路を残して詳細を絞り、必要なら前半、後半の順に二分する。[頼み方](../../src/tansaku/application/usecases/narrator_prompt.py)の同じ組み立て処理を送信量の判定と実際の送信に使う。
 
 #### 型名で書かれたメンバーの確認（[ADR 0080](../adr/0080-typed-name-evidence.md)）
 

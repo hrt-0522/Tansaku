@@ -13,7 +13,7 @@ from tansaku.adapters.store.memory import MemoryInsightStore
 from tansaku.application.ports import LlmFailed, ToolSpec
 from tansaku.application.usecases import narrator as uc
 from tansaku.application.usecases import narrator_prompt as P
-from tansaku.application.usecases.course import Chapter, Step, course
+from tansaku.application.usecases.course import Chapter, Course, Step, course
 from tansaku.application.usecases.pool import Pool
 from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap
@@ -706,7 +706,7 @@ def test_通常章の送信文と指紋は変更前と一致する() -> None:
     step = Step(1, "pkg.f", "function", 0, None, 0, "f.py", 1, 2, "explain")
     ch = Chapter("x", 1, "feature", "例", entry="pkg.f", steps=[step])
     pack = uc.chapter_parts(ch, None, None)[0]
-    prompt = uc._prompt(P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP, pack, [])
+    prompt = P.prompt(P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP, pack, [])
     assert uc._sha(prompt) == "32c079b5ae2da306"
     assert uc._digest(pack, False) == "356442ccdc334ff979c2e2e7436d93cf"
 
@@ -840,7 +840,7 @@ def test_本文が大きければ40件未満でも順に分割して型を残す
     for p in packs:
         assert all(s["source"] == "1|" + body for s in p["steps"] if s["step"] in p["asked"])
         assert "class OrderService" in p["definitions"][0]["source"]
-        retry = uc._prompt(uc._chapter_rules(p["kind"] == "chapter"), p, ["指摘" * 10000])
+        retry = P.prompt(P.chapter_rules(p["kind"] == "chapter"), p, ["指摘" * 10000])
         assert len(retry.encode()) <= 512_000 and "指摘" in retry
         assert json.loads(retry.split(uc.TASK_MARK)[1]) == p
 
@@ -886,7 +886,7 @@ def test_巨大な章でも同意なしで本文や型を送らない(code_map: 
     pack = uc.chapter_parts(ch, None, None, code_map=code_map)[0]
     assert len(pack["outline"]) == len(steps)
     assert not uc._sources(pack) and "definitions" not in pack
-    prompt = uc._prompt(uc._chapter_rules(True), pack, [])
+    prompt = P.prompt(P.chapter_rules(True), pack, [])
     assert len(prompt.encode()) <= 512_000
 
 
@@ -896,9 +896,9 @@ def test_上限ぎりぎりでも再試行の指摘を含める() -> None:
         "asked": [1],
         "steps": [{"step": 1, "source": ""}],
     }
-    rules = uc._chapter_rules(False)
-    task["steps"][0]["source"] = "a" * (512_000 - len(uc._prompt(rules, task, []).encode()))
-    retry = uc._prompt(rules, task, ["要修正" * 10000])
+    rules = P.chapter_rules(False)
+    task["steps"][0]["source"] = "a" * (512_000 - len(P.prompt(rules, task, []).encode()))
+    retry = P.prompt(rules, task, ["要修正" * 10000])
     assert len(retry.encode()) <= 512_000 and "要修正" in retry
     assert json.loads(retry.split(uc.TASK_MARK)[1]) == task
 
@@ -923,7 +923,7 @@ def test_辞書だけでも大きいときは共通の修飾名を共有する()
     pack = uc.chapter_parts(
         Chapter("x", 1, "feature", "例", entry="入口", steps=steps), None, None
     )[0]
-    assert len(uc._prompt(uc._chapter_rules(True), pack, []).encode()) <= 512_000
+    assert len(P.prompt(P.chapter_rules(True), pack, []).encode()) <= 512_000
     assert len(pack["outline"]) == 600
     for row, step in zip(pack["outline"], steps, strict=True):
         module, name = pack["ids"][row[1]]
@@ -1222,3 +1222,24 @@ def test_下線を使う解説は頼み直さず保存して再利用する(
     again = FakeNarrator()
     _narrate(code_map, again, store, read)
     assert not again.runs
+
+
+def test_共有関数は最初の章の初出だけを分割境界で一度頼む(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(uc, "MAX_ASKED", 2)
+    steps = [
+        Step(i, name, "function", 0, None, 0, "f.py", 1, 1, status)
+        for i, (name, status) in enumerate(
+            [("a", "explain"), ("s", "shared"), ("s", "shared"), ("b", "explain")], 1
+        )
+    ]
+    first = Chapter("x", 1, "feature", "先頭", entry="a", steps=steps)
+    later = replace(first, id="y", title="次の章")
+    c = Course(3, 3, 3, [], [], [first, later])
+    packs = uc.chapter_parts(first, None, None, course_=c)
+    assert [p["asked"] for p in packs] == [[1, 2], [4]]
+    assert [p["kind"] for p in packs] == ["chapter", "chapter_more"]
+    assert packs[1]["part"] == 2
+    assert uc.chapter_pack(first, None, None, course_=c) == packs[0]
+    assert uc.chapter_pack(later, None, None, course_=c)["asked"] == [1, 4]

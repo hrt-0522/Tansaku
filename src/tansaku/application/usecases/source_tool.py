@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,9 @@ from tansaku.domain.map import CodeMap
 
 READ_LINES = 200  # read_source の 1 回の上限
 READ_BUDGET = 6  # 1 回の頼みで read_source を使える回数
+
+FUNC_LINES = 60  # 頼むときに入れる関数・クラスの本文の行
+LINE_NO = re.compile(r"(?m)^\d+\|")
 
 Reader = Callable[[str], str]
 
@@ -36,6 +40,19 @@ def read_readme(
 
 def numbered(lines: list[str], start: int) -> str:
     return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
+
+
+def source_lines(
+    read: Reader | None, path: str, start: int, end: int, limit: int = FUNC_LINES
+) -> str | None:
+    if read is None:
+        return None
+    try:
+        text = read(path)
+    except (OSError, KeyError):
+        return None
+    lines = text.splitlines()[start - 1 : min(end, start - 1 + limit)]
+    return numbered(lines, start)
 
 
 @dataclass
