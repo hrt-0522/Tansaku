@@ -44,6 +44,7 @@ from tansaku.application.usecases.course import (
 )
 from tansaku.application.usecases.pool import Pool
 from tansaku.application.usecases.roadmap import is_aside_module
+from tansaku.application.usecases.source_tool import Reader, read_readme
 from tansaku.domain import insight as D
 from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap, NodeKind
@@ -63,9 +64,6 @@ MAX_CLASSES = 20
 MAX_TURNS = 4
 # 同時に頼む数は Pool が決める（仕事の数だけ。上限に当たったら絞る。Issue #268）
 RETRIES = 1
-_READMES = ("README.md", "README.rst", "README.txt", "README")
-
-Reader = Callable[[str], str]
 
 
 def _key(repo: str, name: str) -> str:
@@ -87,17 +85,6 @@ def _lines(
         return None
     lines = text.splitlines()[start - 1 : min(end, start - 1 + limit)]
     return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
-
-
-def _readme(read: Reader | None) -> str | None:
-    if read is None:
-        return None
-    for name in _READMES:
-        try:
-            return "\n".join(read(name).splitlines()[:README_LINES])
-        except (OSError, KeyError):
-            continue
-    return None
 
 
 def _rows(
@@ -476,7 +463,7 @@ def book_pack(
         if src is not None:
             item["source"] = src
         pack["classes"].append(item)
-    readme = _readme(read)
+    readme = read_readme(read, README_LINES, missing=(OSError, KeyError))
     if readme is not None:
         pack["readme"] = readme
     return pack

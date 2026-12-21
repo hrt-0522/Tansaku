@@ -35,6 +35,10 @@ meta:
 
 [設計読み役の単体テスト](../../tests/unit/application/test_insight.py) では、偽モデルに渡した材料とリポジトリ全体の指紋から、保存済みの全体像を引けることを確かめる。生成直後と再表示で全体像と機能が一致し、同じ入力なら再生成時の呼び出しは 0 回になる。README の本文だけを変えた場合は、モジュールの解説を保ったまま古い全体像と機能を隠し、全体像と本のまとめを各 1 回だけ頼み直す。
 
+### README の読み込みを確かめる（#367）
+
+[README の単体テスト](../../tests/unit/application/test_readme.py) では、`README.md`、`README.rst`、`README.txt`、`README` の順に探し、全体像には先頭 120 行、本には 150 行まで入ることを確かめる。空なら空文字を使い、見つからなければ項目を省く。`OSError` は次の候補に進み、`KeyError` は本だけが次に進む。送信を許可しない場合は、[生成のテスト](../../tests/unit/application/test_insight.py) でファイルを開かず、材料にも含めないことを確認する。
+
 ### 分割章の再開を確かめる（#329・#332）
 
 [解説 API のテスト](../../tests/entrypoints/test_server_insights.py) では、合成リポジトリ `chapter_parts` の長い章を 3 分割する。偽モデルは中央のパートだけ、再試行でも `steps` が欠けるか、空配列になる応答を返す。先頭と続きのそれぞれで、空の回答が保存されないことと、旧版で空配列を保存した場合にも不足分だけを再生成することを確かめる（[ADR 0078](../adr/0078-reject-empty-chapter-parts.md)）。

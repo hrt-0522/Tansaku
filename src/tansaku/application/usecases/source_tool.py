@@ -20,6 +20,20 @@ READ_BUDGET = 6  # 1 回の頼みで read_source を使える回数
 Reader = Callable[[str], str]
 
 
+def read_readme(
+    read: Reader | None, limit: int, *, missing: tuple[type[Exception], ...] = (OSError,)
+) -> str | None:
+    """最初に読めた README の先頭を返す。空でも次の候補には進まない。"""
+    if read is None:
+        return None
+    for name in ("README.md", "README.rst", "README.txt", "README"):
+        try:
+            return "\n".join(read(name).splitlines()[:limit])
+        except missing:
+            continue
+    return None
+
+
 def numbered(lines: list[str], start: int) -> str:
     return "\n".join(f"{start + i}|{t}" for i, t in enumerate(lines))
 

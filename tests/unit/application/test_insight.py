@@ -183,7 +183,13 @@ def test_許可があればソースを渡し_無ければ地図だけを渡す(
     store2 = MemoryInsightStore()
     store2.set_consent(REPO, False)
     model2 = FakeArchitect()
-    view2 = _build(code_map, model2, store2)
+
+    def forbidden(path: str) -> str:
+        pytest.fail(f"送信不許可のまま読み込んだ: {path}")
+
+    view2 = _build(code_map, model2, store2, read=forbidden)
+    for run in model2.runs:
+        assert "readme" not in json.loads(run["prompt"].split(uc.TASK_MARK, 1)[1])
     assert view2["source_sent"] is False
     assert "def " not in model2.runs[0]["prompt"]
     assert "read_source" not in {t.name for t in model2.runs[0]["tools"]}
