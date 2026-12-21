@@ -712,3 +712,28 @@ button.danger:hover { background: #962019; }
 .ask-more ul { margin: 6px 0 0; padding-left: 1.2em; }
 /* AI の文の印（Issue #249）：札ではなく小さな点 */
 .ai-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); opacity: 0.75; vertical-align: middle; margin: 0 4px 2px 0; flex: none; cursor: help; }
+
+.reading-file {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line2);
+}
+.reading-file .linklike { min-width: 0; overflow-wrap: anywhere; }
+.reading-file .secondary { margin-left: auto; }
+.reading-answer {
+  flex-basis: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.diff-lines { min-width: 0; font-size: 13px; }
+.diff-lines div { padding: 2px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-minus { background: #fdecea; color: #81251d; }
+.diff-plus { background: var(--ok-bg); color: var(--ok); }

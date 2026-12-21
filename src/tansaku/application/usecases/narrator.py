@@ -720,6 +720,7 @@ async def narrate(
     feature_names: dict[str, str] | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
     on_parts: Callable[[int, int, list[dict[str, Any]]], None] | None = None,
+    counted: Callable[[bool], None] | None = None,
     on_plan: Callable[[dict[str, int]], None] | None = None,
     pool: Pool | None = None,
     roles: dict[str, str] | None = None,
@@ -804,6 +805,8 @@ async def narrate(
         if label is not None:
             label(payload)
         store.put(kind, key, digest, payload)
+        if counted:
+            counted(False)
         # パートごとに 1 つの仕事。再試行を終えて保存できたときだけ数える。
         if chapter is None:  # 本の前半
             done()
@@ -819,6 +822,8 @@ async def narrate(
     book = book_pack(code_map, c, read, names)
     digest = _digest(book, read is not None)
     if _keep(store, "book", _key(repo, "book"), digest, ()) is not None:
+        if counted:
+            counted(True)
         stats["reused"] += 1
         plan["reused"] += 1
         done()
@@ -856,6 +861,8 @@ async def narrate(
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
         kept = _keep(store, "chapter", key, digest, pack["asked"])
+        if kept is not None and counted:
+            counted(True)
         if kept is not None and "title" not in kept:
             # 前のバージョンで残した解説には、題と関数を足しておく（Issue #208）
             _labeler(pack)(kept)
@@ -886,6 +893,8 @@ async def narrate(
             keep_more.add(more_key)
             more_digest = _digest(more, read is not None)
             if _keep(store, "chapter_more", more_key, more_digest, more["asked"]) is not None:
+                if counted:
+                    counted(True)
                 continue
             want = more["asked"]
             k = known_for(more, known, scopes, imports=imports)

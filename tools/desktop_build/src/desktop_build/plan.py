@@ -22,6 +22,9 @@ COLLECT_ALL = (
     "codex_cli_bin",
     "claude_agent_sdk",
     "tree_sitter_python",
+    "tree_sitter_typescript",
+    "tree_sitter_go",
+    "tree_sitter_rust",
     "tree_sitter",
     "duckdb",
 )

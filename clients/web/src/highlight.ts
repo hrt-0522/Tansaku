@@ -1,15 +1,22 @@
-// ソースの色付け（Python だけ）。highlight.js でファイル全体に色を付け、行ごとに切る。
+// ソースの色付け。highlight.js でファイル全体に色を付け、行ごとに切る。
 // 行をまたぐ色（複数行の文字列など）は、行の終わりで閉じて次の行で開き直す。
 import hljs from "highlight.js/lib/core";
 import python from "highlight.js/lib/languages/python";
+import go from "highlight.js/lib/languages/go";
+import rust from "highlight.js/lib/languages/rust";
+import typescript from "highlight.js/lib/languages/typescript";
 
 hljs.registerLanguage("python", python);
+hljs.registerLanguage("go", go);
+hljs.registerLanguage("rust", rust);
+hljs.registerLanguage("typescript", typescript);
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function highlightLines(lines: string[], file: string): string[] {
-  if (!file.endsWith(".py")) return lines.map(escape);
-  const html = hljs.highlight(lines.join("\n"), { language: "python", ignoreIllegals: true }).value;
+  const language = file.endsWith(".py") ? "python" : /\.tsx?$/.test(file) ? "typescript" : file.endsWith(".go") ? "go" : file.endsWith(".rs") ? "rust" : null;
+  if (!language) return lines.map(escape);
+  const html = hljs.highlight(lines.join("\n"), { language, ignoreIllegals: true }).value;
   const out: string[] = [];
   const open: string[] = []; // 開いている <span ...> の並び
   let cur = "";

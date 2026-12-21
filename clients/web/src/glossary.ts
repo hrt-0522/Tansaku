@@ -59,8 +59,8 @@ export const GLOSSARY: Record<TermKey, { word: string; short: string; long: stri
   },
   module: {
     word: "モジュール",
-    short: "1 つの .py ファイル",
-    long: "Python では、1 つの .py ファイルが 1 つのモジュールです。app/api/users.py なら app.api.users という名前になります。",
+    short: "1 つのソースファイル",
+    long: "Tansaku では .py、.ts、.tsx、.go、.rs の各ファイルを 1 つのモジュールとして表示します。Go では同じフォルダで package 宣言が同じファイルをまとめて名前を探します。",
   },
   layer: {
     word: "層",

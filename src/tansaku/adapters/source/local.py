@@ -23,7 +23,10 @@ from tansaku.adapters.source.workspace import (
 )
 from tansaku.application.ports import FetchFailed, GitUnavailable, Origin, Workspace
 from tansaku.domain.intake import MAX_FILE_BYTES, LocalSpec, Spec
+from tansaku.languages.go import source as go_source
 from tansaku.languages.python.layout import PROJECT_MARKERS, SKIP_DIRS
+from tansaku.languages.rust import source as rust_source
+from tansaku.languages.typescript import source as typescript_source
 
 
 def _skipped(rel: Path) -> bool:
@@ -31,23 +34,36 @@ def _skipped(rel: Path) -> bool:
 
 
 def _read_files(root: Path) -> Iterator[Path]:
-    """読む役が開くファイル（.py とプロジェクトの印）。読まないフォルダは外す。"""
+    """読む役が開くファイル（Python・TypeScript・Go・Rust とプロジェクトの印）。読まないフォルダは外す。"""
     names = set(PROJECT_MARKERS)
     for p in root.rglob("*"):
-        if not p.is_file() or not (p.suffix == ".py" or p.name in names):
+        if not p.is_file() or not (
+            p.suffix == ".py"
+            or go_source(p.relative_to(root))
+            or rust_source(p.relative_to(root))
+            or typescript_source(p)
+            or p.name in names
+        ):
             continue
         rel = p.relative_to(root)
-        if not _skipped(rel):
+        if not _skipped(rel) and not p.is_symlink():
             yield rel
 
 
 class LocalSnapshot:
     """手元のフォルダ。指紋は（相対パス・中身）の並びの sha256（16 進 64 文字）。"""
 
+    def __init__(self, files: dict[str, str] | None = None) -> None:
+        self._files = files
+
     def fingerprint(self, root: Path) -> str:
+        if self._files is not None:
+            self._files.clear()
         h = hashlib.sha256()
         for rel in sorted(_read_files(root), key=lambda r: r.as_posix()):
             data = (root / rel).read_bytes()
+            if self._files is not None:
+                self._files[rel.as_posix()] = hashlib.sha256(data).hexdigest()
             h.update(rel.as_posix().encode())
             h.update(b"\0")
             h.update(str(len(data)).encode())

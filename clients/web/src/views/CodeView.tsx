@@ -2,10 +2,13 @@
 // いる行の関数の「呼ぶ元」「呼ぶ先」を横に出す。開いているファイルと行は URL に持つので、
 // ブラウザの戻る・進むでそのまま行き来できる。
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { sourceStart, type Reading } from "../readingPlaces";
+import { ReadingPlaces } from "../components/ReadingPlaces";
 import { api, type CallRef, type FileEntry, type Outline } from "../api";
 import { highlightLines, linkify } from "../highlight";
 import { Status, useAsync } from "../useAsync";
 import { Splitter, usePaneWidth } from "../components/Splitter";
+import { ChangeImpact } from "../components/ChangeImpact";
 import { ClassInside, FunctionInside } from "../components/Inside";
 
 type Props = { mapId: string; file?: string; line?: number; onGo: (file: string, line?: number) => void };
@@ -25,10 +28,11 @@ export function CodeView({ mapId, file, line, onGo }: Props) {
       </nav>
       <Splitter label="ファイルの木の幅" value={treeW} min={140} max={600} onChange={setTreeW} />
       {file ? (
-        <Editor key={file} mapId={mapId} file={file} line={line} onGo={onGo} split={sideSplit} />
+        <Editor key={JSON.stringify([mapId, file])} mapId={mapId} file={file} line={line} onGo={onGo} split={sideSplit} />
       ) : (
         <div className="code-empty">
           <h1>コードを読む</h1>
+          <ReadingPlaces key={mapId} mapId={mapId} onResume={r => onGo(r.src.file, r.line)} />
           <p className="muted">左の木からファイルを選ぶと、ここにソースを出します。</p>
           <p className="muted">
             ソースの中の青い名前は、行き先が分かっている呼び出しです。押すと定義へ移ります。橙の点線は、行き先が決まらなかった呼び出しです。
@@ -121,11 +125,20 @@ function Folder({ dir, depth, current, onOpen, open }: { dir: Dir; depth: number
 const callName = (raw: string | null) => (raw ?? "").replace(/\(.*$/, "").split(".").slice(-1)[0];
 
 function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: string; line?: number; onGo: Props["onGo"]; split: ReactNode }) {
-  const src = useAsync(() => api.source(mapId, file), [mapId, file]);
-  const outline = useAsync(() => api.outline(mapId, file), [mapId, file]);
+  const start = sourceStart(line);
+  const loaded = useAsync(() => api.source(mapId, file, start), [mapId, file, start]);
+  const definitions = useAsync(() => api.outline(mapId, file), [mapId, file]);
+  // 同じファイルなら再開時に照合した内容をそのまま表示する。
+  const [resumed, setResumed] = useState<Reading>();
+  const useResumed = resumed && resumed.src.start <= (line ?? 1) && (line ?? 1) <= resumed.src.end;
+  const src = useResumed ? { data: resumed.src, loading: false } : loaded;
+  const outline = useResumed ? { data: resumed.outline, loading: false } : definitions;
   const [cursor, setCursor] = useState<number | undefined>(line);
   useEffect(() => setCursor(line), [line]);
   const here = useMemo(() => innermost(outline.data, cursor ?? 0), [outline.data, cursor]);
+  const reading = useMemo(() => src.data && outline.data
+    ? { src: src.data, outline: outline.data, line: cursor ?? 1 }
+    : undefined, [src.data, outline.data, cursor]);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current?.querySelector(`tr[data-n="${line ?? 1}"]`) as HTMLElement | null;
@@ -144,7 +157,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
       const seen = new Set<string>();
       calls.forEach((c, k) => {
         if (c.line !== n || c.kind !== "calls") return;
-        const name = callName(c.raw);
+        const name = file.endsWith(".rs") ? c.raw?.split(/::|\./).pop()?.replace(/!$/, "") : /\.tsx?$/.test(file) ? c.raw?.split(".").pop() : callName(c.raw);
         if (!name || seen.has(name)) return;
         seen.add(name);
         const cls = c.dst_file ? `xref ${c.status}` : `xref ${c.status} nolink`;
@@ -176,9 +189,23 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
           <button className="icon-btn" onClick={() => history.forward()} aria-label="進む" title="進む">
             →
           </button>
+          <ReadingPlaces mapId={mapId} reading={reading} onResume={r => {
+            if (r.src.file === file) {
+              setResumed(r);
+              setCursor(r.line);
+            }
+            onGo(r.src.file, r.line);
+          }} />
           <Crumbs file={file} outline={outline.data} cursor={cursor} onGo={(l) => onGo(file, l)} />
         </div>
-        <div className="code-body" ref={box} onClick={onClick}>
+        <div className="code-body" ref={box} onClick={onClick} tabIndex={0} aria-label="コード（上下キーで行を選択）"
+          onKeyDown={e => {
+            if (e.target !== e.currentTarget || !src.data || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+            e.preventDefault();
+            const n = Math.max(src.data.start, Math.min(src.data.end, (cursor ?? 1) + (e.key === "ArrowDown" ? 1 : -1)));
+            setCursor(n);
+            box.current?.querySelector(`tr[data-n="${n}"]`)?.scrollIntoView?.({ block: "nearest" });
+          }}>
           <Status s={src}>
             {(s) => (
               <table className="code hljs-light">
@@ -187,7 +214,7 @@ function Editor({ mapId, file, line, onGo, split }: { mapId: string; file: strin
                     const n = s.start + i;
                     const inHere = here && n >= here.line && n <= here.line_end;
                     return (
-                      <tr key={n} data-n={n} className={`${n === line ? "hl" : ""}${inHere ? " here" : ""}`}>
+                      <tr key={n} data-n={n} className={`${n === cursor ? "hl" : ""}${inHere ? " here" : ""}`}>
                         <td className="ln">{n}</td>
                         <td className="tx" dangerouslySetInnerHTML={{ __html: h || " " }} />
                       </tr>
@@ -281,7 +308,7 @@ function DefList({ defs, all, onGo }: { defs: Def[]; all: Def[]; onGo: (line: nu
           .sort((a, b) => Number(b.name === "__init__") - Number(a.name === "__init__") || a.line - b.line);
         const label = (
           <button className="linklike mono small" onClick={() => onGo(d.line)}>
-            {d.kind === "class" ? "class " : "def "}
+            {d.kind === "class" ? "class " : d.id.startsWith("ts:") ? "関数 " : "def "}
             {d.name}
           </button>
         );
@@ -306,12 +333,12 @@ function DefList({ defs, all, onGo }: { defs: Def[]; all: Def[]; onGo: (line: nu
 
 function ClassSide({ mapId, node, onGo }: { mapId: string; node: string; onGo: (line: number) => void }) {
   const s = useAsync(() => api.inside(mapId, node), [mapId, node]);
-  return <Status s={s}>{(d) => (d.kind === "class" ? <ClassInside d={d} onGo={onGo} /> : null)}</Status>;
+  return <Status s={s}>{(d) => (d.kind === "class" && !("missing" in d) ? <ClassInside d={d} onGo={onGo} /> : null)}</Status>;
 }
 
 function FunctionInsideOf({ mapId, node, file, onGo }: { mapId: string; node: string; file: string; onGo: Props["onGo"] }) {
   const s = useAsync(() => api.inside(mapId, node), [mapId, node]);
-  if (!s.data || s.data.kind !== "function") return null;
+  if (!s.data || s.data.kind !== "function" || "missing" in s.data) return null;
   return <FunctionInside d={s.data} onGo={(l) => onGo(file, l)} />;
 }
 
@@ -327,6 +354,7 @@ function Side({ mapId, node, onGo }: { mapId: string; node: string; onGo: Props[
           <FunctionInsideOf mapId={mapId} node={node} file={l.node.file} onGo={onGo} />
           <section>
             <h4>呼ぶ元 {l.callers.length}</h4>
+            <ChangeImpact key={node} mapId={mapId} target={l.node} onGo={onGo} />
             {l.callers.length === 0 && <p className="small muted">このリポジトリの中に、この関数を呼ぶところはありません（入口か、外から呼ばれる）。</p>}
             <ul className="plain">
               {l.callers.map((c) => (

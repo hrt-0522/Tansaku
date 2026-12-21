@@ -218,6 +218,7 @@ export type InsightStep = {
   active_chapters?: { id: string; title: string; done: number; total: number }[];
 };
 export type Insights = {
+  generation?: { reused: number; generated: number } | null;
   provider?: Provider;
   consent: boolean | null;
   status: "idle" | "running" | "done" | "partial" | "failed";
@@ -367,7 +368,38 @@ const q = (params: Record<string, string | number | undefined>) => {
   return t ? `?${t}` : "";
 };
 
+export type ImpactSite = { id: string; file: string; line: number };
+export type ImpactCaller = { id: string; depth: number; paths: (ImpactSite & { status: "resolved" | "candidate" })[][] };
+export type Impact = { callers: ImpactCaller[]; entries: Omit<Entry, "file" | "line">[]; unresolved: ImpactSite[]; truncated: boolean };
+
+export type ReadingVersion = { commit: string | null; fingerprint: string };
+export type ReadingChanges = {
+  previous: ReadingVersion | null;
+  current: ReadingVersion | null;
+  provider: Provider;
+  consent: boolean | null;
+  items: { file: string; kind: "added" | "modified" | "deleted"; readable: boolean }[];
+};
+export type ChangeExplanation = {
+  behavior: string; impact: string; line: number; quote: string; function: string | null; source_sent: boolean;
+};
+
+type ChangeRequest = { provider: Provider; file: string; previous: ReadingVersion; current: ReadingVersion };
+type Proof = { line: number; quote: string };
+export type DiffRow = Proof & { changed: boolean };
+export type DiffPreview = { verified: false; reason: "mismatch" | "unavailable" } | {
+  verified: true; token: string; before: DiffRow[]; after: DiffRow[]; truncated: boolean;
+};
+export type DiffAnswer = { change: string; impact: string; before: Proof | null; after: Proof | null };
+
 export const api = {
+  previewChange: (id: string, body: ChangeRequest) =>
+    call<DiffPreview>(`/api/maps/${id}/reading-changes/preview`, { method: "POST", body: JSON.stringify(body) }),
+  compareChange: (id: string, body: ChangeRequest & { preview: string; allow_previous: boolean }) =>
+    call<DiffAnswer>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
+  readingChanges: (id: string) => call<ReadingChanges>(`/api/maps/${id}/reading-changes`),
+  explainChange: (id: string, body: ChangeRequest) =>
+    call<ChangeExplanation>(`/api/maps/${id}/reading-changes`, { method: "POST", body: JSON.stringify(body) }),
   // source は GitHub の URL か手元のフォルダ。今のサーバーは path を読むので両方を送る（Issue #94）
   createMap: (source: string) =>
     call<MapHead>("/api/maps", { method: "POST", body: JSON.stringify({ source, path: source }) }),
@@ -394,6 +426,7 @@ export const api = {
   files: (id: string) => call<{ items: FileEntry[] }>(`/api/maps/${id}/files`),
   outline: (id: string, file: string) => call<Outline>(`/api/maps/${id}/outline${q({ file })}`),
   links: (id: string, node: string) => call<Links>(`/api/maps/${id}/links${q({ node })}`),
+  impact: (id: string, node: string) => call<Impact>(`/api/maps/${id}/impact${q({ node })}`),
   inside: (id: string, node: string) => call<Inside>(`/api/maps/${id}/inside${q({ node })}`),
   unresolved: (id: string, p: { offset?: number; limit?: number } = {}) => call<Page<UnresolvedCall>>(`/api/maps/${id}/unresolved${q(p)}`),
   layerGraph: (id: string) => call<LayerGraph>(`/api/maps/${id}/layer-graph`),
@@ -408,7 +441,8 @@ export const api = {
   insights: (id: string) => call<Insights>(`/api/maps/${id}/insights`),
   insightsConsent: (id: string, allow: boolean, provider: Provider = "claude") =>
     call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow, provider }) }),
-  startInsights: (id: string, provider: Provider = "claude") => call<Insights>(`/api/maps/${id}/insights?provider=${provider}`, { method: "POST" }),
+  startInsights: (id: string, provider: Provider = "claude", force = false) =>
+    call<Insights>(`/api/maps/${id}/insights?provider=${provider}${force ? "&force=true" : ""}`, { method: "POST" }),
   loginCodex: () => call<LlmStatus>("/api/settings/codex/login", { method: "POST" }),
   selectProvider: (provider: Provider) => call<LlmStatus>("/api/settings/provider", { method: "PUT", body: JSON.stringify({ provider }) }),
   llm: () => call<LlmStatus>("/api/settings/llm"),

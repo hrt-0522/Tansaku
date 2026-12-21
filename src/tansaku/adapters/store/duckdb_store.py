@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from collections.abc import Iterable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from tansaku.domain.map import (
     NodeKind,
     Origin,
 )
+from tansaku.domain.readings import Reading, Readings
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS maps (
@@ -48,6 +50,9 @@ CREATE TABLE IF NOT EXISTS sources (
     commit_id VARCHAR, excluded JSON, samples JSON,
     repo VARCHAR, map_commit VARCHAR, schema_version INTEGER, adapters VARCHAR[],
     summary JSON, updated_at VARCHAR
+);
+CREATE TABLE IF NOT EXISTS readings (
+    id VARCHAR PRIMARY KEY, repo VARCHAR, current_json JSON, previous_json JSON
 );
 CREATE TABLE IF NOT EXISTS progress (
     map_id VARCHAR, key VARCHAR, value JSON, updated_at VARCHAR, PRIMARY KEY (map_id, key)
@@ -197,7 +202,50 @@ class DuckDbGraphStore:
         ).fetchall()
         return {r[0]: r[1] for r in rows}
 
-    def remember(self, record: SourceRecord) -> None:
+    def readings(self, record_id: str) -> Readings | None:
+        row = self.con.execute(
+            "SELECT repo, current_json, previous_json FROM readings WHERE id = ?", [record_id]
+        ).fetchone()
+        if row is None:
+            return None
+        return Readings(
+            row[0],
+            Reading(**json.loads(row[1])),
+            Reading(**json.loads(row[2])) if row[2] is not None else None,
+        )
+
+    def remember(self, record: SourceRecord, files: dict[str, str] | None = None) -> None:
+        """地図の公開と二版の更新は一緒に確定する（ADR 0087）。"""
+        self.con.execute("BEGIN")
+        try:
+            self._write_source(record)
+            if files is None:
+                self.con.execute("DELETE FROM readings WHERE id = ?", [record.id])
+            else:
+                self._write_reading(record, files)
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+
+    def _write_reading(self, record: SourceRecord, files: dict[str, str]) -> None:
+        repo = record.key.repo
+        reading = Reading(record.origin.commit, record.key.commit, files)
+        old = self.readings(record.id)
+        pair = old.advance(reading) if old and old.repo == repo else Readings(repo, reading)
+        if pair is old:
+            return
+        self.con.execute(
+            "INSERT OR REPLACE INTO readings VALUES (?, ?, ?, ?)",
+            [
+                record.id,
+                repo,
+                json.dumps(asdict(pair.current)),
+                json.dumps(asdict(pair.previous)) if pair.previous else None,
+            ],
+        )
+
+    def _write_source(self, record: SourceRecord) -> None:
         o, k = record.origin, record.key
         self.con.execute(
             "INSERT OR REPLACE INTO sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -234,6 +282,7 @@ class DuckDbGraphStore:
         self.con.execute("BEGIN")
         try:
             self.con.execute("DELETE FROM sources WHERE id = ?", [record_id])
+            self.con.execute("DELETE FROM readings WHERE id = ?", [record_id])
             self.con.execute("DELETE FROM progress WHERE map_id = ?", [record_id])
             rest = self.records()
             if not any(r.key.repo == rec.key.repo for r in rest):

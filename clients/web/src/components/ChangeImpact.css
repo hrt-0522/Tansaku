@@ -1,0 +1,9 @@
+.change-impact { margin: 6px 0; overflow-wrap: anywhere; }
+.impact-toggle { background: var(--accent-bg); color: var(--accent-ink); border: 0; border-radius: 6px; padding: 4px 10px; font-weight: 600; }
+.change-impact section { border-left: 2px solid var(--accent); padding-left: 10px; margin: 8px 0 16px; }
+.change-impact p { margin: 4px 0; }
+.change-impact summary { cursor: pointer; padding: 5px 0; }
+.change-impact details { border-bottom: 1px solid var(--line); }
+.impact-route { background: var(--soft); padding: 6px; margin-bottom: 6px; }
+.change-impact .linklike { display: block; max-width: 100%; margin: 4px 0; font-size: 12px; }
+.impact-note { color: var(--ai); background: var(--ai-bg); padding: 1px 4px; border-radius: 4px; }

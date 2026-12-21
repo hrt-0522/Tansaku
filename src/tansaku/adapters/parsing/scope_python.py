@@ -17,6 +17,9 @@ import tree_sitter_python
 from tree_sitter import Language, Node, Parser, Tree
 
 from tansaku.adapters.parsing import constant_filenames
+from tansaku.adapters.parsing.go import scopes as go_scopes
+from tansaku.adapters.parsing.rust import scopes as rust_scopes
+from tansaku.adapters.parsing.typescript import scopes as ts_scopes
 from tansaku.languages.python.scope import (
     AttrUse,
     Block,
@@ -623,9 +626,31 @@ class TreeSitterScopeReader:
             and name not in col.outer
         )
 
-    def inside(self, text: str, line_start: int, line_end: int) -> Scope | None:
+    def inside(
+        self, text: str, line_start: int, line_end: int, *, path: str = "", name: str = ""
+    ) -> Scope | None:
         data = text.encode()
-        key = (hashlib.blake2b(data, digest_size=16).digest(), line_start, line_end)
+        digest = hashlib.blake2b(data, digest_size=16).digest()
+        if path.endswith(".rs"):
+            if getattr(self._local, "rust_key", None) != digest:
+                self._local.rust = rust_scopes(data)
+                self._local.rust_key = digest
+            rust_defs: dict[tuple[int, int, str], Scope] = self._local.rust
+            return rust_defs.get((line_start, line_end, name))
+        if path.endswith(".go"):
+            if getattr(self._local, "go_key", None) != digest:
+                self._local.go = go_scopes(data)
+                self._local.go_key = digest
+            definitions: dict[tuple[int, int, str], Scope] = self._local.go
+            return definitions.get((line_start, line_end, name))
+        if path.endswith((".ts", ".tsx")):
+            ts_key = (digest, path.endswith(".tsx"))
+            if getattr(self._local, "ts_key", None) != ts_key:
+                self._local.ts = ts_scopes(data, ts_key[1])
+                self._local.ts_key = ts_key
+            scopes: dict[tuple[int, int, str], Scope] = self._local.ts
+            return scopes.get((line_start, line_end, name))
+        key = (digest, line_start, line_end)
         with self._lock:
             if key in self._seen:
                 self._seen.move_to_end(key)

@@ -1,0 +1,32 @@
+.reading-open { flex: none; }
+.reading-places {
+  width: min(38rem, 85vw);
+  max-height: 80vh;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--panel);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.reading-places::backdrop { background: rgb(16 30 54 / 32%); }
+.reading-places header, .reading-places li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reading-places h2 { margin: 0; font-size: 18px; }
+.reading-places h3 { margin: 18px 0 10px; font-size: 15px; }
+.reading-places section { margin-top: 12px; background: var(--soft); padding: 10px; border-radius: 8px; }
+.reading-places section p { margin: 0 0 8px; }
+.reading-places section button { margin: 2px; }
+.reading-places ol { padding: 0; margin: 0; }
+.reading-places li { border-top: 1px solid var(--line); padding: 6px 0; }
+.reading-places .linklike { text-align: left; flex: 1; min-width: 0; }
+.reading-places .secondary { align-self: center; }
+@container (max-width: 360px) {
+  .code-bar:has(.reading-open) { flex-wrap: wrap; }
+  .code-bar .reading-open { white-space: normal; }
+}

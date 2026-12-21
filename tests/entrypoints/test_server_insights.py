@@ -857,3 +857,45 @@ def test_章のAI再試行待ちをメモリの初期上限と区別する(
         _wait(c)
     assert model.attempts == 2
     assert "concurrency" not in c.get(url).json()["steps"][5]
+
+
+def test_全再生成と件数(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    c = _client(tmp_path, secrets, model)
+    mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+    url = f"/api/maps/{mid}/insights"
+    c.put(url + "/consent", json={"allow": False})
+    _wait(c)
+    n = model.calls
+    assert n > 0
+    for force in (False, True):
+        assert c.post(url, params={"force": force}).is_success
+        _wait(c)
+        assert c.get(url).json()["generation"] == {
+            "generated": n if force else 0,
+            "reused": 0 if force else n,
+        }
+        assert model.calls == (2 if force else 1) * n
+
+
+def test_再起動後にモデルが違えば前の解説を完了扱いにしない(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tansaku.adapters.llm import agent_sdk
+
+    with _client(tmp_path, secrets, model) as c:
+        mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+        url = f"/api/maps/{mid}"
+        c.put(url + "/insights/consent", json={"allow": True})
+        _wait(c)
+        assert c.get(url + "/course/intro").json()["ai"]
+    monkeypatch.setattr(agent_sdk, "MODEL", "changed")
+    with _client(tmp_path, secrets, model) as c:
+        body = c.get(url + "/insights").json()
+        assert body["modules"] == {} and body["overview"] is None
+        assert body["chapters"]["done"] == 0
+        assert not c.get(url + "/course/intro").json().get("ai")

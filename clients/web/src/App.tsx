@@ -18,6 +18,7 @@ import { GapsView } from "./views/GapsView";
 import { GuideView } from "./views/GuideView";
 import { IoView } from "./views/IoView";
 import { SettingsView } from "./views/SettingsView";
+import { ReadingChangesView } from "./views/ReadingChangesView";
 import { RoadmapView } from "./views/RoadmapView";
 import { StartView } from "./views/StartView";
 
@@ -70,7 +71,7 @@ export function App() {
 
   const flow = (entry: string) => go({ ...route, view: "flow", entry });
   const openCode = (file: string, line?: number) => go({ mapId: route.mapId, view: "code", zoom: 2, file, line });
-  const label = [OVERVIEW, GUIDE, ...NAV, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "たどれないところ" }].find((n) => n.id === route.view)?.label ?? "設定";
+  const label = [OVERVIEW, GUIDE, ...NAV, { id: "changes", label: "前回からの変更" }, { id: "quiz", label: "問題モード" }, { id: "code", label: "コードを読む" }, { id: "gaps", label: "たどれないところ" }].find((n) => n.id === route.view)?.label ?? "設定";
   const context = route.entry && (route.view === "flow" || route.view === "io") ? `${route.entry} › レベル ${route.zoom}` : label;
 
   return (
@@ -88,6 +89,7 @@ export function App() {
         <Splitter label="左の見方の幅" value={navW} min={NAV_W.min} max={NAV_W.max} onChange={setNavW} />
         <OpenCode.Provider value={openCode}>
         <main className={`main${route.view === "code" ? " main-code" : ""}`}>
+          {route.view === "changes" && <ReadingChangesView key={route.mapId} mapId={route.mapId} onGo={openCode} />}
           {route.view === "code" && <CodeView mapId={route.mapId} file={route.file} line={route.line} onGo={openCode} />}
           {route.view === "gaps" && (
             <GapsView mapId={route.mapId} tab={route.tab} onTab={(tab) => go({ ...route, tab })} onGo={openCode} />
