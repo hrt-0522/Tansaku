@@ -596,6 +596,7 @@ async def _build(
             generated += 1
 
     names = {k: v["name"] for k, v in (ov or {}).get("features", {}).items()}
+    consistency = effects.Consistency(inputs.evidence) if src else None
     told = await narrator.narrate(
         code_map,
         model,
@@ -603,6 +604,7 @@ async def _build(
         env,
         repo=repo,
         counted=counted,
+        consistency=consistency,
         read=src,
         scopes=scopes,
         feature_names=names,
@@ -611,6 +613,8 @@ async def _build(
         pool=pool,
         roles=roles,
     )
+    if consistency and ov and consistency.overview(ov):
+        store.put("overview", _key(repo, "repo"), odigest, ov)
     steps.set(
         "chapters",
         "done",

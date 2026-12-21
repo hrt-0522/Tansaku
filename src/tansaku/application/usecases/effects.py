@@ -4,7 +4,8 @@ import ast
 import re
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus, NodeKind
 
@@ -60,6 +61,7 @@ def _facts(source: str) -> dict[tuple[int, str], str]:
 class Facts:
     bodies: dict[str, str]
     calls: dict[str, set[str]]
+    denied: dict[str, set[str]] = field(default_factory=dict)
 
     def matching(self, subject: str, group: str) -> list[str]:
         keys = set(self.bodies)
@@ -72,7 +74,10 @@ class Facts:
             callers = direct or [k for k in keys if k.rpartition(".")[0].endswith(suffix)]
             keys = {dst for src in callers for dst in self.calls.get(src, ())}
         return sorted(
-            k for k in keys if _HINTS[group].intersection(k.split(".")[-1].lower().split("_"))
+            k
+            for k in keys
+            if k in self.denied.get(group, set())
+            or _HINTS[group].intersection(k.split(".")[-1].lower().split("_"))
         )
 
 
@@ -81,6 +86,7 @@ class Evidence:
         self, code_map: CodeMap, owners: dict[str, str], read: Callable[[str], str] | None
     ) -> None:
         self.read = read
+        self.owners = owners
         self.files: dict[str, dict[tuple[int, str], str]] = {}
         self.nodes = {
             n.id: n
@@ -109,19 +115,39 @@ class Evidence:
                     targets.setdefault(matches[0], CANDIDATE)
 
     def for_module(self, module: str) -> Facts:
-        facts: dict[str, str] = {}
-        if self.read is None:
-            return Facts(facts, self.calls)
-        for key, prefix in self.targets[module].items():
-            n = self.nodes[key]
-            if n.path not in self.files:
-                self.files[n.path] = _facts(self.read(n.path))
-            fact = self.files[n.path].get((n.line_start, n.name))
-            facts[key] = prefix + fact if fact else ""
-        return Facts(facts, self.calls)
+        return self._collect(self.targets[module])
+
+    def _collect(self, targets: dict[str, str]) -> Facts:
+        bodies: dict[str, str] = {}
+        if self.read is not None:
+            for key, prefix in targets.items():
+                n = self.nodes[key]
+                if n.path not in self.files:
+                    self.files[n.path] = _facts(self.read(n.path))
+                fact = self.files[n.path].get((n.line_start, n.name))
+                bodies[key] = prefix + fact if fact else ""
+        return Facts(bodies, self.calls)
+
+    def for_steps(self, steps: set[str]) -> Facts:
+        return self._collect(
+            {
+                dst: self.targets[self.owners[key]][dst]
+                for key in steps
+                if key in self.nodes and self.read is not None
+                for dst in (key, *self.calls.get(key, ()))
+            }
+        )
 
 
-def conflict(text: str, facts: Facts) -> str | None:
+def _group(verb: str) -> str:
+    if verb in ("配送", "発送", "出荷"):
+        return "配送"
+    if verb in ("再試行", "リトライ"):
+        return "再試行"
+    return "保存"
+
+
+def _contradiction(text: str, facts: Facts) -> tuple[str, str] | None:
     for sentence in re.split(r"[。！？\n]", text):
         for action in _ACTION.finditer(sentence):
             if re.match(
@@ -130,13 +156,7 @@ def conflict(text: str, facts: Facts) -> str | None:
             ):
                 continue
             verb = action[1]
-            group = (
-                "配送"
-                if verb in ("配送", "発送", "出荷")
-                else "再試行"
-                if verb in ("再試行", "リトライ")
-                else "保存"
-            )
+            group = _group(verb)
             names = list(re.finditer(r"`@?([\w.]+)`", sentence[: action.start()]))
             subject = ""
             if names:
@@ -152,9 +172,16 @@ def conflict(text: str, facts: Facts) -> str | None:
                 for k in matches
             ):
                 continue
-            key = matches[0]
-            return f"{key}：{facts.bodies[key]}。{verb}すると断定せず、実装から分かることを書いてください。"
+            return matches[0], verb
     return None
+
+
+def conflict(text: str, facts: Facts) -> str | None:
+    found = _contradiction(text, facts)
+    if not found:
+        return None
+    key, verb = found
+    return f"{key}：{facts.bodies[key]}。{verb}すると断定せず、実装から分かることを書いてください。"
 
 
 def supported(text: str, facts: Facts) -> str:
@@ -162,3 +189,67 @@ def supported(text: str, facts: Facts) -> str:
     return "".join(
         part for part in re.split(r"(?<=[。！？\n])", text) if not conflict(part, facts)
     ).strip()
+
+
+def reconcile(row: dict[str, Any], fields: tuple[str, ...], facts: Facts) -> bool:
+    """正しい文を保ち、断定だけで構成された欄には実装から分かる範囲を書く。"""
+    changed = False
+    for column in fields:
+        text = row.get(column)
+        if not isinstance(text, str) or not (found := _contradiction(text, facts)):
+            continue
+        key, verb = found
+        fact = facts.bodies[key]
+        if fact.startswith(CANDIDATE):
+            fallback = f"呼び先が確定しないため、{verb}するかは分かりません。"
+        else:
+            fallback = f"この処理は{fact}です。"
+        row[column] = supported(text, facts) or fallback
+        changed = True
+    return changed
+
+
+_DENIAL = re.compile(
+    r"`([\w.]+)`[^。！？\n`]{0,60}?(保存|永続化|配送|発送|出荷|再試行|リトライ)(?:は|を)?(?:しない|しません|していない)"
+)
+
+
+class Consistency:
+    """章ごとにたどった実装を機能別に集め、同じ根拠で概要と照合する。"""
+
+    def __init__(self, evidence: Evidence) -> None:
+        self.evidence = evidence
+        self.features: dict[str, Facts] = defaultdict(lambda: Facts({}, evidence.calls))
+
+    def chapter(self, feature: str, nodes: set[str], payload: dict[str, Any]) -> bool:
+        facts = self.evidence.for_steps(nodes)
+        scope = self.features[feature]
+        scope.bodies.update(facts.bodies)
+        # 章の否定は対象を絞る手掛かりだけに使い、実装の裏付けを必ず求める。
+        for row in [payload, *payload.get("steps", [])]:
+            for text in row.values():
+                if not isinstance(text, str):
+                    continue
+                for name, verb in _DENIAL.findall(text):
+                    group = _group(verb)
+                    matches = facts.matching(name, group)
+                    if len(matches) == 1 and facts.bodies[matches[0]]:
+                        scope.denied.setdefault(group, set()).add(matches[0])
+        changed = reconcile(payload, ("intro", "flow", "access"), facts)
+        for step in payload.get("steps", []):
+            local = self.evidence.for_steps({step["node_id"]}) if step.get("node_id") else facts
+            changed |= reconcile(step, ("summary", "what", "why", "tip"), local)
+        return changed
+
+    def overview(self, payload: dict[str, Any]) -> bool:
+        calls = self.evidence.calls
+        all_bodies = {}
+        changed = False
+        for feature, scope in self.features.items():
+            all_bodies.update(scope.bodies)
+            if feature in payload["features"]:
+                changed |= reconcile(payload["features"][feature], ("summary",), scope)
+        changed |= reconcile(
+            payload["overview"], ("purpose", "how_to_read"), Facts(all_bodies, calls)
+        )
+        return changed
