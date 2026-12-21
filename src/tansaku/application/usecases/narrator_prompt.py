@@ -74,6 +74,9 @@ BOOK_RULES = """この本の前半（第 0〜2 章）を書いてください。
 - data：情報の classes の中から、大事なものを選び、それぞれについて
   represents（現実の何を表すか）・fields（主な項目と意味）・lifecycle（どこで作られ、変わり、保存されるか）"""
 
+DATA_RULES = """「大事なデータ」の不足分です。classes の全件について data だけを返してください。
+class は id をそのまま書き、represents（何を表すか）、fields（主な項目）、lifecycle（生成と変化）を空にしないでください。保存は実装で確認できた場合だけ書いてください。"""
+
 CHAPTER_RULES = """この本の、機能の章を 1 つ書いてください。情報の steps は、入口から呼ばれる順に並んだ関数です。
 depth は呼ぶ深さ、via は呼ぶ側、branch は呼ばれる条件、branches は中の分かれ道、exits は返す行・例外の行です。
 definitions は、頼んだ関数が使うクラス（型・モデル・サービスなど）の定義の本文です。

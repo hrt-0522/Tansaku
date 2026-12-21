@@ -96,7 +96,15 @@ class FakeArchitect:
                     "where_to_add": "入口に足します。",
                     "cautions": [],
                 },
-                "data": [],
+                "data": [
+                    {
+                        "class": c["id"],
+                        "represents": "注文です。",
+                        "fields": "品目です。",
+                        "lifecycle": "入口で作ります。",
+                    }
+                    for c in task["classes"][:7]
+                ],
             }
         if task["kind"] == "modules":
             out = []
