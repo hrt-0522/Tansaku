@@ -123,3 +123,21 @@ test("問題モードの説明に、もう無い画面の名前（ガイド）�
   expect(await screen.findByRole("heading", { name: "問題モード" })).toBeInTheDocument();
   expect(screen.queryByText(/ガイドと同じ/)).not.toBeInTheDocument();
 });
+
+test("モジュールの札では未知の層はそのまま、空の層は空欄で出す", async () => {
+  const item = { order: 1, node_id: "app.m", label: "m", file: "m.py", line: 1, metrics: {}, target: null };
+  vi.spyOn(api, "roadmap").mockResolvedValue({
+    functions: 1, reachable: 1, covered: 1,
+    steps: [{ id: "core", order: 1, title: "", why: "", how: "", items: [item], omitted: 0 }],
+  });
+  vi.spyOn(api, "module").mockResolvedValue({
+    id: "app.m", file: "m.py", line_end: 1, layer: "api", defs: [], entries: [], externals: [], used_by: [],
+    uses: [{ module: "app.x", layer: "custom", edges: 1 }, { module: "app.y", layer: "", edges: 1 }],
+  });
+  vi.spyOn(api, "source").mockResolvedValue({ file: "m.py", start: 1, end: 1, total: 1, lines: ["pass"] });
+  render(<GuideView mapId="m" onOpen={() => {}} />);
+  await screen.findByTitle("app/services/");
+  await userEvent.click(screen.getByRole("button", { name: /2 責務/ }));
+  expect(await screen.findByText(/app.x（custom）、app.y（）/)).toBeInTheDocument();
+  expect(screen.getByText("API（受け口）")).toBeInTheDocument();
+});

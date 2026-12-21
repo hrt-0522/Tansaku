@@ -3,19 +3,9 @@ import { api, type ExternalUse, type IoView as Io } from "../api";
 import { EntryPicker } from "../components/EntryPicker";
 import { Loc, Title } from "../components/Loc";
 import { Term, TermList } from "../components/Term";
+import { LAYER_LABELS } from "../layerLabels";
 import { Status, useAsync } from "../useAsync";
 
-// 層の名前（サーバーの architecture.LAYERS と同じ）
-const LAYER: Record<string, string> = {
-  api: "API（受け口）",
-  deps: "依存の注入",
-  service: "処理",
-  model: "モデル",
-  infra: "基盤",
-  migration: "DB の移行",
-  test: "テスト",
-  unclassified: "まだ分けていない",
-};
 const NAMES = 4;
 const ORDER = ["api", "deps", "service", "model", "infra", "migration", "test", "unclassified"];
 
@@ -95,7 +85,7 @@ function IoBodyView({ io }: { io: Io }) {
         {byLayer.map((g) => (
           <div key={g.ly}>
             <h3>
-              {LAYER[g.ly] ?? "そのほか"} <span className="small muted">{g.mods.length}</span>
+              {LAYER_LABELS[g.ly] ?? "そのほか"} <span className="small muted">{g.mods.length}</span>
             </h3>
             <ul className="read-rows">
               {g.mods.map((m) => (

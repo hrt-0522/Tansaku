@@ -120,3 +120,18 @@ test("各モデルと同じ行に対応するメソッド・パスと元の行�
   expect(post).toHaveTextContent("a.py:8");
   expect(screen.getByText("Legacy").closest("li")).not.toHaveTextContent(/GET|POST|undefined/);
 });
+
+test("8 層を決まった順に出し、未知と空の層は最後の「そのほか」にまとめる", async () => {
+  const ids = ["custom", "test", "deps", "migration", "infra", "", "model", "service", "unclassified", "api"];
+  vi.spyOn(api, "io").mockResolvedValue({
+    ...io,
+    modules: ids.map((layer, i) => ({ module: `app.m${i}`, layer, functions: 1, file: "m.py" })),
+  });
+  render(<IoView mapId="m" entry="app.api.users.register" onPick={() => {}} onFlow={() => {}} />);
+  await screen.findByText("そのほか");
+  const layers = screen.getAllByRole("heading", { level: 3 });
+  expect(layers.map((h) => h.textContent)).toEqual([
+    "API（受け口） 1", "依存の注入 1", "処理 1", "モデル 1", "基盤 1",
+    "DB の移行 1", "テスト 1", "まだ分けていない 1", "そのほか 2",
+  ]);
+});
