@@ -159,6 +159,7 @@ def chapter_parts(
     course_: Course | None = None,
     code_map: CodeMap | None = None,
     roles: dict[str, str] | None = None,
+    first: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """章とその続き。1 回の対象数と送信量の両方で分ける（ADR 0062・0076）。"""
     rows = (
@@ -166,7 +167,8 @@ def chapter_parts(
         if read is not None and scopes is not None
         else [asdict(step) for step in chapter.steps]
     )
-    first = shared_first(course_) if course_ is not None else {}
+    if first is None:
+        first = shared_first(course_) if course_ is not None else {}
     materials = chapter_input.ChapterInput(chapter, rows, read, part_name, code_map, roles)
     return materials.parts(first, MAX_ASKED)
 
@@ -536,6 +538,7 @@ async def narrate(
         )
 
     parts = {p.id: names.get(p.id, p.name) for p in c.parts}
+    first = shared_first(c)
     keep_more: set[str] = set()
     for ch in chapters:
         assert ch.entry is not None
@@ -544,7 +547,7 @@ async def narrate(
             read,
             scopes,
             parts.get(ch.part or "", ""),
-            course_=c,
+            first=first,
             code_map=code_map,
             roles=roles,
         )
@@ -677,6 +680,7 @@ def _wanted(
             return hit[3]
     c = course(code_map)
     sent = read is not None
+    first = shared_first(c)
     out: _Wanted = [
         [("book", _key(repo, "book"), _digest(book_pack(code_map, c, read, {}), sent), ())]
     ]
@@ -684,7 +688,7 @@ def _wanted(
         if ch.kind != "feature":
             continue
         assert ch.entry is not None
-        packs = chapter_parts(ch, read, scopes, course_=c, code_map=code_map)
+        packs = chapter_parts(ch, read, scopes, first=first, code_map=code_map)
         if not packs[0]["asked"]:
             out.append([])
             continue
