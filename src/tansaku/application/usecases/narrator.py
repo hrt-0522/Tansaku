@@ -29,7 +29,7 @@ from tansaku.application.ports import (
     LlmFailed,
     ScopeReader,
 )
-from tansaku.application.usecases import architecture, chapter_input, source_tool
+from tansaku.application.usecases import architecture, chapter_input, effects, source_tool
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import (
     EXPLAINED,
@@ -411,6 +411,7 @@ async def narrate(
     read: Reader | None,
     scopes: ScopeReader | None,
     feature_names: dict[str, str] | None = None,
+    consistency: effects.Consistency | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
     on_parts: Callable[[int, int, list[dict[str, Any]]], None] | None = None,
     counted: Callable[[bool], None] | None = None,
@@ -540,6 +541,7 @@ async def narrate(
     parts = {p.id: names.get(p.id, p.name) for p in c.parts}
     first = shared_first(c)
     keep_more: set[str] = set()
+    review: list[tuple[str, str, str, Chapter]] = []
     for ch in chapters:
         assert ch.entry is not None
         packs = chapter_parts(
@@ -554,6 +556,7 @@ async def narrate(
         pack = packs[0]
         digest = _digest(pack, read is not None)
         key = _key(repo, f"chapter:{ch.entry}")
+        review.append(("chapter", key, digest, ch))
         kept = _keep(store, "chapter", key, digest, pack["asked"])
         if kept is not None and counted:
             counted(True)
@@ -586,6 +589,7 @@ async def narrate(
             more_key = _more_key(repo, ch.entry, more["part"])
             keep_more.add(more_key)
             more_digest = _digest(more, read is not None)
+            review.append(("chapter_more", more_key, more_digest, ch))
             if _keep(store, "chapter_more", more_key, more_digest, more["asked"]) is not None:
                 if counted:
                     counted(True)
@@ -626,6 +630,11 @@ async def narrate(
     for r in results:
         if isinstance(r, BaseException):
             raise r
+    if consistency is not None:
+        for kind, key, digest, ch in review:
+            saved = store.get(kind, key, digest)
+            if saved and consistency.chapter(ch.part or "", {s.node_id for s in ch.steps}, saved):
+                store.put(kind, key, digest, saved)
     asked, reused, retried = stats["asked"], stats["reused"], stats["retried"]
     return {
         "chapters": len(chapters),

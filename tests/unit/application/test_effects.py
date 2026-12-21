@@ -67,3 +67,21 @@ class Mixed:
     assert effects.conflict("`Mixed` の accept が保存します。", facts)
     for subject in ("Writer", "Mixed", "Mixed.record", "Unrelated"):
         assert not effects.conflict(f"`{subject}` は保存します。", facts)
+
+
+def test_章が明示した名前と否定を同じ機能の要約に結びつける(tmp_path: Path) -> None:
+    (tmp_path / "work.py").write_text("def archive(x):\n    return x\n")
+    graph = index(tmp_path)
+    evidence = effects.Evidence(
+        graph, {n.id: "work" for n in graph.nodes}, lambda p: (tmp_path / p).read_text()
+    )
+    review = effects.Consistency(evidence)
+    review.chapter("one", {"work.archive"}, {"flow": "`archive` は保存しません。"})
+    review.chapter("two", {"work.archive"}, {"flow": "入力を返します。"})
+    overview = {
+        "overview": {},
+        "features": {k: {"summary": "記録を保存します。"} for k in ("one", "two")},
+    }
+    assert review.overview(overview)
+    assert "保存します" not in overview["features"]["one"]["summary"]
+    assert overview["features"]["two"]["summary"] == "記録を保存します。"

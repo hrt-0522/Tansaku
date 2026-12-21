@@ -654,3 +654,39 @@ def test_再試行後も誤りが残っても正しい文と役目を残す(code
     module = _build(code_map, Persistent(), store)["modules"][target]
     assert module["role"] == "orders の役目を受け持つ"
     assert module["detail"] == "空の注文を拒みます。"
+
+
+def test_章と概要の保存の矛盾だけ直し別機能と正常な文を保つ(code_map: CodeMap) -> None:
+    orders = "fastapi:sample_app.main"
+    other = "fastapi:sample_app.routers.items"
+
+    class Inconsistent(FakeArchitect):
+        async def run(self, **kwargs: Any) -> dict[str, Any]:
+            result = await super().run(**kwargs)
+            if "overview" in result:
+                result["overview"]["purpose"] = (
+                    "注文を検査します。`OrderService` は注文を保存します。"
+                )
+                for f in result["features"]:
+                    if f["feature"] == orders:
+                        f["summary"] = "注文を保存します。種類ごとに処理します。"
+                    elif f["feature"] == other:
+                        f["summary"] = "検索履歴を保存します。"
+            if "intro" in result:
+                result["intro"] = "`Session.save` は引数を返すだけで保存しません。"
+                result["flow"] = "注文を検査します。`Session.save` が保存します。"
+            return result
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = Inconsistent()
+    view = _build(code_map, model, store)
+    assert view["features"][orders]["summary"] == "種類ごとに処理します。"
+    assert view["features"][other]["summary"] == "検索履歴を保存します。"
+    assert view["overview"]["purpose"] == "注文を検査します。"
+    chapter = store.latest("chapter", uc._key(REPO, "chapter:sample_app.main.create_order"))
+    assert chapter and chapter["flow"] == "注文を検査します。"
+    assert chapter["intro"] == "`Session.save` は引数を返すだけで保存しません。"
+    model.runs.clear()
+    assert _build(code_map, model, store)["features"] == view["features"]
+    assert not model.runs
