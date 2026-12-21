@@ -76,7 +76,12 @@ def tree(code_map: CodeMap) -> list[dict[str, Any]]:
 
 def module_card(code_map: CodeMap, module_id: str) -> dict[str, Any]:
     """モジュールの札。地図に無ければ KeyError。"""
-    by_id = {n.id: n for n in code_map.nodes}
+    by_id = {}
+    children: Counter[str] = Counter()
+    for node in code_map.nodes:
+        by_id[node.id] = node
+        if node.parent is not None:
+            children[node.parent] += 1
     mod = by_id.get(module_id)
     if mod is None or mod.kind is not NodeKind.MODULE:
         raise KeyError(module_id)
@@ -107,7 +112,7 @@ def module_card(code_map: CodeMap, module_id: str) -> dict[str, Any]:
             "name": n.name,
             "line": n.line_start,
             "line_end": n.line_end,
-            "methods": sum(1 for c in code_map.nodes if c.parent == n.id),
+            "methods": children[n.id],
             "callers": callers[n.id],
         }
         for n in sorted(code_map.nodes, key=lambda x: x.line_start)

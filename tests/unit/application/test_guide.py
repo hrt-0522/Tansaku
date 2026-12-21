@@ -1,11 +1,12 @@
 """ガイドの段で見せる事実：フォルダの木・モジュールの札・ソースの行。"""
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from tansaku.application.usecases import guide
-from tansaku.domain.map import CodeMap
+from tansaku.domain.map import CodeMap, Node, NodeKind
 from tansaku.entrypoints.composition import index
 
 SAMPLE = Path(__file__).parents[2] / "fixtures" / "sample_repo"
@@ -109,3 +110,40 @@ def test_reflexion_はどのまとまりにも入らないモジュールを数�
 def test_reflexion_は知らないまとまりの矢印を断る(code_map: CodeMap) -> None:
     with pytest.raises(ValueError):
         guide.reflexion(code_map, GROUPS, [("受け口", "無い")])
+
+
+def test_module_card_は種類を問わず直下だけを数え同じ行は元の順に並べる() -> None:
+    m = CodeMap(
+        nodes=[
+            Node("m", NodeKind.MODULE, "m", "m.py"),
+            Node("m.z", NodeKind.FUNCTION, "z", "m.py", 2, 8, "m"),
+            Node("m.a", NodeKind.CLASS, "a", "m.py", 2, 8, "m"),
+            Node("m.f", NodeKind.FUNCTION, "f", "m.py", 1, 1, "m"),
+            Node("m.z.inner", NodeKind.FUNCTION, "inner", "m.py", 3, 4, "m.z"),
+            Node("m.z.C", NodeKind.CLASS, "C", "m.py", 5, 8, "m.z"),
+            Node("m.z.C.g", NodeKind.FUNCTION, "g", "m.py", 6, 7, "m.z.C"),
+            Node("other", NodeKind.MODULE, "other", "other.py"),
+            Node("other.z", NodeKind.FUNCTION, "z", "other.py", 1, 2, "other"),
+        ]
+    )
+    defs = guide.module_card(m, "m")["defs"]
+    assert [(d["id"], d["methods"]) for d in defs] == [("m.f", 0), ("m.z", 2), ("m.a", 0)]
+
+
+def test_module_card_は定義が増えても地図の走査回数が増えない() -> None:
+    class Nodes(list[Node]):
+        scans = 0
+
+        def __iter__(self) -> Iterator[Node]:
+            self.scans += 1
+            return super().__iter__()
+
+    def scans(count: int) -> int:
+        nodes = Nodes([Node("m", NodeKind.MODULE, "m", "m.py")])
+        nodes.extend(
+            Node(f"m.f{i}", NodeKind.FUNCTION, f"f{i}", "m.py", parent="m") for i in range(count)
+        )
+        assert len(guide.module_card(CodeMap(nodes), "m")["defs"]) == count
+        return nodes.scans
+
+    assert scans(20) <= scans(1)
