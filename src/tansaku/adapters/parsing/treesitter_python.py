@@ -419,7 +419,11 @@ class _Visitor:
             left = node.child_by_field_name("left")
             right = node.child_by_field_name("right")
             if left is not None and right is not None and left.type == "identifier":
-                self.f.assigns.append(AssignFact(scope, _text(left), Elem(to_expr(right)), line))
+                self.f.assigns.append(
+                    AssignFact(
+                        scope, _text(left), Elem(to_expr(right), node.end_point[0] + 1), line
+                    )
+                )
         if t == "as_pattern":
             # `with Session(e) as s:` は s = Session(e) とみなす（__enter__ は追わない）
             value_node = node.named_children[0] if node.named_children else None

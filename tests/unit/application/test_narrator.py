@@ -4,6 +4,7 @@ import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
+from shutil import copytree
 from typing import Any
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ from tansaku.application.usecases import narrator as uc
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import Chapter, Course, Step, course
 from tansaku.application.usecases.pool import Pool
+from tansaku.application.usecases.route_access import evidence
 from tansaku.domain import narration as N
 from tansaku.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, EntryPoint, Node, NodeKind
 from tansaku.domain.narration import Checked
@@ -1608,3 +1610,139 @@ def edit(): pass
         index(tmp_path), "api.edit", lambda path: (tmp_path / path).read_text()
     )
     assert text and "user.name" not in text and "route_name" in text and "change" in text
+
+
+SHARED_AUTH = SAMPLE.parent / "shared_auth"
+
+
+def test_ループ登録の各章で別ファイルの必要範囲を示す() -> None:
+    graph = index(SHARED_AUTH)
+    expected = {
+        "catalog.browse": ("GET /v2/records", "read"),
+        "catalog.modify": ("PATCH /v2/records", "operate"),
+        "catalog.history": ("GET /v2/audit", "admin"),
+        "session.begin": ("POST /v2/start", "公開例外"),
+    }
+
+    def read(path: str) -> str:
+        return (SHARED_AUTH / path).read_text()
+
+    original = chapter_answer
+
+    def wrong(task: dict[str, Any], bad: bool) -> dict[str, Any]:
+        answer = original(task, bad)
+        answer.update(
+            access="ログインを求めません。",
+            intro="一覧です。ログインや管理者権限を確認しません。",
+            flow="ログインを求めません。結果を返します。",
+            pitfalls=["ログインや管理者権限を確認しません。"],
+        )
+        return answer
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = FakeNarrator()
+    with patch(f"{__name__}.chapter_answer", wrong):
+        _narrate(graph, model, store, read)
+    chapters = {ch.entry: ch for ch in course(graph).chapters if ch.entry in expected}
+    assert set(chapters) == set(expected)
+    for entry, (path, scope) in expected.items():
+        ch = chapters[entry]
+        task = next(r["task"] for r in chapter_runs(model) if r["task"]["entry"] == entry)
+        assert "deps.authorize" in task["guards"]
+        access = task["access_evidence"]
+        assert path in access and "security.required_scope" in access
+        assert scope in access and "未確認" not in access
+        assert all(other not in access for _, other in expected.values() if other != scope)
+        view = {"steps": [{"order": s.order, "status": s.status} for s in ch.steps]}
+        ai = uc.attach(
+            view, ch, store, repo=REPO, read=read, scopes=TreeSitterScopeReader(), code_map=graph
+        )["ai"]
+        assert ai["access"] == access
+        assert "未確認" not in str(ai) and "確認しません" not in str(ai)
+        assert ai["intro"] == "一覧です。" and ai["flow"] == "結果を返します。"
+    model = FakeNarrator()
+    _narrate(graph, model, MemoryInsightStore(), None)
+    for run in chapter_runs(model):
+        if run["task"]["entry"] in expected:
+            assert "未確認" in run["task"]["access_evidence"]
+            assert all(
+                token not in run["prompt"]
+                for token in ("PUBLIC_OPERATIONS", "ADMIN_OPERATIONS", "SAFE_METHODS", "operate")
+            )
+
+
+def test_別ファイルの判定が動的か検査が無ければ推測しない(tmp_path: Path) -> None:
+
+    copytree(SHARED_AUTH, tmp_path, dirs_exist_ok=True)
+
+    def read(path: str) -> str:
+        return (tmp_path / path).read_text()
+
+    security = read("security.py")
+    for changed in [
+        security.replace('frozenset({"begin"})', "lookup()"),
+        security.replace('frozenset({"GET", "HEAD"})', "methods()"),
+    ]:
+        (tmp_path / "security.py").write_text(changed)
+        text = evidence(index(tmp_path), "catalog.browse", read)
+        assert text and "未確認" in text and "`read`" not in text
+    (tmp_path / "security.py").write_text(security)
+    (tmp_path / "deps.py").write_text(
+        read("deps.py").replace("principal.allows(scope)", "principal.active")
+    )
+    text = evidence(index(tmp_path), "catalog.history", read)
+    assert text and "未確認" in text and "admin" not in text
+
+
+def test_共通認可の別名と判定先の変更を追う(tmp_path: Path) -> None:
+
+    copytree(SHARED_AUTH, tmp_path, dirs_exist_ok=True)
+
+    def read(path: str) -> str:
+        return (tmp_path / path).read_text()
+
+    (tmp_path / "app.py").write_text(
+        read("app.py").split("for router")[0]
+        + "app.include_router(catalog.router,dependencies=authorized)"
+    )
+    (tmp_path / "deps.py").write_text(
+        read("deps.py")
+        .replace("import required_scope", "import required_scope as choose")
+        .replace("required_scope(route)", "choose(route)")
+        .replace("not principal.allows", "principal is None or not principal.permits")
+    )
+    graph = index(tmp_path)
+    for value in ("admin", "maintain"):
+        (tmp_path / "security.py").write_text(read("security.py").replace('"admin"', f'"{value}"'))
+        text = evidence(graph, "catalog.history", read)
+        assert text and value in text and "未確認" not in text
+
+
+def test_認可と矛盾するログインの否定を残さない() -> None:
+    from tansaku.application.usecases import route_access
+
+    payload = {"flow": "ログインを求めません。結果を返します。ログインや管理者権限を確認しません。"}
+    route_access.apply({"access_evidence": "必要な範囲は admin です。"}, payload)
+    assert payload["flow"] == "結果を返します。"
+
+
+def test_同じ登録の複数メソッドを集合で判定し別の登録には広げない(tmp_path: Path) -> None:
+
+    copytree(SHARED_AUTH, tmp_path, dirs_exist_ok=True)
+
+    def read(path: str) -> str:
+        return (tmp_path / path).read_text()
+
+    (tmp_path / "app.py").write_text(
+        read("app.py") + '\napp.include_router(catalog.router,prefix="/other")'
+    )
+    (tmp_path / "catalog.py").write_text(
+        read("catalog.py").replace(
+            '@router.get("/records")', '@router.api_route("/records",methods=["GET","PATCH"])'
+        )
+    )
+    text = evidence(index(tmp_path), "catalog.browse", read)
+    assert text and text.count("`operate`") == 2 and "`read`" not in text
+    assert "GET /other/records の依存は未確認" in text
+    assert "PATCH /other/records の依存は未確認" in text

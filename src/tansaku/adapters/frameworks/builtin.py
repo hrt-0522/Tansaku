@@ -15,6 +15,7 @@ from tansaku.languages.python.facts import (
     CallFact,
     Concat,
     DefFact,
+    Elem,
     Expr,
     Lit,
     ModuleFacts,
@@ -100,12 +101,33 @@ class FastAPIAdapter(_Adapter):
         return None
 
     @staticmethod
-    def _prefix(call: Call) -> str | None:
+    def _routers(module: ModuleFacts, site: CallFact, router: Expr) -> tuple[Expr, ...]:
+        """その登録を囲む for の列挙だけを展開する。同名の別ループを混ぜない。"""
+        base = router.base if isinstance(router, Attr) else router
+        if isinstance(base, Name):
+            for a in reversed(module.assigns):
+                if a.scope != site.scope or a.target != base.id or a.line > site.line:
+                    continue
+                if isinstance(a.value, Elem) and site.line <= a.value.end_line:
+                    seq = a.value.base
+                    if isinstance(seq, Lit) and seq.items is not None:
+                        return tuple(
+                            Attr(item, router.attr) if isinstance(router, Attr) else item
+                            for item in seq.items
+                        )
+                    return ()
+                break
+        return (router,)
+
+    @staticmethod
+    def _prefix(r: Resolver, call: Call, scope: str) -> str | None:
         p = _kw(call, "prefix")
         if p is None:
             if any(isinstance(a, Other) and a.text.startswith("**") for a in call.args):
                 return None
             return ""
+        if isinstance(p, Name) and (alias := r.alias_value(p.id, scope)):
+            p = alias[0]
         return p.value if isinstance(p, Str) else None
 
     def _mounts(
@@ -126,7 +148,7 @@ class FastAPIAdapter(_Adapter):
         if not isinstance(value, Call):
             yield None, []
             return
-        own = self._prefix(value)
+        own = self._prefix(r, value, scope)
         if key not in includes:
             yield own, [(value, scope)]
             return
@@ -134,7 +156,7 @@ class FastAPIAdapter(_Adapter):
             func = site.call.func
             assert isinstance(func, Attr)
             parent = self._binding_key(r, func.base, site.scope)
-            extra = self._prefix(site.call)
+            extra = self._prefix(r, site.call, site.scope)
             for prefix, calls in self._mounts(r, parent, includes, seen | {key}):
                 path = None
                 if prefix is not None and extra is not None and own is not None:
@@ -259,10 +281,13 @@ class FastAPIAdapter(_Adapter):
                 if not isinstance(f, Attr) or f.attr != "include_router":
                     continue
                 router = _kw(c.call, "router") or (c.call.args[0] if c.call.args else None)
-                if router is None or not (key := self._binding_key(r, router, c.scope)):
+                if router is None or not _fastapi_obj(
+                    r.resolve_expr(f.base, c.scope), _APP_TYPES, instance=True
+                ):
                     continue
-                if _fastapi_obj(r.resolve_expr(f.base, c.scope), _APP_TYPES, instance=True):
-                    includes.setdefault(key, []).append(c)
+                for item in self._routers(m, c, router):
+                    if key := self._binding_key(r, item, c.scope):
+                        includes.setdefault(key, []).append(c)
         entries: list[EntryPoint] = []
         edges: list[Edge] = []
         for m in facts:

@@ -6,9 +6,10 @@ from collections import Counter, defaultdict
 from functools import cache
 from typing import Any
 
+from tansaku.application.usecases import scope_policy
 from tansaku.application.usecases.inout import receives
 from tansaku.application.usecases.source_tool import Reader
-from tansaku.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, EntryPoint, Node
+from tansaku.domain.map import CodeMap, Edge, EdgeKind, EdgeStatus, EntryPoint
 
 UNKNOWN = "ログインの要否と利用できる人は未確認です。"
 
@@ -43,14 +44,9 @@ def _membership(test: ast.expr, route: EntryPoint, values: dict[str, ast.expr]) 
     rhs = test.comparators[0]
     if not isinstance(test.ops[0], (ast.In, ast.NotIn)):
         return ""
-    literals = _value(rhs, values)
-    if not actual or not isinstance(literals, (ast.Set, ast.Tuple, ast.List)):
+    names = scope_policy.strings(rhs, values)
+    if not actual or names is None:
         return ""
-    names = set()
-    for v in literals.elts:
-        if not isinstance(v, ast.Constant) or not isinstance(v.value, str):
-            return ""
-        names.add(v.value)
     matches = (actual in names) == isinstance(test.ops[0], ast.In)
     return "（記載値に照らすと" + ("該当" if matches else "非該当") + "）"
 
@@ -77,32 +73,10 @@ def _method_value(expr: ast.AST, method: str | None, values: dict[str, ast.expr]
     return None
 
 
-def _conditions(tree: ast.Module, node: Node, route: EntryPoint) -> list[str]:
+def _conditions(src: scope_policy.Source, route: EntryPoint) -> list[str]:
     """条件と直接書かれた対応表を拾う。分岐の実行や最終的な許可は推測しない。"""
-    values: dict[str, ast.expr] = {}
-
-    def remember(stmt: ast.AST) -> None:
-        match stmt:
-            case (
-                ast.Assign(targets=[ast.Name(id=name)], value=value)
-                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
-            ):
-                values[name] = value
-
-    for stmt in tree.body:
-        remember(stmt)
-    fn = next(
-        (
-            f
-            for f in ast.walk(tree)
-            if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and f.lineno == node.line_start
-            and f.name == node.name
-        ),
-        None,
-    )
-    if not fn:
-        return []
+    values = src.constants.copy()
+    fn = src.function
     facts: list[str] = []
     top = set(fn.body)
     pending: list[ast.AST] = list(reversed(fn.body))
@@ -110,8 +84,8 @@ def _conditions(tree: ast.Module, node: Node, route: EntryPoint) -> list[str]:
         expr = pending.pop()
         if isinstance(expr, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
             continue
-        if expr in top:
-            remember(expr)
+        if expr in top and (pair := scope_policy.assignment(expr)):
+            values[pair[0]] = pair[1]
         pending.extend(reversed(list(ast.iter_child_nodes(expr))))
         if isinstance(expr, ast.If) and any(
             isinstance(a, ast.expr) and _field(a, values) for a in ast.walk(expr.test)
@@ -145,7 +119,16 @@ def evidence(graph: CodeMap, entry: str | None, read: Reader | None) -> str | No
         return None
     nodes = {n.id: n for n in graph.nodes}
     out: dict[str, list[Edge]] = defaultdict(list)
+    calls: dict[str, dict[tuple[int, str], str]] = defaultdict(dict)
     for e in graph.edges:
+        if (
+            read is not None
+            and e.kind == EdgeKind.CALLS
+            and e.status == EdgeStatus.RESOLVED
+            and e.raw
+            and e.dst
+        ):
+            calls[e.src][e.line, e.raw] = e.dst
         if e.kind == EdgeKind.DEPENDS and e.status == EdgeStatus.RESOLVED:
             out[e.src].append(e)
 
@@ -157,6 +140,13 @@ def evidence(graph: CodeMap, entry: str | None, read: Reader | None) -> str | No
             return ast.parse(read(path))
         except (SyntaxError, ValueError, RecursionError, OSError, KeyError):
             return None
+
+    @cache
+    def lookup(key: str) -> scope_policy.Source | None:
+        node = nodes.get(key)
+        if node and (tree := module(node.path)):
+            return scope_policy.source(tree, node)
+        return None
 
     direct = out[entry]
     lines = []
@@ -185,29 +175,41 @@ def evidence(graph: CodeMap, entry: str | None, read: Reader | None) -> str | No
                 lines.append(f"{label} の依存は未確認です。")
             continue
         lines.append(f"{label}（ルート名 {route.route_name or '未確認'}）の依存先は{names}です。")
+        methods = next((e.route_methods for e in out[entry] if e.route_methods), ())
+        if not methods and route.method and route.method not in ("ANY", "WS"):
+            methods = (route.method,)
+        confirmed = False
         for key in deps:
-            node = nodes[key]
-            tree = module(node.path)
-            if tree and (facts := _conditions(tree, node, route)):
+            src = lookup(key)
+            if not src:
+                continue
+            if result := scope_policy.requirement(
+                src.function, route.route_name, methods, calls[key], lookup
+            ):
+                lines.append(result)
+                confirmed = True
+            elif facts := _conditions(src, route):
                 lines.append(f"`{key}` の認可に関係しうる記述は" + "、".join(facts) + "です。")
-    return "".join(lines) + UNKNOWN
+        if not confirmed:
+            lines.append(UNKNOWN)
+    return "".join(lines) or UNKNOWN
 
 
 _PUBLIC = re.compile(
     r"(?:誰でも|だれでも)(?:使|利用|操作|アクセス|実行)|(?:認証|認可|ログイン|権限)(?:は|が|を)?"
-    r"(?:不要|なし|無し|しなくても|していなくても|いらな|要らな|必要(?:ありません|ない|なく|としません))"
+    r"(?:求めません|確認しません|不要|なし|無し|しなくても|していなくても|いらな|要らな|必要(?:ありません|ない|なく|としません))"
     r"|(?:一般|全体に)?公開(?:API|エンドポイント|ルート|されてい|です)"
 )
 
 
-def _review(value: Any) -> Any:
+def _review(value: Any, fallback: str) -> Any:
     if isinstance(value, str):
         parts = re.split(r"(?<=[。！？\n])", value)
-        return "".join(p for p in parts if not _PUBLIC.search(p)) or (UNKNOWN if value else "")
+        return "".join(p for p in parts if not _PUBLIC.search(p)) or (fallback if value else "")
     if isinstance(value, list):
-        return [_review(item) for item in value]
+        return [_review(item, fallback) for item in value]
     if isinstance(value, dict):
-        return {k: v if k == "node_id" else _review(v) for k, v in value.items()}
+        return {k: v if k == "node_id" else _review(v, fallback) for k, v in value.items()}
     return value
 
 
@@ -217,6 +219,9 @@ def apply(pack: dict[str, Any], payload: dict[str, Any]) -> None:
         return
     if "access" in payload:
         payload["access"] = pack["access_evidence"]
+    fallback = (
+        UNKNOWN if UNKNOWN in pack["access_evidence"] else "この入口の利用条件を参照してください。"
+    )
     for key in ("intro", "flow", "steps", "pitfalls", "questions", "prerequisites"):
         if key in payload:
-            payload[key] = _review(payload[key])
+            payload[key] = _review(payload[key], fallback)

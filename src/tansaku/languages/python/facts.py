@@ -66,6 +66,7 @@ class Elem:
     """回したものの要素（`for x in xs` の x）。"""
 
     base: Expr
+    end_line: int
 
 
 @dataclass(frozen=True)
