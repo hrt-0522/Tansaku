@@ -927,6 +927,9 @@ def attach(
         if not saved:
             return view
         ai: dict[str, Any] = {k: saved.get(k) for k in _BOOK_PARTS[chapter.kind]}
+        if "data" in ai:
+            rows = N.data_rows(saved)
+            ai["data"] = [rows[cid] for cid in _required_classes(c) if cid in rows]
         if "use_cases" in ai:
             by_entry = {e: ch.id for ch in c.chapters for e in ch.entries}
             same = {e: p.chapters[0] for p in c.parts for e in p.same_shape if p.chapters}

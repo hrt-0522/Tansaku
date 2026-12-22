@@ -9,8 +9,8 @@ from __future__ import annotations
 import builtins
 from dataclasses import dataclass, field
 
+from tansaku.domain.map import ClassShape, Edge, EdgeKind, EdgeStatus, Node, NodeKind
 from tansaku.domain.map import CodeMap as Graph
-from tansaku.domain.map import Edge, EdgeKind, EdgeStatus, Node, NodeKind
 
 CONTAINS = EdgeKind.CONTAINS
 IMPORTS = EdgeKind.IMPORTS
@@ -685,7 +685,10 @@ class Resolver:
                 if d.kind != "class":
                     continue
                 for rb in self._bases(q, 0):
-                    if rb.kind == "node" and rb.id is not None and self.is_class(rb.id):
+                    if rb.id is not None and (
+                        (rb.kind == "node" and self.is_class(rb.id))
+                        or (rb.kind == "external" and rb.id in self.exception_classes)
+                    ):
                         self._subs.setdefault(rb.id, set()).add(q)
         return self._subs
 
@@ -745,8 +748,45 @@ class Resolver:
                 return self.edges_for(d.qualname, r, kind, fact.text, fact.line)[0]
         return Edge(d.qualname, None, kind, UNRESOLVED, "annotation", fact.text, fact.line)
 
+    def _descendants(self, roots: set[str]) -> set[str]:
+        subclasses = self._subclass_map()
+        found = set(roots)
+        todo = list(roots)
+        while todo:
+            for child in subclasses.get(todo.pop(), ()):
+                if child not in found:
+                    found.add(child)
+                    todo.append(child)
+        return found
+
+    def _class_shapes(self) -> dict[str, ClassShape]:
+        declared = {
+            a.scope
+            for m in self.modules.values()
+            for a in m.assigns
+            if self.is_class(a.scope) and isinstance(a.value, Ann)
+        }
+        # 依存先を一つ保持するだけのクラスまでデータ型とみなさない。
+        instance = {
+            cid
+            for cid, attrs in self.class_attrs.items()
+            if len(attrs) >= 2 or any(isinstance(a.value, Ann) for a in attrs.values())
+        }
+        # 同じクラスに複数の根拠がある場合は、後のものを優先する。
+        shapes = {}
+        for roots, shape in (
+            (instance, ClassShape.INSTANCE_FIELDS),
+            (declared, ClassShape.DECLARED_FIELDS),
+            (self.exception_classes, ClassShape.EXCEPTION),
+        ):
+            for cid in self._descendants(roots):
+                if self.is_class(cid):
+                    shapes[cid] = shape
+        return shapes
+
     def build_graph(self) -> Graph:
         g = Graph()
+        shapes = self._class_shapes()
         for m in self.modules.values():
             g.nodes.append(
                 Node(m.module, NodeKind.MODULE, m.module.rsplit(".", 1)[-1], m.path, 1, m.line_end)
@@ -761,6 +801,7 @@ class Resolver:
                         d.line_start,
                         d.line_end,
                         d.parent,
+                        class_shape=shapes.get(d.qualname, ClassShape.UNKNOWN),
                     )
                 )
                 g.edges.append(

@@ -5,7 +5,7 @@ from pathlib import Path
 from tansaku.adapters.store.duckdb_store import DuckDbGraphStore
 from tansaku.application.usecases.indexing import SCHEMA_VERSION
 from tansaku.application.usecases.operations import io_view
-from tansaku.domain.map import CodeMap, MapKey
+from tansaku.domain.map import ClassShape, CodeMap, MapKey
 from tansaku.entrypoints.composition import index
 
 
@@ -200,6 +200,13 @@ def test_版4の列しかない地図は入口から対応を補わない(tmp_pa
     key = MapKey("repo", "c", 4, ())
     mid = map_id(key)
     with duckdb.connect(str(path)) as con:
+        con.execute("""CREATE TABLE nodes (
+            map_id VARCHAR, id VARCHAR, kind VARCHAR, name VARCHAR, path VARCHAR,
+            line_start INTEGER, line_end INTEGER, parent VARCHAR)""")
+        con.execute(
+            "INSERT INTO nodes VALUES (?, 'api.read', 'function', 'read', 'api.py', 4, 5, NULL)",
+            [mid],
+        )
         con.execute("""CREATE TABLE edges (
             map_id VARCHAR, src VARCHAR, dst VARCHAR, kind VARCHAR, status VARCHAR, reason VARCHAR,
             raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR, target VARCHAR)""")
@@ -218,12 +225,9 @@ def test_版4の列しかない地図は入口から対応を補わない(tmp_pa
     store = DuckDbGraphStore(path)
     try:
         store.con.execute("INSERT INTO maps VALUES (?, 'repo', 'c', 4, [])", [mid])
-        store.con.execute(
-            "INSERT INTO nodes VALUES (?, 'api.read', 'function', 'read', 'api.py', 4, 5, NULL)",
-            [mid],
-        )
         loaded = store.load(key)
         assert loaded is not None
+        assert loaded.nodes[0].class_shape is ClassShape.UNKNOWN
         assert loaded.entry_points[0].route_name is None
         assert io_view(loaded, "api.read")["outputs"] == [
             {"kind": "response_model", "raw": "None", "line": 3}
