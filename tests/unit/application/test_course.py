@@ -474,3 +474,34 @@ def test_補助入口のステップ数と選択後の章を実際に組み立�
     after = script_selection.Selection(items, set(items), selected).view(m)
     assert after["steps"] == 2724
     assert course(selected).chapter("f2").entry == course(m).chapter("f2").entry == "product"
+
+
+def test_補助入口を外しても登録経路と認可の根拠を保つ(tmp_path: Path) -> None:
+    from shutil import copytree
+
+    from tansaku.application.usecases.route_access import evidence
+    from tansaku.entrypoints.composition import index
+
+    root = copytree(Path(__file__).parents[2] / "fixtures/shared_auth", tmp_path / "repo")
+    (root / "scripts").mkdir()
+    (root / "scripts/report.py").write_text(
+        "from security import required_scope\nif __name__ == '__main__': required_scope(None)\n"
+    )
+    original = index(root)
+    items = script_selection.candidates(original)
+    assert len(items) == 1
+    selected = script_selection.select(original, set(items))
+
+    def read(path: str) -> str:
+        return (root / path).read_text()
+
+    for entry, scope in [
+        ("catalog.browse", "read"),
+        ("catalog.modify", "operate"),
+        ("catalog.history", "admin"),
+        ("session.begin", "公開例外"),
+    ]:
+        access = evidence(selected, entry, read)
+        assert access and scope in access
+        assert access == evidence(original, entry, read)
+        assert evidence(selected, entry, None) == evidence(original, entry, None)
