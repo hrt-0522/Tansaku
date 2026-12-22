@@ -55,3 +55,18 @@ def test_戻る時刻が分からない込み合いで止まっても_あとで�
     assert st["status"] == "failed" and st["resume_at"] > time.time() + 60
     assert "m" in jobs.timers
     jobs.cancel_resume("m")
+
+
+def test_取り消した予約が遅れて動いても前の生成対象を再開しない() -> None:
+    jobs = InsightJobs()
+    sent: list[int] = []
+
+    async def work(progress: Any, steps: Any) -> None:
+        sent.append(1)
+
+    jobs._resume_later("m", work, int(time.time()) + 3600)
+    timer = jobs.timers["m"]
+    jobs.cancel_resume("m")
+    timer.function()
+    jobs.wait()
+    assert not sent

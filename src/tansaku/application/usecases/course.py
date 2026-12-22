@@ -16,6 +16,7 @@ LLM は使わない（各ステップの説明の文と機能の名前は、後�
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable
@@ -270,6 +271,13 @@ def course(code_map: CodeMap) -> Course:
     return got
 
 
+@dataclass
+class SelectedMap(CodeMap):
+    """生成範囲を変えても既読・しおりの章 ID は元の入口に結び付ける。"""
+
+    chapter_ids: dict[str, str] = field(default_factory=dict)
+
+
 def _build(code_map: CodeMap) -> Course:
     by_id = {n.id: n for n in code_map.nodes}
     cand, ranked = course_candidates(code_map)
@@ -340,6 +348,11 @@ def _build(code_map: CodeMap) -> Course:
                 )
                 continue
             cid = f"f{len(feature_chapters) + 1}"
+            if isinstance(code_map, SelectedMap):
+                cid = (
+                    code_map.chapter_ids.get(nid)
+                    or "entry-" + hashlib.sha256(nid.encode()).hexdigest()[:16]
+                )
             before = set(explained_in)
             steps = walker.walk(nid, cid, explained_in, shared)
             new = [

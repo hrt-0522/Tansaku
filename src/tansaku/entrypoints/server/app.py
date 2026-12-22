@@ -56,6 +56,7 @@ from tansaku.application.usecases import (
     incremental,
     narrator,
     reading_changes,
+    script_selection,
     verified_diff,
 )
 from tansaku.application.usecases import credentials as cred
@@ -103,6 +104,7 @@ class _Loaded:
     updated_at: str | None = None
     lease: object | None = None
     files: dict[str, str] | None = None
+    scripts: script_selection.Selection | None = None
 
 
 class MapRequest(BaseModel):
@@ -161,6 +163,11 @@ class ChangeRequest(ProviderRequest):
 class ExplanationRequest(ChangeRequest):
     preview: str | None = None
     allow_previous: StrictBool = False
+
+
+class ScriptRequest(BaseModel):
+    provider: Provider = "claude"
+    excluded: list[str]
 
 
 class ConsentRequest(BaseModel):
@@ -240,7 +247,7 @@ class InsightJobs:
         def again() -> None:
             if prev is not None and prev is not threading.current_thread():
                 prev.join()  # 止まった仕事が片付いてから始め直す
-            self.start(map_id, work)
+            self.start(map_id, work, reservation=t)
 
         t = threading.Timer(delay, again)
         t.daemon = True
@@ -255,8 +262,10 @@ class InsightJobs:
         """どれかの地図で、解説を作る仕事が走っているか（常駐の更新はこの間待つ）。"""
         return any(t.is_alive() for t in list(self.threads.values()))
 
-    def start(self, map_id: str, work: Any) -> None:
+    def start(self, map_id: str, work: Any, *, reservation: threading.Timer | None = None) -> None:
         with self.lock:
+            if reservation is not None and self.timers.get(map_id) is not reservation:
+                return
             if self.running(map_id):
                 return
             self.cancel_resume(map_id)
@@ -588,9 +597,14 @@ def create_app(
             raise ApiError(503, "git_unavailable", str(exc)) from None
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
-        # 許可を一度決めたリポジトリは、開くたびに裏で解説を作る（同じ中身なら使い回し）
+        # 補助入口がある場合は以前の再開予約も止め、今回の範囲の確認を待つ。
         with switching:
-            if notes.consent(repo_key(loaded.repo)) is not None and status()["configured"]:
+            if scripts(loaded).pending:
+                with jobs.lock:
+                    jobs.cancel_resume(map_id)
+                    if not jobs.running(map_id):
+                        jobs.state.pop(map_id, None)
+            elif notes.consent(repo_key(loaded.repo)) is not None and status()["configured"]:
                 start_insights(loaded)
         return head(loaded)
 
@@ -704,10 +718,23 @@ def create_app(
     def get_roadmap(map_id: str, all: bool = False) -> dict[str, Any]:
         return ops.roadmap_view(get(map_id).code_map, all_items=all)
 
+    def scripts(loaded: _Loaded) -> script_selection.Selection:
+        with switching:
+            if loaded.scripts is None:
+                loaded.scripts = script_selection.Selection.load(
+                    loaded.code_map, notes, loaded.repo
+                )
+            return loaded.scripts
+
+    def selected_store(choice: script_selection.Selection) -> InsightStore:
+        return (
+            script_selection.SelectedStore(notes, bool(choice.excluded)) if choice.items else notes
+        )
+
     @app.get("/api/maps/{map_id}/course")
     def get_course(map_id: str) -> dict[str, Any]:
         loaded = get(map_id)
-        out = ops.course_view(loaded.code_map)
+        out = ops.course_view(scripts(loaded).code_map)
         # 機能の名前は、設計読み役が書いたものがあれば使う（AI の印つき。Issue #145）
         names = insight_view(loaded).get("features") or {}
         for p in out["parts"]:
@@ -721,20 +748,26 @@ def create_app(
         loaded = get(map_id)
         read = reader(loaded)
         try:
-            view = ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
-            ch = next(c for c in course(loaded.code_map).chapters if c.id == chapter_id)
             with switching:
+                choice = scripts(loaded)
+                m = choice.code_map
+                try:
+                    ch = course(m).chapter(chapter_id)
+                except StopIteration:
+                    # 対象外の章もしおりから元のコードを開ける。
+                    return ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
+                view = ops.course_chapter_view(m, chapter_id, read, scopes)
                 key = repo_key(loaded.repo)
                 context: dict[str, str] = {}
                 names = {k: v["name"] for k, v in _view(loaded, context)["features"].items()}
             return narrator.attach(
                 view,
                 ch,
-                incremental.ChapterStore(notes, context),
+                incremental.ChapterStore(selected_store(choice), context),
                 repo=key,
                 read=read,
                 scopes=scopes,
-                code_map=loaded.code_map,
+                code_map=m,
                 feature_names=names,
             )
         except KeyError:
@@ -854,10 +887,15 @@ def create_app(
 
     def start_insights(loaded: _Loaded, *, force: bool = False) -> None:
         key = repo_key(loaded.repo)
+        choice = scripts(loaded)
+        if choice.pending or choice.empty:
+            return
         use_codex = provider == "codex"
 
         async def work(progress: Any, steps: Any) -> None:
             nonlocal force
+            if choice.items and (maps.get(loaded.id) is not loaded or loaded.scripts is not choice):
+                return
             # 自動再開は同じ世代の未完了分だけを頼む。
             regenerate, force = force, False
             if use_codex:
@@ -866,9 +904,9 @@ def create_app(
                     ThreadPoolExecutor(max_workers=START)
                 )
             await insights.build(
-                loaded.code_map,
+                choice.code_map,
                 codex_model() if use_codex else architect_model or _default_architect(),
-                notes,
+                selected_store(choice),
                 None if use_codex else secrets,
                 repo=key,
                 read=reader(loaded),
@@ -889,9 +927,10 @@ def create_app(
 
     def _view(loaded: _Loaded, chapter_context: dict[str, str] | None = None) -> dict[str, Any]:
         st = jobs.state.get(loaded.id, {}).copy()
+        choice = scripts(loaded)
         v = insights.view(
-            loaded.code_map,
-            notes,
+            choice.code_map,
+            selected_store(choice),
             repo=repo_key(loaded.repo),
             read=reader(loaded),
             model_id=insight_model_id(),
@@ -907,6 +946,14 @@ def create_app(
         if st.get("status") == "failed":
             for field in ("failed_step", "error_code", "retryable"):
                 v[field] = st.get(field)
+        if choice.items:
+            v["scripts"] = choice.view(loaded.code_map)
+            if choice.empty:
+                v.update(
+                    status="idle",
+                    chapters={"done": 0, "total": 0},
+                    progress={"done": 0, "total": 0},
+                )
         v["provider"] = provider
         return v
 
@@ -914,6 +961,31 @@ def create_app(
     def get_insights(map_id: str) -> dict[str, Any]:
         """裏のエージェントが作った解説（AI の印つき）と、作る仕事の状態（ADR 0044）。"""
         return insight_view(get(map_id))
+
+    @app.put("/api/maps/{map_id}/insights/scripts")
+    def put_scripts(map_id: str, req: ScriptRequest, preview: bool = False) -> dict[str, Any]:
+        loaded = get(map_id)
+        with switching:
+            require_provider(req.provider)
+            items = scripts(loaded).items
+            excluded = set(req.excluded)
+            if not items or excluded - items.keys():
+                raise ApiError(409, "scripts_changed", "生成対象を確認し直してください")
+            choice = script_selection.Selection(
+                items, excluded, script_selection.select(loaded.code_map, excluded), False
+            )
+            if preview:
+                return choice.view(loaded.code_map)
+            with jobs.lock:
+                if jobs.running(map_id):
+                    raise ApiError(409, "llm_busy", "解説の完了を待ってください")
+                jobs.cancel_resume(map_id)
+                jobs.state.pop(map_id, None)
+                choice.save(notes, loaded.repo)
+                loaded.scripts = choice
+            if notes.consent(repo_key(loaded.repo)) is not None and status()["configured"]:
+                start_insights(loaded)
+            return insight_view(loaded)
 
     @app.put("/api/maps/{map_id}/insights/consent")
     def put_consent(map_id: str, req: ConsentRequest) -> dict[str, Any]:
@@ -939,6 +1011,9 @@ def create_app(
                 raise ApiError(409, "consent_required", "ソースを LLM に送るかを先に決めてください")
             if not status()["configured"]:
                 raise ApiError(409, "no_credential", "設定で送信先の認証を確認してください")
+            choice = scripts(loaded)
+            if choice.pending or choice.empty:
+                raise ApiError(409, "scripts_required", "生成対象を選んでください")
             if force and jobs.running(map_id):
                 raise ApiError(409, "llm_busy", "解説の完了を待ってください")
             start_insights(loaded, force=force)

@@ -2,6 +2,7 @@
 // 解説は LLM が書いたものなので、いつも「AI が書いた」の印を付け、地図で確かめられなかった名前も出す。
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type InsightConcurrency, type Insights, type InsightStep } from "../api";
+import { ScriptSelection } from "./ScriptSelection";
 
 const POLL_MS = 3000;
 
@@ -185,7 +186,21 @@ function recovery(d: Insights): Recovery {
 
 const SKIP = (mapId: string) => `tansaku:insights-skip:${mapId}`;
 
-export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state: InsightsState; onSettings: () => void }) {
+type BarProps = { mapId: string; state: InsightsState; onSettings: () => void };
+
+export function InsightsBar(props: BarProps) {
+  const d = props.state.data;
+  const bar = <GenerationBar {...props} />;
+  if (!d?.scripts || d.status === "running") return bar;
+  return (
+    <ScriptSelection key={JSON.stringify([props.mapId, d.provider, d.scripts.pending, d.scripts.excluded])}
+      mapId={props.mapId} data={d} scope={d.scripts} onSave={props.state.set}>
+      {bar}
+    </ScriptSelection>
+  );
+}
+
+function GenerationBar({ mapId, state, onSettings }: BarProps) {
   const d = state.data;
   const provider = d?.provider ?? "claude";
   const destination = provider === "codex" ? "Codex（OpenAI）" : "Claude（Anthropic）";
@@ -253,7 +268,7 @@ export function InsightsBar({ mapId, state, onSettings }: { mapId: string; state
           <ul>
             <li>名前とつながりだけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
             <li>コードの中身も読ませる：説明がくわしくなります。ソースが {destination} に送られます。</li>
-            <li>一度決めると、次からは開くたびに裏で作ります。</li>
+            <li>{d.scripts ? "次回も生成対象を確認してから作ります。" : "一度決めると、次からは開くたびに裏で作ります。"}</li>
           </ul>
         </details>
         {err && <p className="error small">{err}</p>}

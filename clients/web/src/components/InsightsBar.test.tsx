@@ -492,3 +492,33 @@ test("再利用と新規生成の件数を示し明示的に全件を作り直�
   await userEvent.click(screen.getByRole("button", { name: "すべて再生成" }));
   expect(start).toHaveBeenCalledWith("m", "claude", true);
 });
+
+test.each([null, true])("送信可否 %s でも生成前に対象を確認して戻せる", async consent => {
+  const scripts = {
+    items: [{ id: "docs", file: "scripts/build_docs_data.py", steps: 1907 }], excluded: [] as string[],
+    pending: true, empty: false, chapters: 2, steps: 4631,
+  };
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent, scripts });
+  const put = vi.spyOn(api, "insightsConsent");
+  const start = vi.spyOn(api, "startInsights");
+  const less = { ...scripts, excluded: ["docs"], chapters: 1, steps: 2724 };
+  vi.spyOn(api, "previewScripts").mockResolvedValueOnce(less).mockResolvedValueOnce(scripts);
+  const save = vi.spyOn(api, "saveScripts").mockResolvedValue({
+    ...base, consent, scripts: { ...less, pending: false }, status: consent ? "done" : "idle",
+  });
+  render(<Harness />);
+  const box = await screen.findByRole("checkbox", { name: /build_docs_data/ });
+  expect(box).toBeChecked();
+  expect(box).toHaveAccessibleName(/1,907 ステップ/);
+  await userEvent.click(box);
+  expect(await screen.findByText(/2,724 ステップ/)).toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: /この範囲/ }));
+  expect(save).toHaveBeenCalledWith("m", ["docs"], "claude");
+  if (consent === null) expect(await screen.findByText(/名前とつながりだけで作る/)).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "生成対象を変更" }));
+  await userEvent.click(screen.getByRole("checkbox"));
+  expect(await screen.findByText(/4,631 ステップ/)).toBeInTheDocument();
+});
