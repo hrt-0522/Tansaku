@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
-from tansaku.application.usecases import architecture, chapter_context
+from tansaku.application.usecases import architecture, chapter_context, route_access
 from tansaku.application.usecases import definitions as defs
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import EXPLAIN, EXPLAINED, SHARED, Chapter, Course
@@ -52,6 +52,14 @@ class ChapterInput:
     part_name: str
     code_map: CodeMap | None
     roles: dict[str, str] | None
+
+    @cached_property
+    def access(self) -> str | None:
+        return (
+            route_access.evidence(self.code_map, self.chapter.entry, self.read)
+            if self.code_map
+            else None
+        )
 
     @cached_property
     def guard_rows(self) -> dict[int, dict[str, Any]]:
@@ -108,6 +116,8 @@ class ChapterInput:
                 "part": part,
                 "asked": asked,
             }
+        if self.access:
+            pack["access_evidence"] = self.access
         pack["steps"] = _items(self.rows, asked, self.read, recap=head)
         _add_definitions(pack, self.rows, asked, self.read, self.code_map)
         if head and self.roles and self.code_map is not None:

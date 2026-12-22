@@ -744,3 +744,41 @@ def test_機能要約の誤った保存だけを除き主機能を残す(
         )
         == 1
     )
+
+
+def test_共通依存の本文変更では無関係な章を再利用する(tmp_path: Path) -> None:
+    (tmp_path / "routes.py").write_text("""from fastapi import APIRouter
+api = APIRouter()
+@api.get("/")
+def items(): return []
+""")
+    (tmp_path / "main.py").write_text("""from fastapi import FastAPI, Depends
+from routes import api
+from rules import allowed
+app = FastAPI()
+app.include_router(api, dependencies=[Depends(allowed)])
+""")
+    (tmp_path / "other.py").write_text("""from fastapi import FastAPI
+app = FastAPI()
+@app.get("/other")
+def other(): return []
+""")
+    rules = tmp_path / "rules.py"
+    rules.write_text('def allowed(req): return check(req, "read")')
+
+    def read(path: str) -> str:
+        return (tmp_path / path).read_text()
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+
+    def requested() -> set[str]:
+        fake = FakeArchitect()
+        _build(index(tmp_path), fake, store, read=read)
+        tasks = [json.loads(r["prompt"].split(uc.TASK_MARK)[1]) for r in fake.runs]
+        return {t["entry"] for t in tasks if t["kind"] == "chapter"}
+
+    assert {"routes.items", "other.other"} <= requested()
+    assert not requested()
+    rules.write_text('def allowed(req): return check(req, "write")')
+    assert requested() == {"routes.items"}

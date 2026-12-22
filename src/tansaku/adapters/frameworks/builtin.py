@@ -9,9 +9,13 @@ from pathlib import Path
 
 from tansaku.domain.map import Edge, EdgeKind, EdgeStatus, EntryPoint
 from tansaku.languages.python.facts import (
+    Ann,
     Attr,
     Call,
+    CallFact,
+    Concat,
     DefFact,
+    Elem,
     Expr,
     Lit,
     ModuleFacts,
@@ -75,8 +79,8 @@ class FastAPIAdapter(_Adapter):
             for name in ("HTTPException", "WebSocketException"):
                 r.exception_classes.add(f"{module}.{name}")
 
-    def _router_key(self, r: Resolver, expr: Expr, scope: str) -> str | None:
-        """ルーターの変数を、どこで作られたかの名前（モジュール.変数）にそろえる。"""
+    def _binding_key(self, r: Resolver, expr: Expr, scope: str) -> str | None:
+        """変数を、どこで作られたかの名前（モジュール.変数）にそろえる。"""
         if isinstance(expr, Name):
             for s in r.chain(scope):
                 b = r._binding(s, expr.id)
@@ -97,40 +101,113 @@ class FastAPIAdapter(_Adapter):
         return None
 
     @staticmethod
-    def _prefix(call: Call) -> str | None:
+    def _routers(module: ModuleFacts, site: CallFact, router: Expr) -> tuple[Expr, ...]:
+        """その登録を囲む for の列挙だけを展開する。同名の別ループを混ぜない。"""
+        base = router.base if isinstance(router, Attr) else router
+        if isinstance(base, Name):
+            for a in reversed(module.assigns):
+                if a.scope != site.scope or a.target != base.id or a.line > site.line:
+                    continue
+                if isinstance(a.value, Elem) and site.line <= a.value.end_line:
+                    seq = a.value.base
+                    if isinstance(seq, Lit) and seq.items is not None:
+                        return tuple(
+                            Attr(item, router.attr) if isinstance(router, Attr) else item
+                            for item in seq.items
+                        )
+                    return ()
+                break
+        return (router,)
+
+    @staticmethod
+    def _prefix(r: Resolver, call: Call, scope: str) -> str | None:
         p = _kw(call, "prefix")
         if p is None:
             if any(isinstance(a, Other) and a.text.startswith("**") for a in call.args):
                 return None
             return ""
+        if isinstance(p, Name) and (alias := r.alias_value(p.id, scope)):
+            p = alias[0]
         return p.value if isinstance(p, Str) else None
 
-    def _route_path(
+    def _mounts(
         self,
         r: Resolver,
         key: str | None,
-        path: Expr | None,
-        includes: dict[str, tuple[str | None, str | None]],
-    ) -> str | None:
-        """ルーター自身と登録先の prefix を内側から順に付ける。"""
-        if not isinstance(path, Str):
-            return None
-        result = path.value
-        seen: set[str] = set()
-        while key and key not in seen:
-            seen.add(key)
-            scope, _, var = key.rpartition(".")
-            value = r.binding_value(scope, var)
-            if not isinstance(value, Call) or (own := self._prefix(value)) is None:
-                return None
-            result = own + result
-            if key not in includes:
-                return result
-            key, prefix = includes[key]
-            if prefix is None:
-                return None
-            result = prefix + result
-        return None
+        includes: dict[str, list[CallFact]],
+        seen: frozenset[str] = frozenset(),
+    ) -> Iterator[tuple[str | None, list[tuple[Call, str]]]]:
+        """登録経路ごとに外側から prefix と依存の宣言を集める。"""
+        if not key or key in seen:
+            yield None, []
+            return
+        scope, _, var = key.rpartition(".")
+        value = r.binding_value(scope, var)
+        if isinstance(value, Ann):
+            value = value.value
+        if not isinstance(value, Call):
+            yield None, []
+            return
+        own = self._prefix(r, value, scope)
+        if key not in includes:
+            yield own, [(value, scope)]
+            return
+        for site in includes[key]:
+            func = site.call.func
+            assert isinstance(func, Attr)
+            parent = self._binding_key(r, func.base, site.scope)
+            extra = self._prefix(r, site.call, site.scope)
+            for prefix, calls in self._mounts(r, parent, includes, seen | {key}):
+                path = None
+                if prefix is not None and extra is not None and own is not None:
+                    path = prefix + extra + own
+                yield path, [*calls, (site.call, site.scope), (value, scope)]
+
+    def _dependencies(
+        self, r: Resolver, expr: Expr, scope: str, depth: int = 0
+    ) -> Iterator[tuple[Call, str]]:
+        if depth > 16:
+            return
+        if isinstance(expr, Call):
+            yield expr, scope
+        elif isinstance(expr, Ann) and expr.value:
+            yield from self._dependencies(r, expr.value, scope, depth + 1)
+        elif isinstance(expr, Lit):
+            for item in expr.items or ():
+                yield from self._dependencies(r, item, scope, depth + 1)
+        elif isinstance(expr, Concat):
+            for side in (expr.left, expr.right):
+                yield from self._dependencies(r, side, scope, depth + 1)
+        elif key := self._binding_key(r, expr, scope):
+            module, _, name = key.rpartition(".")
+            if alias := r.alias_value(name, module):
+                yield from self._dependencies(r, *alias, depth + 1)
+
+    @staticmethod
+    def _depends_edges(r: Resolver, d: DefFact, calls: list[tuple[Call, str]]) -> Iterator[Edge]:
+        for dc, cscope in dict.fromkeys(calls):
+            fr = r.resolve_expr(dc.func, cscope)
+            if not _fastapi_obj(fr, _DEPENDS_FUNCS, instance=False):
+                continue
+            dep = dc.args[0] if dc.args else _kw(dc, "dependency")
+            if dep is None:
+                yield Edge(
+                    d.qualname,
+                    None,
+                    EdgeKind.DEPENDS,
+                    EdgeStatus.UNRESOLVED,
+                    "depends_implicit",
+                    "Depends()",
+                    d.line_start,
+                )
+            else:
+                yield from r.edges_for(
+                    d.qualname,
+                    r.resolve_expr(dep, cscope),
+                    EdgeKind.DEPENDS,
+                    f"Depends({_text(dep)})",
+                    d.line_start,
+                )
 
     @staticmethod
     def _methods(name: str, dec: Call) -> tuple[str, ...]:
@@ -165,34 +242,59 @@ class FastAPIAdapter(_Adapter):
                 return self._calls_in_annotation(r, alias[0], alias[1], depth + 1)
         return []
 
-    def _has_depends(self, r: Resolver, ann: Expr, scope: str) -> bool:
-        for c, cscope in self._calls_in_annotation(r, ann, scope):
-            fr = r.resolve_expr(c.func, cscope)
-            if _fastapi_obj(fr, _DEPENDS_FUNCS, instance=False):
-                return True
-        return False
+    def _route(
+        self, r: Resolver, d: DefFact, pos: int, dec: Call, includes: dict[str, list[CallFact]]
+    ) -> Detected:
+        assert isinstance(dec.func, Attr)
+        entries: list[EntryPoint] = []
+        edges: list[Edge] = []
+        key = self._binding_key(r, dec.func.base, d.parent)
+        arg = _kw(dec, "path") or (dec.args[0] if dec.args else None)
+        methods = self._methods(dec.func.attr, dec)
+        fallback = "WS" if dec.func.attr == "websocket" else "ANY"
+        name = _kw(dec, "name")
+        route_name = d.name if name is None else name.value if isinstance(name, Str) else None
+        paths = []
+        for prefix, sites in self._mounts(r, key, includes):
+            path = prefix + arg.value if isinstance(arg, Str) and prefix is not None else "?"
+            paths.append(path)
+            for method in methods or (fallback,):
+                entries.append(EntryPoint(d.qualname, self.name, "route", method, path, route_name))
+            dependencies: list[tuple[Call, str]] = []
+            for site, scope in [*sites, (dec, d.parent)]:
+                if expr := _kw(site, "dependencies"):
+                    dependencies.extend(self._dependencies(r, expr, scope))
+            for dep in self._depends_edges(r, d, dependencies):
+                edges.append(replace(dep, route_methods=methods or None, route_path=path))
+        if pos in d.response_models:
+            edge = r.type_edge(d, d.response_models[pos], EdgeKind.RESPONSE_MODEL)
+            if methods and len(paths) == 1 and paths[0] != "?":
+                edge = replace(edge, route_methods=methods, route_path=paths[0])
+            edges.append(edge)
+        return entries, edges
 
     def detect(self, facts: list[ModuleFacts], r: Resolver) -> Detected:
-        includes: dict[str, tuple[str | None, str | None]] = {}
+        includes: dict[str, list[CallFact]] = {}
         for m in facts:
             for c in m.calls:
                 f = c.call.func
                 if not isinstance(f, Attr) or f.attr != "include_router":
                     continue
                 router = _kw(c.call, "router") or (c.call.args[0] if c.call.args else None)
-                if router is None or not (key := self._router_key(r, router, c.scope)):
+                if router is None or not _fastapi_obj(
+                    r.resolve_expr(f.base, c.scope), _APP_TYPES, instance=True
+                ):
                     continue
-                parent = self._router_key(r, f.base, c.scope)
-                # 複数の登録先から一つを選ばない。
-                includes[key] = (
-                    (parent, self._prefix(c.call)) if key not in includes else (None, None)
-                )
+                for item in self._routers(m, c, router):
+                    if key := self._binding_key(r, item, c.scope):
+                        includes.setdefault(key, []).append(c)
         entries: list[EntryPoint] = []
         edges: list[Edge] = []
         for m in facts:
             for d in m.defs:
                 if d.kind != "function":
                     continue
+                is_route = False
                 for pos, dec in enumerate(d.decorators):
                     if not (
                         isinstance(dec, Call)
@@ -203,62 +305,34 @@ class FastAPIAdapter(_Adapter):
                     base = r.resolve_expr(dec.func.base, d.parent)
                     if not _fastapi_obj(base, _APP_TYPES, instance=True):
                         continue
-                    key = self._router_key(r, dec.func.base, d.parent)
-                    arg = _kw(dec, "path") or (dec.args[0] if dec.args else None)
-                    path = self._route_path(r, key, arg, includes)
-                    methods = self._methods(dec.func.attr, dec)
-                    if pos in d.response_models:
-                        edge = r.type_edge(d, d.response_models[pos], EdgeKind.RESPONSE_MODEL)
-                        if methods and path:
-                            edge = replace(edge, route_methods=methods, route_path=path)
-                        edges.append(edge)
-                    fallback = "WS" if dec.func.attr == "websocket" else "ANY"
-                    for method in methods or (fallback,):
-                        entries.append(
-                            EntryPoint(d.qualname, self.name, "route", method, path or "?")
-                        )
-                    # FastAPI は、引数の型の中のクラス（pydantic のモデルなど）を作って渡す
-                    for ann in d.param_types.values():
-                        if self._has_depends(r, ann, d.parent):
-                            continue  # Annotated[X, Depends(f)] は f が作る。X は作らない
-                        t = r.type_of(ann, d.parent)
-                        if t.kind == "instance" and t.id is not None:
-                            edges.append(
-                                Edge(
-                                    d.qualname,
-                                    t.id,
-                                    EdgeKind.DEPENDS,
-                                    EdgeStatus.RESOLVED,
-                                    "body",
-                                    _text(ann),
-                                    d.line_start,
-                                )
-                            )
+                    routes, deps = self._route(r, d, pos, dec, includes)
+                    entries.extend(routes)
+                    edges.extend(deps)
+                    is_route = True
                 calls = [(c, d.parent) for c in d.signature_calls]
                 for ann in d.param_types.values():
-                    calls += self._calls_in_annotation(r, ann, d.parent)
-                for dc, cscope in dict.fromkeys(calls):  # 同じ呼び出しは 1 回
-                    fr = r.resolve_expr(dc.func, cscope)
-                    if not _fastapi_obj(fr, _DEPENDS_FUNCS, instance=False):
+                    annotated = self._calls_in_annotation(r, ann, d.parent)
+                    calls.extend(annotated)
+                    if not is_route or any(
+                        _fastapi_obj(r.resolve_expr(c.func, scope), _DEPENDS_FUNCS, instance=False)
+                        for c, scope in annotated
+                    ):
                         continue
-                    dep = dc.args[0] if dc.args else _kw(dc, "dependency")
-                    if dep is None:
+                    # 引数のモデルは登録先の数によらず一度だけ記録する。
+                    t = r.type_of(ann, d.parent)
+                    if t.kind == "instance" and t.id is not None:
                         edges.append(
                             Edge(
                                 d.qualname,
-                                None,
+                                t.id,
                                 EdgeKind.DEPENDS,
-                                EdgeStatus.UNRESOLVED,
-                                "depends_implicit",
-                                "Depends()",
+                                EdgeStatus.RESOLVED,
+                                "body",
+                                _text(ann),
                                 d.line_start,
                             )
                         )
-                        continue
-                    rd = r.resolve_expr(dep, cscope)
-                    edges += r.edges_for(
-                        d.qualname, rd, EdgeKind.DEPENDS, f"Depends({_text(dep)})", d.line_start
-                    )
+                edges.extend(self._depends_edges(r, d, calls))
         return entries, edges
 
 

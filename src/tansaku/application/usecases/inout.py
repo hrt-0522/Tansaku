@@ -66,7 +66,7 @@ def entry_io(code_map: CodeMap, entry: str) -> EntryIO:
     reached = reach(code_map, [entry], _WALK)
     return EntryIO(
         entry=entry,
-        receives=_receives(out, entry),
+        receives=receives(out, entry),
         outputs=sorted(
             (
                 e
@@ -86,7 +86,7 @@ def entry_io(code_map: CodeMap, entry: str) -> EntryIO:
     )
 
 
-def _receives(out: dict[str, list[Edge]], entry: str) -> list[Received]:
+def receives(out: dict[str, list[Edge]], entry: str) -> list[Received]:
     got: list[Received] = []
     seen = {entry}
     queue: deque[tuple[str, int]] = deque([(entry, 1)])
