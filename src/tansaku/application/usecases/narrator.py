@@ -420,6 +420,7 @@ async def narrate(
     scopes: ScopeReader | None,
     feature_names: dict[str, str] | None = None,
     consistency: effects.Consistency | None = None,
+    on_review: Callable[[], None] | None = None,
     on_chapter: Callable[[int, int], None] | None = None,
     on_parts: Callable[[int, int, list[dict[str, Any]]], None] | None = None,
     counted: Callable[[bool], None] | None = None,
@@ -684,6 +685,8 @@ async def narrate(
         if isinstance(r, BaseException):
             raise r
     if consistency is not None:
+        if on_review is not None:
+            on_review()
         for kind, key, digest, ch in review:
             saved = store.get(kind, key, digest)
             if saved and consistency.chapter(ch.part or "", {s.node_id for s in ch.steps}, saved):

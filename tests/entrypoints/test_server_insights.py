@@ -907,3 +907,68 @@ def test_再起動後にモデルが違えば前の解説を完了扱いにし�
         assert body["modules"] == {} and body["overview"] is None
         assert body["chapters"]["done"] == 0
         assert not c.get(url + "/course/intro").json().get("ai")
+
+
+@pytest.mark.parametrize("fail_at", ["chapter", "overview"])
+def test_最終照合の失敗後も分割章を再利用し保存まで完了する(
+    tmp_path: Path, secrets: MemoryCredentialStore, monkeypatch: pytest.MonkeyPatch, fail_at: str
+) -> None:
+    import json
+
+    from tansaku.application.usecases import effects, narrator
+    from tansaku.application.usecases.insight import TASK_MARK
+
+    monkeypatch.setattr(narrator, "MAX_ASKED", 1)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "demo.py").write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/')\ndef start():\n    return submit()\n"
+        "def submit():\n    return place()\n"
+        "def place():\n    return save()\n"
+        "def save():\n    return 1\n"
+    )
+
+    class Model(FakeArchitect):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(TASK_MARK, 1)[1])
+            answer = await super().run(**kw)
+            if task["kind"] == "chapter_more" and task["part"] == 2:
+                answer["steps"][0]["what"] = "注文を受けます。`place` が保存します。"
+            return answer
+
+    def fail(*args: Any) -> None:
+        raise RuntimeError(KEY + " 非公開の本文")
+
+    model = Model()
+    cache = tmp_path / "cache"
+    with _client(cache, secrets, model) as c, monkeypatch.context() as patch:
+        patch.setattr(effects.Consistency, fail_at, fail)
+        mid = c.post("/api/maps", json={"source": str(repo)}).json()["id"]
+        url = f"/api/maps/{mid}/insights"
+        course = f"/api/maps/{mid}/course"
+        chapter = next(ch for ch in c.get(course).json()["chapters"] if ch["kind"] == "feature")
+        detail = f"{course}/{chapter['id']}"
+        assert c.put(url + "/consent", json={"allow": True}).is_success
+        _wait(c)
+        body = c.get(url).json()
+        assert body["failed_step"] == "chapters" and body["retryable"] is False
+        assert body["steps"][-1]["status"] == "waiting"
+        assert body["chapters"] == {"done": 2, "total": 2}
+        assert KEY not in str(body) and "非公開の本文" not in str(body)
+        assert all(s.get("ai") for s in c.get(detail).json()["steps"])
+        assert body["steps"][-2]["note"] == (
+            "章の最終照合" if fail_at == "chapter" else "概要の最終照合"
+        )
+
+    resumed = FakeArchitect()
+    with _client(cache, secrets, resumed) as c:
+        for _ in range(2):
+            assert c.post(url).is_success
+            _wait(c)
+            body = c.get(url).json()
+            assert resumed.calls == 0
+            assert body["status"] == "done"
+            assert body["steps"][-1]["id"] == "save"
+            assert all(s["status"] == "done" for s in body["steps"])
+            assert c.get(detail).json()["steps"][1]["ai"]["what"] == "注文を受けます。"
