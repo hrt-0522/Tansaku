@@ -38,11 +38,9 @@ from tansaku.languages.python.layout import (
 
 # 値の型が文法で決まるもの（`xs = []` の xs.append は組み込みの list）
 _LITERALS = {
-    "list": "list",
     "list_comprehension": "list",
     "set": "set",
     "set_comprehension": "set",
-    "tuple": "tuple",
     "dictionary_comprehension": "dict",
     "concatenated_string": "str",
     "integer": "int",
@@ -146,6 +144,8 @@ def to_expr(node: Node | None) -> Expr:
         return Concat(
             to_expr(node.child_by_field_name("left")), to_expr(node.child_by_field_name("right"))
         )
+    if t in ("list", "tuple"):
+        return Lit(t, items=tuple(to_expr(c) for c in node.named_children if c.type != "comment"))
     if t in _LITERALS:
         return Lit(_LITERALS[t])
     if t == "dictionary":
@@ -306,7 +306,6 @@ class _Visitor:
                             d.response_models[len(d.decorators) - 1] = model
                 # デコレーターの式は定義の外の段（scope）で評価される
                 self.visit(expr_node, scope, skip_ref=True)
-                self._collect_calls(expr_node, d.signature_calls)
         if kind == "class":
             sup = node.child_by_field_name("superclasses")
             if sup is not None:
@@ -401,7 +400,11 @@ class _Visitor:
             ann = node.child_by_field_name("type")
             if t == "assignment" and left is not None and (right is not None or ann is not None):
                 # 型注釈があれば、右辺より型注釈を信じる
-                value = Ann(to_expr(ann)) if ann is not None else to_expr(right)
+                value = (
+                    Ann(to_expr(ann), to_expr(right) if right else None)
+                    if ann is not None
+                    else to_expr(right)
+                )
                 if left.type == "identifier":
                     self.f.assigns.append(AssignFact(scope, _text(left), value, line))
                 elif (
@@ -416,7 +419,11 @@ class _Visitor:
             left = node.child_by_field_name("left")
             right = node.child_by_field_name("right")
             if left is not None and right is not None and left.type == "identifier":
-                self.f.assigns.append(AssignFact(scope, _text(left), Elem(to_expr(right)), line))
+                self.f.assigns.append(
+                    AssignFact(
+                        scope, _text(left), Elem(to_expr(right), node.end_point[0] + 1), line
+                    )
+                )
         if t == "as_pattern":
             # `with Session(e) as s:` は s = Session(e) とみなす（__enter__ は追わない）
             value_node = node.named_children[0] if node.named_children else None

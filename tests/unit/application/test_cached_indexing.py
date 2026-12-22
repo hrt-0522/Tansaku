@@ -87,11 +87,11 @@ def test_指紋は場所に寄らず中身で決まる(repo: Path, tmp_path: Pat
     assert len(snap.fingerprint(repo)) == 64
 
 
-def test_版8の地図を残して版9で作り直す(repo: Path) -> None:
+def test_版9の地図を残して版10で作り直す(repo: Path) -> None:
     store, parser = MemoryGraphStore(), CountingParser()
     key = map_key(repo, [], LocalSnapshot())
-    assert key.schema_version == SCHEMA_VERSION == 9
-    old = replace(key, schema_version=8)
+    assert key.schema_version == SCHEMA_VERSION == 10
+    old = replace(key, schema_version=9)
     store.save(old, CodeMap())
     graph = run(repo, store, parser)
     assert parser.calls == 1 and graph.nodes

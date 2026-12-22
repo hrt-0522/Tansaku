@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS entry_points (
     map_id VARCHAR, node_id VARCHAR, framework VARCHAR, kind VARCHAR, method VARCHAR,
     path VARCHAR
 );
+ALTER TABLE entry_points ADD COLUMN IF NOT EXISTS route_name VARCHAR;
 """
 
 _NODE_COLS = [
@@ -89,7 +90,7 @@ _EDGE_COLS = [
     "route_methods",
     "route_path",
 ]
-_ENTRY_COLS = ["node_id", "framework", "kind", "method", "path"]
+_ENTRY_COLS = ["node_id", "framework", "kind", "method", "path", "route_name"]
 _TABLES = ("nodes", "edges", "entry_points")
 
 
