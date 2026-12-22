@@ -1652,6 +1652,7 @@ def test_ループ登録の各章で別ファイルの必要範囲を示す() ->
         assert "deps.authorize" in task["guards"]
         access = task["access_evidence"]
         assert path in access and "security.required_scope" in access
+        assert "APIRoute の場合" in access
         assert scope in access and "未確認" not in access
         assert all(other not in access for _, other in expected.values() if other != scope)
         view = {"steps": [{"order": s.order, "status": s.status} for s in ch.steps]}
@@ -1709,7 +1710,9 @@ def test_共通認可の別名と判定先の変更を追う(tmp_path: Path) -> 
     (tmp_path / "deps.py").write_text(
         read("deps.py")
         .replace("import required_scope", "import required_scope as choose")
-        .replace("required_scope(route)", "choose(route)")
+        .replace(
+            'required_scope(route) if isinstance(route, APIRoute) else "read"', "choose(route)"
+        )
         .replace("not principal.allows", "principal is None or not principal.permits")
     )
     graph = index(tmp_path)
@@ -1746,3 +1749,34 @@ def test_同じ登録の複数メソッドを集合で判定し別の登録に�
     assert text and text.count("`operate`") == 2 and "`read`" not in text
     assert "GET /other/records の依存は未確認" in text
     assert "PATCH /other/records の依存は未確認" in text
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("isinstance(route, APIRoute)", "enabled()"),
+        ("isinstance(route, APIRoute)", "isinstance(principal, APIRoute)"),
+        ("from fastapi.routing", "from unrelated"),
+        (
+            "    scope = required_scope(route)",
+            '    other = request.scope.get("route")\n    scope = required_scope(other)',
+        ),
+        (
+            "    scope = required_scope(route)",
+            "    try: pass\n    except Exception as APIRoute: pass\n    scope = required_scope(route)",
+        ),
+        ("from security", "class APIRoute: pass\nfrom security"),
+        ("request: Request", "request: Request, APIRoute"),
+        ("    principal = request.user", "    isinstance = custom\n    principal = request.user"),
+        ("    request.state.principal", "    scope = dynamic()\n    request.state.principal"),
+    ],
+)
+def test_条件や型の参照が不確かなときは必要範囲を選ばない(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    copytree(SHARED_AUTH, tmp_path, dirs_exist_ok=True)
+    deps = tmp_path / "deps.py"
+    assert old in deps.read_text()
+    deps.write_text(deps.read_text().replace(old, new))
+    text = evidence(index(tmp_path), "catalog.history", lambda p: (tmp_path / p).read_text())
+    assert text and "未確認" in text and "`admin`" not in text and "`read`" not in text

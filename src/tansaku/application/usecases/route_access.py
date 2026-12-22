@@ -120,7 +120,14 @@ def evidence(graph: CodeMap, entry: str | None, read: Reader | None) -> str | No
     nodes = {n.id: n for n in graph.nodes}
     out: dict[str, list[Edge]] = defaultdict(list)
     calls: dict[str, dict[tuple[int, str], str]] = defaultdict(dict)
+    route_imports = set()
     for e in graph.edges:
+        if (
+            e.kind == EdgeKind.IMPORTS
+            and e.status == EdgeStatus.EXTERNAL
+            and e.target == "fastapi.routing.APIRoute"
+        ):
+            route_imports.add(e.src)
         if (
             read is not None
             and e.kind == EdgeKind.CALLS
@@ -184,7 +191,12 @@ def evidence(graph: CodeMap, entry: str | None, read: Reader | None) -> str | No
             if not src:
                 continue
             if result := scope_policy.requirement(
-                src.function, route.route_name, methods, calls[key], lookup
+                src,
+                route.route_name,
+                methods,
+                calls[key],
+                lookup,
+                nodes[key].parent in route_imports,
             ):
                 lines.append(result)
                 confirmed = True

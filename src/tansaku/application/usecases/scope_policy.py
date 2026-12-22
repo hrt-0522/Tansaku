@@ -24,6 +24,7 @@ def assignment(stmt: ast.AST) -> tuple[str, ast.expr] | None:
 class Source:
     function: Function
     constants: Values
+    tree: ast.Module
 
 
 def source(tree: ast.Module, node: Node) -> Source | None:
@@ -34,7 +35,7 @@ def source(tree: ast.Module, node: Node) -> Source | None:
             and f.lineno == node.line_start
             and f.name == node.name
         ):
-            return Source(f, constants)
+            return Source(f, constants, tree)
     return None
 
 
@@ -144,14 +145,54 @@ def _checked(body: list[ast.stmt], name: str) -> bool:
     return False
 
 
+def _route_type(tree: ast.Module, name: str) -> bool:
+    """モジュール直下で読み込んだ型だけを認め、同名の再束縛は保留する。"""
+    imports = [
+        alias
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom) and not stmt.level and stmt.module == "fastapi.routing"
+        for alias in stmt.names
+        if alias.name == "APIRoute" and (alias.asname or alias.name) == name
+    ]
+    if len(imports) != 1 or name == "isinstance":
+        return False
+    bound: str | None
+    for node in ast.walk(tree):
+        if node is imports[0]:
+            continue
+        match node:
+            case ast.alias():
+                bound = node.asname or node.name.partition(".")[0]
+            case ast.Name(ctx=ast.Store() | ast.Del()):
+                bound = node.id
+            case ast.arg():
+                bound = node.arg
+            case (
+                ast.FunctionDef()
+                | ast.AsyncFunctionDef()
+                | ast.ClassDef()
+                | ast.ExceptHandler(name=str())
+                | ast.MatchAs(name=str())
+                | ast.MatchStar(name=str())
+            ):
+                bound = node.name
+            case _:
+                continue
+        if bound in (name, "isinstance", "*"):
+            return False
+    return True
+
+
 def requirement(
-    fn: Function,
+    guard: Source,
     route_name: str | None,
     methods: tuple[str, ...],
     calls: dict[tuple[int, str], str],
     lookup: Callable[[str], Source | None],
+    external_route: bool,
 ) -> str | None:
     """地図で解決済みの一段だけをたどる。名前だけで判定関数を選ばない。"""
+    fn = guard.function
     routes = set()
     for i, stmt in enumerate(fn.body):
         pair = assignment(stmt)
@@ -165,11 +206,30 @@ def requirement(
                 args=[ast.Constant(value="route"), *_],
             ):
                 routes.add(name)
-            case ast.Call(func=func, args=[ast.Name(id=arg)], keywords=[]) if arg in routes:
-                target = calls.get((value.lineno, ast.unparse(func)))
-                if not target or not _checked(fn.body[i + 1 :], name):
-                    continue
-                src = lookup(target)
-                if src and (selected := _selection(src, route_name, methods)):
-                    return f"`{target}` の判定で、{selected}です。"
+                continue
+            case ast.IfExp(
+                test=ast.Call(
+                    func=ast.Name(id="isinstance"),
+                    args=[ast.Name(id=subject), ast.Name(id=kind)],
+                    keywords=[],
+                ),
+                body=ast.Call(args=[ast.Name(id=arg)], keywords=[]) as call,
+            ) if (
+                methods
+                and external_route
+                and subject == arg
+                and arg in routes
+                and _route_type(guard.tree, kind)
+            ):
+                condition = "ルートが FastAPI の APIRoute の場合、"
+            case ast.Call(args=[ast.Name(id=arg)], keywords=[]) as call if arg in routes:
+                condition = ""
+            case _:
+                continue
+        target = calls.get((call.lineno, ast.unparse(call.func)))
+        if not target or not _checked(fn.body[i + 1 :], name):
+            continue
+        src = lookup(target)
+        if src and (selected := _selection(src, route_name, methods)):
+            return f"{condition}`{target}` の判定で、{selected}です。"
     return None
