@@ -209,6 +209,12 @@ def test_版4の列しかない地図は入口から対応を補わない(tmp_pa
              'None', 3, 'program', NULL, NULL)""",
             [mid],
         )
+        con.execute("""CREATE TABLE entry_points (
+            map_id VARCHAR, node_id VARCHAR, framework VARCHAR, kind VARCHAR, method VARCHAR,
+            path VARCHAR)""")
+        con.execute(
+            "INSERT INTO entry_points VALUES (?, 'api.read', 'fastapi', 'route', 'GET', '/')", [mid]
+        )
     store = DuckDbGraphStore(path)
     try:
         store.con.execute("INSERT INTO maps VALUES (?, 'repo', 'c', 4, [])", [mid])
@@ -216,11 +222,9 @@ def test_版4の列しかない地図は入口から対応を補わない(tmp_pa
             "INSERT INTO nodes VALUES (?, 'api.read', 'function', 'read', 'api.py', 4, 5, NULL)",
             [mid],
         )
-        store.con.execute(
-            "INSERT INTO entry_points VALUES (?, 'api.read', 'fastapi', 'route', 'GET', '/')", [mid]
-        )
         loaded = store.load(key)
         assert loaded is not None
+        assert loaded.entry_points[0].route_name is None
         assert io_view(loaded, "api.read")["outputs"] == [
             {"kind": "response_model", "raw": "None", "line": 3}
         ]

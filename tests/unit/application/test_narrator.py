@@ -177,7 +177,7 @@ def test_文は章と各ステップに_AI_の印つきで付く(code_map: CodeM
         view, ch, store, repo=REPO, read=_read, scopes=TreeSitterScopeReader(), code_map=code_map
     )
     assert out["ai"]["intro"] == "注文を受け付けると、保存した結果が返ります。"
-    assert out["ai"]["access"] == "ログインしていなくても使えます。"
+    assert "未確認" in out["ai"]["access"]
     assert out["ai"]["origin"] == "llm"
     assert out["steps"][0]["ai"] == {
         "what": "1 番目の関数が働きます。",
@@ -705,12 +705,12 @@ def test_章の材料に_通るモジュールの役目を入れ_指紋には入
     assert got["done"] == got["total"]
 
 
-def test_通常章の送信文と指紋は変更前と一致する() -> None:
+def test_通常章でも依存が空なら公開と推測せず材料の指紋は保つ() -> None:
     step = Step(1, "pkg.f", "function", 0, None, 0, "f.py", 1, 2, "explain")
     ch = Chapter("x", 1, "feature", "例", entry="pkg.f", steps=[step])
     pack = uc.chapter_parts(ch, None, None)[0]
     prompt = P.prompt(P.CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP, pack, [])
-    assert uc._sha(prompt) == "32c079b5ae2da306"
+    assert "空でも公開と判断しない" in prompt
     assert uc._digest(pack, False) == "356442ccdc334ff979c2e2e7436d93cf"
 
 
@@ -1446,3 +1446,130 @@ def test_本全体を頼み直してもデータが空なら上限を守り次�
     assert N.data_rows(store.latest("book", uc._key(REPO, "book")) or {}).keys() == set(
         books[0]["required_classes"]
     )
+
+
+def test_共通認可を各章に残し公開の誤答を防ぐ(tmp_path: Path) -> None:
+    (tmp_path / "api.py").write_text(
+        "from fastapi import APIRouter\nr = APIRouter()\n"
+        + "".join(
+            f'@r.post("/{i}", name="edit{i}")\ndef change{i}(): return {i}\n' for i in range(8)
+        )
+    )
+    (tmp_path / "main.py").write_text("""from fastapi import FastAPI, Depends
+from api import r
+from policy import check
+app = FastAPI()
+checks = [Depends(check)]
+app.include_router(r, dependencies=checks)
+""")
+    policy = tmp_path / "policy.py"
+    policy.write_text("""from fastapi import Depends
+def verify(request):
+    route = request.scope["route"]
+    if route.name in {"health"}: return
+    if route.name.startswith("edit"):
+        enforce({"POST": "manage_items", "GET": "other_method"}[request.method])
+def check(user=Depends(verify)): pass
+""")
+
+    def read(path: str) -> str:
+        return (tmp_path / path).read_text()
+
+    graph = index(tmp_path)
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = FakeNarrator()
+    _narrate(graph, model, store, read)
+    chapters = [ch for ch in course(graph).chapters if (ch.entry or "").startswith("api.change")]
+    assert len(chapters) == 8
+    for ch in chapters:
+        run = next(r for r in chapter_runs(model) if r["task"]["entry"] == ch.entry)
+        assert "policy.check" in run["task"]["guards"]
+        assert "manage_items" in run["prompt"]
+        view = {"steps": [{"order": s.order, "status": s.status} for s in ch.steps]}
+        out = uc.attach(
+            view, ch, store, repo=REPO, read=read, scopes=TreeSitterScopeReader(), code_map=graph
+        )
+        access = out["ai"]["access"]
+        assert "ログインしていなくても" not in access
+        assert "policy.verify" in access and "manage_items" in access
+        assert "other_method" not in access
+        assert "edit" + str(ch.entry)[-1] in access
+    model = FakeNarrator()
+    _narrate(graph, model, store, read)
+    assert not model.runs
+    policy.write_text(policy.read_text().replace("manage_items", "other_role"))
+    _narrate(index(tmp_path), model, store, read)
+    assert sum(r["task"]["entry"].startswith("api.change") for r in chapter_runs(model)) == 8
+    model = FakeNarrator()
+    _narrate(graph, model, MemoryInsightStore(), None)
+    for value in ("manage_items", "other_role", "other_method", "startswith(", "if route.name"):
+        assert value not in str(model.runs)
+
+
+def test_公開例外と管理対象を照合し誤った公開文だけ除く(tmp_path: Path) -> None:
+    from tansaku.application.usecases import route_access
+
+    (tmp_path / "service.py").write_text("""from fastapi import FastAPI, Depends
+OPEN = {"ping"}
+MANAGED: set[str] = {"update"}
+RULES = {"GET": "view", "PUT": "write"}
+def guard(request):
+    route = request.scope["route"]
+    if route.name in OPEN:
+        return
+    if route.name in MANAGED:
+        check(RULES.get(request.method))
+app = FastAPI(dependencies=[Depends(guard)])
+@app.put("/")
+def update(): pass
+@app.get("/")
+def ping(): pass
+""")
+    graph = index(tmp_path)
+
+    def read(path: str) -> str:
+        return (tmp_path / path).read_text()
+
+    change = route_access.evidence(graph, "service.update", read)
+    ping = route_access.evidence(graph, "service.ping", read)
+    assert change and ping
+    assert "OPEN`（記載値に照らすと非該当" in change
+    assert "MANAGED`（記載値に照らすと該当" in change
+    assert "write" in change and "view" not in change
+    assert "OPEN`（記載値に照らすと該当" in ping and "未確認" in ping
+    assert "MANAGED`（記載値に照らすと非該当" in ping
+    assert "write" not in ping
+    limited = route_access.evidence(graph, "service.update", None)
+    assert limited and "未確認" in limited and "MANAGED" not in limited and "write" not in limited
+    payload = {
+        "intro": "誰でも利用できます。結果を返します。",
+        "access": "認証不要です。",
+        "steps": [{"what": "ログインなしで使えます。"}],
+    }
+    route_access.apply({"access_evidence": limited}, payload)
+    assert payload == {
+        "intro": "結果を返します。",
+        "access": limited,
+        "steps": [{"what": route_access.UNKNOWN}],
+    }
+
+
+def test_利用者名をルート名と取り違えない(tmp_path: Path) -> None:
+    from tansaku.application.usecases import route_access
+
+    (tmp_path / "api.py").write_text("""from fastapi import FastAPI, Depends
+def guard(request, user):
+    if user.name in {"edit"}: return
+    route_name = request.scope["route"].name
+    if route_name in {"edit"}:
+        if request.method == "PUT":
+            require("change")
+app = FastAPI(dependencies=[Depends(guard)])
+@app.put("/")
+def edit(): pass
+""")
+    text = route_access.evidence(
+        index(tmp_path), "api.edit", lambda path: (tmp_path / path).read_text()
+    )
+    assert text and "user.name" not in text and "route_name" in text and "change" in text

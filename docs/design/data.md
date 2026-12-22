@@ -30,7 +30,7 @@ meta:
 | reason | なぜその状態か（`getattr`・`dict_dispatch`・`inherited`・`super`・`llm` など）。定義し直しは、最初の定義から 2 つ目からの定義への `depends`・`resolved`・`redefinition` |
 | raw・line | 元の書き方と行（結べないつながりを見せるため） |
 | target | 外のつながりが指す名前（例 `sqlmodel.Session.add`・`builtins.len`）。入出力の「外のライブラリ」に使う（[ADR 0038](../adr/0038-entry-io-from-map.md)） |
-| route_methods・route_path | 同じデコレータから確定した HTTP メソッドの組と prefix 込みのパス。response_model 以外と判別不能な場合は両方とも NULL（[ADR 0072](../adr/0072-response-model-routes.md)） |
+| route_methods・route_path | 同じデコレータから確定した HTTP メソッドの組と prefix 込みのパス。FastAPI の登録経路に付く depends にも記録する。パス不明は depends では `?`、response_model では両方とも NULL（[ADR 0072](../adr/0072-response-model-routes.md)） |
 | origin | 誰が足したか：`program` か `llm` |
 | confidence | 確からしさ：`high`・`medium`・`low`（LLM が足したときに要る） |
 
@@ -48,7 +48,8 @@ meta:
 |---|---|
 | node_id | 入口の点 |
 | framework・kind | 見つけたアダプターと種類（例：`fastapi`・`route`、`pytest`・`test`） |
-| method・path | API のルートなら、HTTP のメソッドとパス |
+| method・path | API のルートなら、HTTP のメソッドとパス。複数の登録先は経路ごとに記録する |
+| route_name | FastAPI の明示した名前。省略時は関数名。動的な指定、旧版、ほかの入口では NULL |
 
 ## 4. 地図の決まり
 
@@ -112,6 +113,6 @@ SELECT c.title, p.n, p.text FROM insight_chapter_pitfalls p JOIN insight_chapter
 ## 7. 地図の鍵と版
 
 - 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
-- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 5（response_model にルートを追加）。版 4 で同じプロジェクトの同名モジュールを区別した。版 3 で入口の宣言と例外を、版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
+- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 9（[FastAPI の登録経路と共通依存](../adr/0103-fastapi-shared-auth.md)）。版 5 で response_model にルートを追加した。版 4 で同じプロジェクトの同名モジュールを区別した。版 3 で入口の宣言と例外を、版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
 - コミットの欄には、ワークスペースの中身の指紋（読む役が開くファイルの相対パスと中身の sha256）を入れる。リポジトリの欄は出どころにする（手元は元のフォルダの絶対パス、Git は `git:<ホスト>/<パス>`。[ADR 0041](../adr/0041-workspace-copy.md)）。同じ鍵の地図があれば作り直さず使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
 - 残す期間は、置き場の詳細設計で決める

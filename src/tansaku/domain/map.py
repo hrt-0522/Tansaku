@@ -79,6 +79,7 @@ class EntryPoint:
     kind: str
     method: str | None = None
     path: str | None = None
+    route_name: str | None = None
 
 
 @dataclass(frozen=True)

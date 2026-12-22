@@ -29,7 +29,13 @@ from tansaku.application.ports import (
     LlmFailed,
     ScopeReader,
 )
-from tansaku.application.usecases import architecture, chapter_input, effects, source_tool
+from tansaku.application.usecases import (
+    architecture,
+    chapter_input,
+    effects,
+    route_access,
+    source_tool,
+)
 from tansaku.application.usecases import narrator_prompt as P
 from tansaku.application.usecases.course import (
     EXPLAINED,
@@ -394,6 +400,7 @@ def _labeler(pack: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
     ids = {item["step"]: item["id"] for item in pack["steps"]}
 
     def label(payload: dict[str, Any]) -> None:
+        route_access.apply(pack, payload)
         payload["title"] = pack["chapter"]
         for st in payload.get("steps", []):
             st["node_id"] = ids.get(st.get("step"))
@@ -838,7 +845,9 @@ def _saved_steps(
         if got and (matched := matching(more, got)):
             steps.extend(matched)
             unverified.extend(got.get("unverified", []))
-    return {**saved, "steps": steps, "unverified": list(dict.fromkeys(unverified))}
+    result = {**saved, "steps": steps, "unverified": list(dict.fromkeys(unverified))}
+    route_access.apply(packs[0], result)
+    return result
 
 
 def _recaps(

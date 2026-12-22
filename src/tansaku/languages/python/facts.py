@@ -50,13 +50,15 @@ class DictLit:
 class Lit:
     type_name: str  # 組み込みの型の名前
     strings: tuple[str, ...] | None = None  # 全要素が文字列リテラルのときだけ
+    items: tuple[Expr, ...] | None = None
 
 
 @dataclass(frozen=True)
 class Ann:
-    """型注釈だけが分かる値（`x: Foo` や `x: Foo = ...`）。"""
+    """型注釈のある値（`x: Foo` や `x: Foo = ...`）。"""
 
     ann: Expr
+    value: Expr | None = None
 
 
 @dataclass(frozen=True)
