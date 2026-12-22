@@ -44,8 +44,9 @@ function chapterNo(c: ChapterHead): string {
 }
 
 export function CourseView({ mapId, chapter, onChapter, onOpen }: Props) {
-  const course = useAsync(() => api.course(mapId), [mapId]);
   const insights = useInsights(mapId);
+  const scope = JSON.stringify(insights.data?.scripts?.excluded ?? []);
+  const course = useAsync(() => api.course(mapId), [mapId, scope]);
   const [read, setRead] = useProgress<string[]>(mapId, "course.read", `tansaku:course:${mapId}`, []);
   return (
     <Status s={course}>
@@ -75,7 +76,7 @@ export function CourseView({ mapId, chapter, onChapter, onOpen }: Props) {
               </p>
             </div>
             <InsightsBar mapId={mapId} state={insights} onSettings={() => onOpen("settings")} />
-            <Goals course={c} read={read.length} />
+            <Goals course={c} read={c.chapters.filter(ch => read.includes(ch.id)).length} />
             <Toc course={c} read={read} onChapter={onChapter} />
           </div>
         )

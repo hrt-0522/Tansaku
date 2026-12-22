@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tansaku.application.usecases import roadmap
+from tansaku.application.usecases import roadmap, script_selection
 from tansaku.application.usecases.course import course
 from tansaku.domain.map import (
     CodeMap,
@@ -424,3 +424,53 @@ def failures():
     m.edges.reverse()
     assert selected("first", "second") == expected
     assert selected("failures") == ["A", "B"]
+
+
+def test_補助スクリプトだけでも全件と空の範囲を選べる() -> None:
+    m = CodeMap([mod("scripts.x")], [], [EntryPoint("scripts.x", "script", "main")])
+    assert script_selection.candidates(m) == {"scripts.x": "scripts/x.py"}
+    assert not script_selection.select(m, {"scripts.x"}).entry_points
+    assert m.entry_points
+    m.entry_points.append(EntryPoint("scripts.x", "project_scripts", "script"))
+    assert not script_selection.candidates(m)
+
+
+def test_製品CLIと共通の関数は残し補助専用の依存先は外す() -> None:
+    from tansaku.domain.map import check_map
+
+    m = CodeMap(
+        [mod("scripts.cli"), mod("scripts.helper"), mod("lib"), mod("private"), fn("lib.shared")],
+        [
+            call("scripts.helper", "private"),
+            call("scripts.helper", "lib.shared"),
+            call("scripts.cli", "lib.shared"),
+        ],
+        [
+            EntryPoint("scripts.cli", "project_scripts", "script"),
+            EntryPoint("scripts.helper", "script", "main"),
+        ],
+    )
+    assert script_selection.candidates(m) == {"scripts.helper": "scripts/helper.py"}
+    result = script_selection.select(m, {"scripts.helper"})
+    assert not check_map(result)
+    assert [n.id for n in result.nodes] == ["scripts.cli", "lib", "lib.shared"]
+    assert len(m.nodes) == 5 and len(m.edges) == 3
+
+
+def test_補助入口のステップ数と選択後の章を実際に組み立てて数える() -> None:
+    m = CodeMap()
+    for name, size in [("scripts.build_docs_data", 1907), ("product", 2724)]:
+        m.nodes.append(mod(name))
+        m.entry_points.append(EntryPoint(name, "script", "main"))
+        for i in range(1, size):
+            target = f"{name}.work_{i}"
+            m.nodes.append(fn(target))
+            m.edges.append(call(name, target, i))
+    items = script_selection.candidates(m)
+    before = script_selection.Selection(items, set(), m).view(m)
+    assert before["steps"] == 4631
+    assert before["items"][0]["steps"] == 1907
+    selected = script_selection.select(m, set(items))
+    after = script_selection.Selection(items, set(items), selected).view(m)
+    assert after["steps"] == 2724
+    assert course(selected).chapter("f2").entry == course(m).chapter("f2").entry == "product"

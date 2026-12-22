@@ -972,3 +972,164 @@ def test_最終照合の失敗後も分割章を再利用し保存まで完了�
             assert body["steps"][-1]["id"] == "save"
             assert all(s["status"] == "done" for s in body["steps"])
             assert c.get(detail).json()["steps"][1]["ai"]["what"] == "注文を受けます。"
+
+
+def test_補助入口を外して戻しても保存した章を再送しない(
+    tmp_path: Path, secrets: MemoryCredentialStore
+) -> None:
+    import json
+
+    from tansaku.application.usecases.insight import TASK_MARK
+
+    tasks: list[dict[str, Any]] = []
+
+    class Recorder(FakeArchitect):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            tasks.append(json.loads(kw["prompt"].split(TASK_MARK, 1)[1]))
+            return await super().run(**kw)
+
+    root = tmp_path / "repo"
+    scripts = root / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "build_docs_data.py").write_text(
+        "def make_docs(): return 'PRIVATE_DOCS'\nif __name__ == '__main__': make_docs()\n"
+    )
+    (root / "product.py").write_text("def run(): return 1\nif __name__ == '__main__': run()\n")
+    model = Recorder()
+    c = _client(tmp_path, secrets, model)
+    url = "/api/maps/" + c.post("/api/maps", json={"source": str(root)}).json()["id"]
+    api = url + "/insights"
+    c.put(api + "/consent", json={"allow": True})
+    _wait(c)
+    assert not tasks
+    assert c.post(api).status_code == 409
+    choice = c.get(api).json()["scripts"]
+    assert choice["pending"] and len(choice["items"]) == 1
+    script = choice["items"][0]["id"]
+    full = c.get(url + "/course").json()
+    assert choice["chapters"] == 2
+    path = "scripts/build_docs_data.py"
+    place = {"file": path, "scope": "", "offset": 1, "digest": "a" * 64}
+    for key, value in [
+        ("course.read", ["f1", "f2"]),
+        ("reading.places", {"bookmarks": [place], "history": [place]}),
+    ]:
+        assert c.put(url + "/progress/" + key, json={"value": value}).is_success
+    progress = c.get(url + "/progress").json()
+    source = c.get(url + "/source", params={"file": path})
+    assert source.is_success
+
+    def choose(excluded: list[str]) -> dict[str, Any]:
+        tasks.clear()
+        assert c.put(api + "/scripts", json={"excluded": excluded}).status_code == 200
+        _wait(c)
+        result: dict[str, Any] = c.get(api).json()
+        assert result["status"] == "done"
+        assert result["steps"][-1]["status"] == "done"
+        assert c.get(url + "/progress").json() == progress
+        assert c.get(url + "/source", params={"file": path}).json() == source.json()
+        return result
+
+    assert choose([])["generation"] == {"generated": 6, "reused": 0}
+    less = choose([script])
+    assert less["scripts"]["chapters"] == 1
+    assert less["chapters"]["done"] == less["chapters"]["total"] == 2
+    assert not any(t["kind"].startswith("chapter") for t in tasks)
+    assert "make_docs" not in str(tasks) and "PRIVATE_DOCS" not in str(tasks)
+    assert less["generation"] == {"generated": 2, "reused": 2}
+    for ch in full["chapters"]:
+        if ch["kind"] == "feature":
+            assert c.get(url + "/course/" + ch["id"]).json()["title"] == ch["title"]
+    c = _client(tmp_path, secrets, model)
+    tasks.clear()
+    c.post("/api/maps", json={"source": str(root)})
+    _wait(c)
+    assert not tasks
+    saved = c.get(api).json()["scripts"]
+    assert saved["pending"] and saved["excluded"] == [script]
+    assert choose([script])["generation"] == {"generated": 0, "reused": 4}
+    assert choose([])["generation"] == {"generated": 0, "reused": 6}
+    assert not tasks
+
+
+def test_資料のない補助入口だけでも保留して戻せる(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    root = tmp_path / "sample"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts/build.py").write_text(
+        "def main(): return 1\nif __name__ == '__main__': main()\n"
+    )
+    c = _client(tmp_path, secrets, model)
+    url = "/api/maps/" + c.post("/api/maps", json={"source": str(root)}).json()["id"]
+    api = url + "/insights"
+    (item,) = c.get(api).json()["scripts"]["items"]
+    body = {"excluded": [item["id"]]}
+    assert c.put(api + "/scripts?preview=true", json=body).json()["steps"] == 0
+    assert c.get(api).json()["scripts"]["pending"]
+    assert c.put(api + "/scripts", json=body).json()["scripts"]["empty"]
+    c.put(api + "/consent", json={"allow": False})
+    _wait(c)
+    assert model.calls == 0
+    assert c.post(api + "?force=true").status_code == 409
+    assert c.put(api + "/scripts", json={"excluded": []}).is_success
+    _wait(c)
+    assert c.get(api).json()["chapters"] == {"done": 2, "total": 2}
+
+
+def test_除外専用の本文を道具にも渡さず分割章の不足だけ再開(
+    tmp_path: Path, secrets: MemoryCredentialStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import shutil
+
+    from tansaku.application.usecases import narrator
+    from tansaku.application.usecases.insight import TASK_MARK
+
+    monkeypatch.setattr(narrator, "MAX_ASKED", 6)
+    root = shutil.copytree(Path(SAMPLE).parent / "chapter_parts", tmp_path / "repo")
+    (root / "scripts").mkdir()
+    path = "scripts/build_docs_data.py"
+    (root / path).write_text(
+        "def make_docs(): return 'PRIVATE_DOCS'\nif __name__ == '__main__': make_docs()\n"
+    )
+    sent: list[tuple[str, int]] = []
+    checked: list[str] = []
+
+    class Interrupted(FakeArchitect):
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            task = json.loads(kw["prompt"].split(TASK_MARK, 1)[1])
+            assert not any(
+                name in str(task) for name in ("make_docs", "PRIVATE_DOCS", "build_docs_data")
+            )
+            for tool in kw["tools"]:
+                if tool.name == "read_source":
+                    assert "error" in tool.run({"file": path})
+                    checked.append(tool.name)
+            part = task.get("part", 1)
+            sent.append((task["kind"], part))
+            if part == 2 and self.fail:
+                return {}
+            return await FakeArchitect().run(**kw)
+
+    model = Interrupted()
+    model.fail = True
+    c = _client(tmp_path, secrets, model)
+    url = "/api/maps/" + c.post("/api/maps", json={"source": str(root)}).json()["id"]
+    api = url + "/insights"
+    (item,) = c.get(api).json()["scripts"]["items"]
+    assert c.put(api + "/scripts", json={"excluded": ["product"]}).status_code == 409
+    assert c.put(api + "/scripts", json={"excluded": [item["id"]]}).is_success
+    assert not sent
+    c.put(api + "/consent", json={"allow": True})
+    _wait(c)
+    assert checked
+    assert c.get(api).json()["chapters"] == {"done": 2, "total": 3}
+    sent.clear()
+    model.fail = False
+    assert c.post(api).is_success
+    _wait(c)
+    assert sent == [("chapter_more", 2)]
+    result = c.get(api).json()
+    assert result["steps"][5]["done"] == result["steps"][5]["total"] == 3
+    assert result["steps"][6]["status"] == "done"

@@ -217,7 +217,16 @@ export type InsightStep = {
   concurrency?: InsightConcurrency;
   active_chapters?: { id: string; title: string; done: number; total: number }[];
 };
+export type ScriptScope = {
+  items: { id: string; file: string; steps: number }[];
+  excluded: string[];
+  pending: boolean;
+  empty: boolean;
+  chapters: number;
+  steps: number;
+};
 export type Insights = {
+  scripts?: ScriptScope;
   generation?: { reused: number; generated: number } | null;
   provider?: Provider;
   consent: boolean | null;
@@ -439,6 +448,10 @@ export const api = {
   putProgress: (id: string, key: string, value: unknown) =>
     call<Progress>(`/api/maps/${id}/progress/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   insights: (id: string) => call<Insights>(`/api/maps/${id}/insights`),
+  previewScripts: (id: string, excluded: string[], provider: Provider) =>
+    call<ScriptScope>(`/api/maps/${id}/insights/scripts?preview=true`, { method: "PUT", body: JSON.stringify({ excluded, provider }) }),
+  saveScripts: (id: string, excluded: string[], provider: Provider) =>
+    call<Insights>(`/api/maps/${id}/insights/scripts`, { method: "PUT", body: JSON.stringify({ excluded, provider }) }),
   insightsConsent: (id: string, allow: boolean, provider: Provider = "claude") =>
     call<Insights>(`/api/maps/${id}/insights/consent`, { method: "PUT", body: JSON.stringify({ allow, provider }) }),
   startInsights: (id: string, provider: Provider = "claude", force = false) =>
