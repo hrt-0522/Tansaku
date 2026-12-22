@@ -605,6 +605,7 @@ async def _build(
         repo=repo,
         counted=counted,
         consistency=consistency,
+        on_review=lambda: steps.set("chapters", note="章の最終照合"),
         read=src,
         scopes=scopes,
         feature_names=names,
@@ -613,8 +614,10 @@ async def _build(
         pool=pool,
         roles=roles,
     )
-    if consistency and ov and consistency.overview(ov):
-        store.put("overview", _key(repo, "repo"), odigest, ov)
+    if consistency and ov:
+        steps.set("chapters", note="概要の最終照合")
+        if consistency.overview(ov):
+            store.put("overview", _key(repo, "repo"), odigest, ov)
     steps.set(
         "chapters",
         "done",

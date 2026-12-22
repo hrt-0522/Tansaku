@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from tansaku.domain.map import CodeMap, EdgeKind, EdgeStatus, NodeKind
 
@@ -57,28 +57,43 @@ def _facts(source: str) -> dict[tuple[int, str], str]:
     }
 
 
+class Match(NamedTuple):
+    key: str
+    fact: str
+
+
 @dataclass
 class Facts:
     bodies: dict[str, str]
-    calls: dict[str, set[str]]
-    denied: dict[str, set[str]] = field(default_factory=dict)
+    evidence: "Evidence"
+    denied: dict[str, dict[str, str]] = field(default_factory=dict)
 
-    def matching(self, subject: str, group: str) -> list[str]:
-        keys = set(self.bodies)
-        if subject:
-            suffix = "." + subject
-            direct = [k for k in keys if ("." + k).endswith(suffix)]
-            if direct and any(self.bodies[k] for k in direct):
-                return direct
-            # クラスの場合はそのメソッド、関数の場合はその関数の呼び先に限る。
-            callers = direct or [k for k in keys if k.rpartition(".")[0].endswith(suffix)]
-            keys = {dst for src in callers for dst in self.calls.get(src, ())}
-        return sorted(
-            k
-            for k in keys
-            if k in self.denied.get(group, set())
-            or _HINTS[group].intersection(k.split(".")[-1].lower().split("_"))
-        )
+    def matching(self, subject: str, group: str) -> list[Match]:
+        denied = self.denied.get(group, {})
+
+        def relevant(key: str) -> bool:
+            return key in denied or bool(
+                _HINTS[group].intersection(key.split(".")[-1].lower().split("_"))
+            )
+
+        if not subject:
+            bodies = denied | self.bodies if denied else self.bodies
+            return sorted(Match(k, v) for k, v in bodies.items() if relevant(k))
+        suffix = "." + subject
+        direct = [Match(k, v) for k, v in self.bodies.items() if ("." + k).endswith(suffix)]
+        if any(m.fact for m in direct):
+            return sorted(direct)
+        # 名前を明示した文だけ、対象の関数・メソッドからもう一段たどる。
+        # 元の範囲に足すと、次の文や別のステップの根拠まで変わってしまう。
+        callers = {m.key for m in direct} or {
+            k for k in self.bodies if k.rpartition(".")[0].endswith(suffix)
+        }
+        targets = self.evidence.callees(callers)
+        return [
+            Match(k, self.bodies[k] if k in self.bodies else self.evidence.body(k, targets[k]))
+            for k in sorted(targets)
+            if relevant(k)
+        ]
 
 
 class Evidence:
@@ -117,26 +132,30 @@ class Evidence:
     def for_module(self, module: str) -> Facts:
         return self._collect(self.targets[module])
 
+    def body(self, key: str, prefix: str) -> str:
+        if self.read is None:
+            return ""
+        n = self.nodes[key]
+        if n.path not in self.files:
+            self.files[n.path] = _facts(self.read(n.path))
+        fact = self.files[n.path].get((n.line_start, n.name))
+        return prefix + fact if fact else ""
+
     def _collect(self, targets: dict[str, str]) -> Facts:
-        bodies: dict[str, str] = {}
-        if self.read is not None:
-            for key, prefix in targets.items():
-                n = self.nodes[key]
-                if n.path not in self.files:
-                    self.files[n.path] = _facts(self.read(n.path))
-                fact = self.files[n.path].get((n.line_start, n.name))
-                bodies[key] = prefix + fact if fact else ""
-        return Facts(bodies, self.calls)
+        return Facts({key: self.body(key, prefix) for key, prefix in targets.items()}, self)
+
+    def callees(self, callers: set[str]) -> dict[str, str]:
+        return {
+            dst: self.targets[self.owners[key]][dst]
+            for key in callers
+            for dst in self.calls.get(key, ())
+        }
 
     def for_steps(self, steps: set[str]) -> Facts:
-        return self._collect(
-            {
-                dst: self.targets[self.owners[key]][dst]
-                for key in steps
-                if key in self.nodes and self.read is not None
-                for dst in (key, *self.calls.get(key, ()))
-            }
-        )
+        if self.read is None:
+            return Facts({}, self)
+        own = {key: self.targets[self.owners[key]][key] for key in steps if key in self.nodes}
+        return self._collect(own | self.callees(set(own)))
 
 
 def _group(verb: str) -> str:
@@ -147,7 +166,7 @@ def _group(verb: str) -> str:
     return "保存"
 
 
-def _contradiction(text: str, facts: Facts) -> tuple[str, str] | None:
+def _contradiction(text: str, facts: Facts) -> tuple[Match, str] | None:
     for sentence in re.split(r"[。！？\n]", text):
         for action in _ACTION.finditer(sentence):
             if re.match(
@@ -168,8 +187,7 @@ def _contradiction(text: str, facts: Facts) -> tuple[str, str] | None:
                     subject += "." + method[1]
             matches = facts.matching(subject, group)
             if not matches or any(
-                not facts.bodies[k] or (facts.bodies[k].endswith(ONCE) and group != "再試行")
-                for k in matches
+                not m.fact or (m.fact.endswith(ONCE) and group != "再試行") for m in matches
             ):
                 continue
             return matches[0], verb
@@ -180,8 +198,8 @@ def conflict(text: str, facts: Facts) -> str | None:
     found = _contradiction(text, facts)
     if not found:
         return None
-    key, verb = found
-    return f"{key}：{facts.bodies[key]}。{verb}すると断定せず、実装から分かることを書いてください。"
+    match, verb = found
+    return f"{match.key}：{match.fact}。{verb}すると断定せず、実装から分かることを書いてください。"
 
 
 # 処理の順を表す接続と保存の断定が文末にそろう場合だけ、前の述語を終止形に戻す。
@@ -218,8 +236,8 @@ def reconcile(
         text = row.get(column)
         if not isinstance(text, str) or not (found := _contradiction(text, facts)):
             continue
-        key, verb = found
-        fact = facts.bodies[key]
+        match, verb = found
+        fact = match.fact
         if fact.startswith(CANDIDATE):
             fallback = f"呼び先が確定しないため、{verb}するかは分かりません。"
         else:
@@ -239,7 +257,7 @@ class Consistency:
 
     def __init__(self, evidence: Evidence) -> None:
         self.evidence = evidence
-        self.features: dict[str, Facts] = defaultdict(lambda: Facts({}, evidence.calls))
+        self.features: dict[str, Facts] = defaultdict(lambda: Facts({}, evidence))
 
     def chapter(self, feature: str, nodes: set[str], payload: dict[str, Any]) -> bool:
         facts = self.evidence.for_steps(nodes)
@@ -253,8 +271,9 @@ class Consistency:
                 for name, verb in _DENIAL.findall(text):
                     group = _group(verb)
                     matches = facts.matching(name, group)
-                    if len(matches) == 1 and facts.bodies[matches[0]]:
-                        scope.denied.setdefault(group, set()).add(matches[0])
+                    if len(matches) == 1 and matches[0].fact:
+                        match = matches[0]
+                        scope.denied.setdefault(group, {})[match.key] = match.fact
         changed = reconcile(payload, ("intro", "flow", "access"), facts)
         for step in payload.get("steps", []):
             local = self.evidence.for_steps({step["node_id"]}) if step.get("node_id") else facts
@@ -262,7 +281,6 @@ class Consistency:
         return changed
 
     def overview(self, payload: dict[str, Any]) -> bool:
-        calls = self.evidence.calls
         all_bodies = {}
         changed = False
         for feature, scope in self.features.items():
@@ -272,6 +290,6 @@ class Consistency:
                     payload["features"][feature], ("summary",), scope, summary=True
                 )
         changed |= reconcile(
-            payload["overview"], ("purpose", "how_to_read"), Facts(all_bodies, calls)
+            payload["overview"], ("purpose", "how_to_read"), Facts(all_bodies, self.evidence)
         )
         return changed

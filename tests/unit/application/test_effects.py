@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from tansaku.application.usecases import effects
 from tansaku.entrypoints.composition import index
@@ -118,3 +119,38 @@ def store(x):
         review.overview(payload)
         assert payload["features"]["one"]["summary"] == expected
         assert payload["features"]["two"]["summary"] == text
+
+
+def test_明示した呼び先の先だけを照合し他の文の範囲は広げない(tmp_path: Path) -> None:
+    source = """
+def start(x):
+    return place(x)
+
+def place(x):
+    return save(x)
+
+def save(x):
+    return x
+"""
+    (tmp_path / "work.py").write_text(source)
+    graph = index(tmp_path)
+    evidence = effects.Evidence(graph, {n.id: "work" for n in graph.nodes}, lambda _: source)
+    facts = evidence.for_steps({"work.start"})
+    assert effects.conflict("`place` が保存します。", facts) == (
+        "work.save：引数か定数を返すだけ。保存すると断定せず、実装から分かることを書いてください。"
+    )
+    assert effects.conflict("保存します。", facts) is None
+    check = effects.Consistency(evidence)
+    assert not check.chapter("feature", {"work.start"}, {"intro": "`place` は保存しません。"})
+    check.chapter("other", {"work.start"}, {})
+    overview: dict[str, Any] = {
+        "features": {
+            "feature": {"summary": "注文です。保存します。"},
+            "other": {"summary": "保存します。"},
+        },
+        "overview": {"purpose": "`place` が保存します。"},
+    }
+    assert check.overview(overview)
+    assert overview["features"]["feature"]["summary"] == "注文です。"
+    assert overview["features"]["other"]["summary"] == "保存します。"
+    assert overview["overview"]["purpose"] == "この処理は引数か定数を返すだけです。"

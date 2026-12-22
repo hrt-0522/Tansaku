@@ -152,6 +152,8 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 
 `failed_step` は `steps` の手順 ID。特定できなければ `null`。`retryable` は設定や入力を変えずに再試行を勧められるかを表す。自動再開の有無は従来どおり `error` の案内で確認する。再開後や旧版では新項目がなくてもよい。
 
+章の保存数が合計に達した後も、本文の送信が許可されていれば手順 6 で保存済みの内容を照合する。`chapters` の `note` は「章の最終照合」（分割した続きも含む）または「概要の最終照合」（機能要約も含む）となる。失敗時はこの固定文を残す。未分類の例外は `unknown` のまま、手順 7 は待ちとなる。
+
 | error_code | 判定の根拠の例 | retryable |
 |---|---|---|
 | `authentication` | 認証なし、Claude の `authentication_failed`、Codex の `unauthorized`、HTTP 401 | false |
