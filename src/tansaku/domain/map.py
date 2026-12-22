@@ -13,6 +13,13 @@ class NodeKind(StrEnum):
     FUNCTION = "function"
 
 
+class ClassShape(StrEnum):
+    UNKNOWN = "unknown"
+    DECLARED_FIELDS = "declared_fields"
+    INSTANCE_FIELDS = "instance_fields"
+    EXCEPTION = "exception"
+
+
 class EdgeKind(StrEnum):
     CONTAINS = "contains"  # 親 → 子（モジュール → 関数、クラス → メソッド、関数 → 中の関数）
     RETURNS = "returns"
@@ -54,6 +61,7 @@ class Node:
     line_start: int = 0
     line_end: int = 0
     parent: str | None = None
+    class_shape: ClassShape = ClassShape.UNKNOWN
 
 
 @dataclass(frozen=True)
