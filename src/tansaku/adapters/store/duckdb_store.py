@@ -16,6 +16,7 @@ import pyarrow as pa
 from tansaku.application.ports import Origin as SourceOrigin
 from tansaku.application.ports import SourceRecord, StoreBusy
 from tansaku.domain.map import (
+    ClassShape,
     CodeMap,
     Confidence,
     Edge,
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     map_id VARCHAR, id VARCHAR, kind VARCHAR, name VARCHAR, path VARCHAR,
     line_start INTEGER, line_end INTEGER, parent VARCHAR
 );
+ALTER TABLE nodes ADD COLUMN IF NOT EXISTS class_shape VARCHAR DEFAULT 'unknown';
 CREATE TABLE IF NOT EXISTS edges (
     map_id VARCHAR, src VARCHAR, dst VARCHAR, kind VARCHAR, status VARCHAR, reason VARCHAR,
     raw VARCHAR, line INTEGER, origin VARCHAR, confidence VARCHAR, target VARCHAR
@@ -63,7 +65,16 @@ CREATE TABLE IF NOT EXISTS entry_points (
 );
 """
 
-_NODE_COLS = ["id", "kind", "name", "path", "line_start", "line_end", "parent"]
+_NODE_COLS = [
+    "id",
+    "kind",
+    "name",
+    "path",
+    "line_start",
+    "line_end",
+    "parent",
+    "class_shape",
+]
 _EDGE_COLS = [
     "src",
     "dst",
@@ -142,7 +153,7 @@ class DuckDbGraphStore:
         if not self.has(key):
             return None
         nodes = [
-            Node(r[0], NodeKind(r[1]), r[2], r[3], r[4], r[5], r[6])
+            Node(r[0], NodeKind(r[1]), r[2], r[3], r[4], r[5], r[6], ClassShape(r[7]))
             for r in self._select("nodes", mid, _NODE_COLS)
         ]
         edges = [

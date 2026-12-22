@@ -372,3 +372,55 @@ def test_共有順位を決めるときも各入口からの探索は一度だ�
     c = course(m)
     assert [i.node_id for i in c.chapter("shared").items] == ["app.z", "app.a"]
     assert sorted(visits) == sorted(entries)
+
+
+def test_大事なデータは継承と属性と利用章数で選び例外で補う(tmp_path: Path) -> None:
+    from tansaku.entrypoints.composition import index
+
+    root = tmp_path / "src"
+    root.mkdir()
+    (root / "app.py").write_text("""
+class Signal(RuntimeError):
+    code: int
+class A(Signal): pass
+class B(Signal): pass
+class C(Signal): pass
+class D(Signal): pass
+class E(Signal): pass
+class F(Signal): pass
+class Adapter: pass
+class Record:
+    value: int
+class RecordError(Record): pass
+class Worker:
+    def __init__(self, db):
+        self.db = db
+class State:
+    def __init__(self):
+        self.page = 1
+        self.done = False
+def first():
+    A(); B(); C(); D(); E(); F(); Adapter(); RecordError(); State(); Worker(None)
+def second():
+    F(); State()
+def failures():
+    B(); A()
+""")
+    cache = tmp_path / "cache"
+    original = index(root, cache)
+    m = index(root, cache)
+    assert set(original.nodes) == set(m.nodes)
+
+    def selected(*entries: str) -> list[str]:
+        m.entry_points = [
+            EntryPoint("app." + e, "fastapi", "route", "GET", "/" + e) for e in entries
+        ]
+        return [item.label for item in course(m).chapter("data").items]
+
+    expected = ["RecordError", "State", "Adapter", "F", "A", "B", "C"]
+    assert selected("first", "second") == expected
+    assert course(m).chapter("data").metrics["omitted"] == 2
+    m.nodes.reverse()
+    m.edges.reverse()
+    assert selected("first", "second") == expected
+    assert selected("failures") == ["A", "B"]

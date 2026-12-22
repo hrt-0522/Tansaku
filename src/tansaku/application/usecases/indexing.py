@@ -19,7 +19,7 @@ from tansaku.domain.map import CodeMap, MapKey, check_map
 from tansaku.languages import go, rust, typescript
 from tansaku.languages.python.resolver import Resolver
 
-SCHEMA_VERSION = 8  # Rust の地図を含める
+SCHEMA_VERSION = 9  # クラスの例外継承と属性の有無を残す
 """地図の形の版。点やつながりの意味・作り方を変えたら上げる（古い地図は使われなくなる）。"""
 
 

@@ -1306,6 +1306,11 @@ def test_大事なデータの不足分だけを頼み直す(code_map: CodeMap, 
     assert saved and saved["product"] == book_answer(books[0]["task"])["product"]
     assert target in {r["class"] for r in saved["data"]}
     assert len(saved["data"]) == (2 if mode == "partial" else 1)
+    store.set_consent(REPO, False)
+    view = uc.attach(
+        {}, course(code_map).chapter("data"), store, repo=REPO, read=_read, code_map=code_map
+    )
+    assert [row["class"] for row in view["ai"]["data"]] == [target]
     again = FakeNarrator()
     _narrate(code_map, again, store, read=None)
     assert not again.runs
@@ -1446,3 +1451,33 @@ def test_本全体を頼み直してもデータが空なら上限を守り次�
     assert N.data_rows(store.latest("book", uc._key(REPO, "book")) or {}).keys() == set(
         books[0]["required_classes"]
     )
+
+
+def test_前半は対象変更後に古い解説を表示せず新しい対象を生成し再利用する(tmp_path: Path) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, False)
+
+    def build(target: str) -> CodeMap:
+        (tmp_path / "app.py").write_text(f"class A: pass\nclass B: pass\ndef run(): {target}()\n")
+        m = index(tmp_path)
+        m.entry_points = [EntryPoint("app.run", "fastapi", "route", "GET", "/")]
+        return m
+
+    def shown(m: CodeMap) -> list[str]:
+        view = uc.attach({}, course(m).chapter("data"), store, repo=REPO, read=_read, code_map=m)
+        return [row["class"] for row in view["ai"]["data"]]
+
+    old = build("A")
+    _narrate(old, FakeNarrator(), store, None)
+    assert shown(old) == ["app.A"]
+    new = build("B")
+    assert shown(new) == []
+    model = FakeNarrator()
+    _narrate(new, model, store, None)
+    assert [r["task"]["required_classes"] for r in model.runs if r["task"]["kind"] == "book"] == [
+        ["app.B"]
+    ]
+    assert shown(new) == ["app.B"]
+    again = FakeNarrator()
+    _narrate(new, again, store, None)
+    assert not again.runs

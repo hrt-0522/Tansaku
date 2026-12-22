@@ -6,7 +6,7 @@ LLM は使わない（各ステップの説明の文と機能の名前は、後�
 章の並び（docs/design/course.md）：
 - intro：これは何か（機能の一覧）
 - architecture：全体の作り（層とモジュール）
-- data：大事なデータ（多くの章で使われるクラス）
+- data：大事なデータ（機能の章で使われるデータ型）
 - f1, f2, …：機能ごとの章。入口から呼ばれる順に 1 ステップずつ（ウォークスルー）。小さい流れから
 - shared：付録 共通の部品
 - gaps：付録 たどれないところ
@@ -27,7 +27,16 @@ from tansaku.application.usecases import architecture
 from tansaku.application.usecases.audit import unreachable_functions
 from tansaku.application.usecases.flow import FLOW_KINDS
 from tansaku.application.usecases.roadmap import course_candidates, is_aside_module
-from tansaku.domain.map import CodeMap, Edge, EdgeStatus, EntryPoint, Node, NodeKind, Origin
+from tansaku.domain.map import (
+    ClassShape,
+    CodeMap,
+    Edge,
+    EdgeStatus,
+    EntryPoint,
+    Node,
+    NodeKind,
+    Origin,
+)
 from tansaku.languages.python.scope import Block, FunctionScope
 
 DATA_LIMIT = 7
@@ -441,9 +450,22 @@ def _data(feature_chapters: list[Chapter], by_id: dict[str, Node]) -> Chapter:
     used: dict[str, set[str]] = defaultdict(set)
     for ch in feature_chapters:
         for s in ch.steps:
-            if s.kind == NodeKind.CLASS.value:
-                used[s.node_id].add(ch.id)
-    ranked = sorted(used, key=lambda c: (-len(used[c]), c))
+            node = by_id[s.node_id]
+            if node.kind is NodeKind.CLASS:
+                used[node.id].add(ch.id)
+            # コンストラクタなどの呼び出しは、クラスを経ずメソッドに直接結ばれる。
+            elif node.kind is NodeKind.FUNCTION and node.parent in by_id:
+                owner = by_id[node.parent]
+                if owner.kind is NodeKind.CLASS and owner.class_shape is not ClassShape.UNKNOWN:
+                    used[owner.id].add(ch.id)
+
+    priority = {
+        ClassShape.DECLARED_FIELDS: 0,
+        ClassShape.INSTANCE_FIELDS: 1,
+        ClassShape.UNKNOWN: 2,
+        ClassShape.EXCEPTION: 3,
+    }
+    ranked = sorted(used, key=lambda cid: (priority[by_id[cid].class_shape], -len(used[cid]), cid))
     items = [
         Item(
             i,

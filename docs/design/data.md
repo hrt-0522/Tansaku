@@ -16,6 +16,7 @@ meta:
 | id | 地図の中で 1 つだけ。Python では完全修飾名（例：`app.api.create_user`、メソッドは `app.services.OrderService.place`）。モジュールの名前は名前の根（[ADR 0012](../adr/0012-source-roots.md)）から付ける。同じモジュールの名前が別のプロジェクトにもあるときは、そのプロジェクトの全部のモジュールの前に、プロジェクトの場所を付ける（例：`spikes/graph_index/tests.test_cli.test_x`。[ADR 0025](../adr/0025-project-prefix-on-collision.md)）。同じ段で同じ名前を定義し直したときは、2 つ目からの id の後ろに `@L<行>` を付ける（例：`app.make.inner@L21`。[ADR 0036](../adr/0036-redefinition-node-ids.md)） |
 | kind | `module`・`class`・`function`（段 3 の変数は、あとで足す） |
 | name・path・line_start・line_end | 名前と、ファイルと行（どの点にもファイルと行を付ける） |
+| class_shape | Python のクラスで、解決できた親からの継承も含めて、例外（`exception`）、型付き項目の宣言（`declared_fields`）、型付きまたは 2 項目以上の `self` 属性への代入（`instance_fields`）の順に最初に当てはまるもの。その他と旧版は `unknown` |
 | parent | 入れ物の点（モジュール → クラス → メソッド）。無ければ空 |
 
 同じプロジェクトの中でモジュール名が重なるときは、その名前の全ファイルをプロジェクト相対パスで区別する（[ADR 0070](../adr/0070-issue-292-module-collisions.md)）。たとえば `app.py` と `src/app.py` の `run` は `app//app.run` と `src/app//app.run` になる。`from app import run` のようにどちらか決められない import は `unresolved`（理由 `ambiguous_module`）とし、結び先を空にする。
@@ -112,6 +113,6 @@ SELECT c.title, p.n, p.text FROM insight_chapter_pitfalls p JOIN insight_chapter
 ## 7. 地図の鍵と版
 
 - 地図は（リポジトリ・コミット・地図の形の版・アダプターの組）で 1 つ（`MapKey`）。アダプターの組は並びに寄らない
-- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 5（response_model にルートを追加）。版 4 で同じプロジェクトの同名モジュールを区別した。版 3 で入口の宣言と例外を、版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
+- 地図の形の版（`SCHEMA_VERSION`）は、この文書の形か作り方を変えたら上げる。今は 9（[クラスの分類](../adr/0102-domain-data.md)）。版 5 で response_model にルートを追加した。版 4 で同じプロジェクトの同名モジュールを区別した。版 3 で入口の宣言と例外を、版 2 で外のつながりに `target` を足した（[ADR 0038](../adr/0038-entry-io-from-map.md)）。旧版の保存内容はそのまま読める。新たに索引を作るときは版を区別する
 - コミットの欄には、ワークスペースの中身の指紋（読む役が開くファイルの相対パスと中身の sha256）を入れる。リポジトリの欄は出どころにする（手元は元のフォルダの絶対パス、Git は `git:<ホスト>/<パス>`。[ADR 0041](../adr/0041-workspace-copy.md)）。同じ鍵の地図があれば作り直さず使い回す（[ADR 0026](../adr/0026-map-cache-by-content.md)）
 - 残す期間は、置き場の詳細設計で決める
