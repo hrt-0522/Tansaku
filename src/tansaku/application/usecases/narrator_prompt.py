@@ -120,7 +120,7 @@ via が base のものは親クラス（項目を受け継ぐ）、alias のも�
 - questions：読み終えた人が、自分で確かめる問いと答え（2〜3 個。答えはコードから言えるもの）"""
 
 # ADR 0106。旧版の指紋と分割位置の復元専用。生成には使わない。
-SCHEMA8_CHAPTER_RULES = CHAPTER_RULES.replace(
+PRE_ACCESS_CHAPTER_RULES = CHAPTER_RULES.replace(
     "guards が空でも公開と判断しない。登録先ごとの access_evidence を優先し、根拠が足りなければ未確認と書く。",
     "guards が空で、ほかに確かめる処理も無ければ「ログインしなくても使えます」のように書く",
 )

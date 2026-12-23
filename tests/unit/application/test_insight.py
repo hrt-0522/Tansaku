@@ -826,3 +826,24 @@ def test_旧版は選択範囲と対象の鍵をまたがない(
     assert other
     store.put("selected:module", f"{REPO}\0{first}", "unrelated", other)
     assert first not in uc.view(code_map, partial, repo=REPO, read=_read)["modules"]
+
+
+def test_ファイル指紋がない旧地図は同意した本文でだけ以前の役目を照合する(
+    code_map: CodeMap,
+) -> None:
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    old = incremental.inputs(code_map, store, REPO, "model", _read, pre_access=True)
+    module = uc.plan(code_map, uc.MAX_MODULES)[0][0]
+    store.put(
+        "module",
+        REPO + "\0" + module,
+        old.module(module),
+        {"insight": {"module": module, "role": "旧版"}},
+    )
+    shown = uc.view(code_map, store, repo=REPO, model_id="model", read=_read, legacy_full_map=True)
+    assert shown["modules"][module]["previous"]
+    assert shown["progress"]["done"] == 0
+    assert not uc.view(
+        code_map, store, repo=REPO, model_id="other", read=_read, legacy_full_map=True
+    )["modules"]

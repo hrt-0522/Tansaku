@@ -92,6 +92,8 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 
 [ADR 0106](../adr/0106-previous-insights.md) により、保存済み解析の GET では現行の指紋と一致しない解説も、対象と条件を確認できた場合に返す。`insights.previous` は概要またはモジュールに以前の文を含むかを示す。個別には `overview.previous`、`modules[id].previous`、`course.parts[].previous`、章の `ai.previous` が true になる。章の印は各ステップと共通処理の要点にも適用する。未指定は現行扱い。以前の文だけがある場合、`status` は idle、現行の完了件数は 0 のまま。GET は生成を開始しない。
 
+版 2 の保存済み解析にファイル指紋がなくても、送信先ごとに本文同意を確認できれば、保存済みソースから当時の入力を照合する。次回の生成から外れた補助入口も、全件の地図で照合できた章は引き続き読める。[ADR 0108](../adr/0108-legacy-map-insights.md)
+
 ### ステップ 6 の章とパートの進捗
 
 `GET /api/maps/{id}/insights` の `steps` から `id` が `chapters` の要素を読む。[ADR 0077](../adr/0077-chapter-part-progress.md) に従い、従来の項目に `active_chapters` を加える。次は合成データで 2 章を同時に処理したときの応答から、この要素を抜き出した例。

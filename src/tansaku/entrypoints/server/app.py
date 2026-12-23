@@ -106,7 +106,7 @@ class _Loaded:
     lease: object | None = None
     files: dict[str, str] | None = None
     scripts: script_selection.Selection | None = None
-    schema8: bool = False
+    legacy_map: bool = False
 
 
 class MapRequest(BaseModel):
@@ -491,7 +491,7 @@ def create_app(
                 rec.updated_at,
                 hold(work_dir, Path(rec.root)),
                 rec.files,
-                schema8=rec.key.schema_version == 8,
+                legacy_map=rec.key.schema_version in (2, 8),
             )
             with lock:
                 maps[map_id] = loaded
@@ -962,7 +962,7 @@ def create_app(
             model_id=insight_model_id(),
             files=loaded.files,
             reading=reading,
-            schema8=loaded.schema8 and not choice.excluded,
+            legacy_full_map=loaded.legacy_map and not choice.excluded,
             count_chapters=job is not None,
             status=job.get("status") if job else None,
             error=job.get("error") if job else None,

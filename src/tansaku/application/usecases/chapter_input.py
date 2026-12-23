@@ -74,18 +74,16 @@ class ChapterInput:
         return chapter_context.outline(self.rows)
 
     def parts(
-        self, first: dict[str, str], limit: int, *, schema8: bool = False
+        self, first: dict[str, str], limit: int, *, pre_access: bool = False
     ) -> list[dict[str, Any]]:
         targets = asked_steps(self.rows, self.chapter.id, first)
         out: list[dict[str, Any]] = []
 
         def add(asked: list[int]) -> None:
-            pack = self._pack(asked, len(out) + 1)
+            pack = self._pack(asked, len(out) + 1, pre_access=pre_access)
             rules = P.chapter_rules(not out)
-            if schema8:
-                pack.pop("access_evidence", None)
-                if not out:
-                    rules = P.SCHEMA8_CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP
+            if pre_access and not out:
+                rules = P.PRE_ACCESS_CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP
             if not asked or P.fits(rules, pack) or self._compact(pack, rules):
                 out.append(pack)
                 return
@@ -98,7 +96,7 @@ class ChapterInput:
             add(targets[start : start + limit])
         return out
 
-    def _pack(self, asked: list[int], part: int) -> dict[str, Any]:
+    def _pack(self, asked: list[int], part: int, *, pre_access: bool) -> dict[str, Any]:
         chapter = self.chapter
         head = part == 1
         pack: dict[str, Any]
@@ -122,7 +120,7 @@ class ChapterInput:
                 "part": part,
                 "asked": asked,
             }
-        if self.access:
+        if not pre_access and self.access:
             pack["access_evidence"] = self.access
         pack["steps"] = _items(self.rows, asked, self.read, recap=head)
         _add_definitions(pack, self.rows, asked, self.read, self.code_map)

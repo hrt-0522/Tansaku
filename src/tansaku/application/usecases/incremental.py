@@ -59,7 +59,8 @@ def inputs(
     *,
     files: dict[str, str] | None = None,
     force: bool = False,
-    schema8: bool = False,
+    pre_access: bool = False,
+    view_sources: dict[str, str | None] | None = None,
 ) -> Inputs:
     key = repo + "\0generation"
     if force:
@@ -79,7 +80,7 @@ def inputs(
         architect_prompt.OVERVIEW_SCHEMA,
         narrator_prompt.SYSTEM,
         narrator_prompt.BOOK_CACHE_RULES,
-        narrator_prompt.SCHEMA8_CHAPTER_RULES if schema8 else narrator_prompt.CHAPTER_RULES,
+        narrator_prompt.PRE_ACCESS_CHAPTER_RULES if pre_access else narrator_prompt.CHAPTER_RULES,
         narrator_prompt.MORE_RULES,
         narrator_prompt.EXAMPLE_STEP,
         narrator_prompt.book_schema(),
@@ -93,10 +94,10 @@ def inputs(
     targets: dict[str, set[str]] = defaultdict(set)
     for node in code_map.nodes:
         # fingerprint の default=str が使った当時の dataclass 表現を復元する。
-        fact = str(node).rsplit(", class_shape=", 1)[0] + ")" if schema8 else node
+        fact = str(node).rsplit(", class_shape=", 1)[0] + ")" if pre_access else node
         facts[owners[node.id]].append(fact)
     for entry in code_map.entry_points:
-        item = str(entry).rsplit(", route_name=", 1)[0] + ")" if schema8 else entry
+        item = str(entry).rsplit(", route_name=", 1)[0] + ")" if pre_access else entry
         facts[owners.get(entry.node_id, "")].append(item)
     for edge in code_map.edges:
         src, dst = owners.get(edge.src, ""), owners.get(edge.dst or "", "")
@@ -113,7 +114,17 @@ def inputs(
     def source(path: str) -> str | None:
         if files is not None and path in files:
             return files[path]
-        return fingerprint(read(path)) if read is not None else None
+        if read is None:
+            return None
+        if view_sources is None:
+            return fingerprint(read(path))
+        # 閲覧中は現行と旧版で同じ本文指紋を使う。欠落は空のファイルとも区別する。
+        if path not in view_sources:
+            try:
+                view_sources[path] = fingerprint(read(path))
+            except (OSError, KeyError):
+                view_sources[path] = None
+        return view_sources[path]
 
     sources = {n.id: source(n.path) for n in code_map.nodes if n.kind == NodeKind.MODULE}
     scope = fingerprint(

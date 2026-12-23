@@ -671,7 +671,7 @@ def view(
     model_id: str = "",
     files: dict[str, str] | None = None,
     reading: incremental.Reading | None = None,
-    schema8: bool = False,
+    legacy_full_map: bool = False,
     count_chapters: bool = True,
     status: str | None = None,
     error: str | None = None,
@@ -691,7 +691,10 @@ def view(
     dropped = 0
     if consent is not None:
         src = _reader(store, repo, read)
-        inputs = incremental.inputs(code_map, store, repo, model_id, src, files=files)
+        view_sources: dict[str, str | None] = {}
+        inputs = incremental.inputs(
+            code_map, store, repo, model_id, src, files=files, view_sources=view_sources
+        )
         modules, dropped, roles, ov = _saved_overview(code_map, store, repo, planned, inputs, src)
         if ov:
             overview, features = ov["overview"], ov["features"]
@@ -724,9 +727,17 @@ def view(
         shown = reading or incremental.Reading(inputs=inputs)
         old_modules: dict[str, Any] = {}
         old_ov = None
-        if schema8 and files:
+        # 解析版と生成時のアプリ版は別。ファイル指紋がなければ同意済みの保存本文が必要。
+        if legacy_full_map and (files or src is not None):
             old = incremental.inputs(
-                code_map, store, repo, model_id, src, files=files, schema8=True
+                code_map,
+                store,
+                repo,
+                model_id,
+                src,
+                files=files,
+                pre_access=True,
+                view_sources=view_sources,
             )
             old_modules, _, old_roles, old_ov = _saved_overview(
                 code_map, store, repo, planned, old, src
