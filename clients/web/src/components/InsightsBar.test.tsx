@@ -522,3 +522,13 @@ test.each([null, true])("送信可否 %s でも生成前に対象を確認して
   await userEvent.click(screen.getByRole("checkbox"));
   expect(await screen.findByText(/4,631 ステップ/)).toBeInTheDocument();
 });
+
+test("以前の解説を表示中は未生成と案内せず、自動で生成しない", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent: true, previous: true });
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: true, kind: null, last4: null });
+  const start = vi.spyOn(api, "startInsights");
+  render(<Harness />);
+  expect(await screen.findByText(/以前の解説/)).toBeInTheDocument();
+  expect(screen.queryByText(/まだありません/)).not.toBeInTheDocument();
+  expect(start).not.toHaveBeenCalled();
+});

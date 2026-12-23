@@ -250,7 +250,7 @@ function Step1({ mapId, ask, structure, onStructure, next }: Step1Props) {
   const answer = (
     <>
     {ov && (
-      <AiNote title="このリポジトリのあらまし" unverified={ov.unverified}>
+      <AiNote title="このリポジトリのあらまし" previous={ov.previous} unverified={ov.unverified}>
         <p className="small">{ov.purpose}</p>
         <p className="small">
           <strong>読み方：</strong>
@@ -395,7 +395,7 @@ function Step2(p: { mapId: string; module?: string; onModule: (m: string) => voi
           card.data && (
             <>
               {mi && (
-                <AiNote title="このモジュールの役目" unverified={mi.unverified}>
+                <AiNote title="このモジュールの役目" previous={mi.previous} unverified={mi.unverified}>
                   <p className="small">
                     <strong>{mi.role}</strong>
                   </p>

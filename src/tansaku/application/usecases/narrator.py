@@ -33,6 +33,7 @@ from tansaku.application.usecases import (
     architecture,
     chapter_input,
     effects,
+    incremental,
     route_access,
     source_tool,
 )
@@ -166,6 +167,7 @@ def chapter_parts(
     code_map: CodeMap | None = None,
     roles: dict[str, str] | None = None,
     first: dict[str, str] | None = None,
+    schema8: bool = False,
 ) -> list[dict[str, Any]]:
     """章とその続き。1 回の対象数と送信量の両方で分ける（ADR 0062・0076）。"""
     rows = (
@@ -176,7 +178,7 @@ def chapter_parts(
     if first is None:
         first = shared_first(course_) if course_ is not None else {}
     materials = chapter_input.ChapterInput(chapter, rows, read, part_name, code_map, roles)
-    return materials.parts(first, MAX_ASKED)
+    return materials.parts(first, MAX_ASKED, schema8=schema8)
 
 
 def book_pack(
@@ -337,12 +339,17 @@ def _keep(
 def _shown(store: InsightStore, kind: str, key: str, digest: str) -> dict[str, Any] | None:
     """画面に出す文。作り直しが終わるまでは、前に書いた文を出す（Issue #259・#274）。"""
     got = _get(store, kind, key, digest)
-    for old in _OLDER.get(digest, ()):
-        if got is not None:
-            break
-        got = store.get(kind, key, old)
+    if got is not None:
+        return got
+    older = _OLDER.get(digest, ())
+    if isinstance(store, incremental.ChapterStore) and store.reading:
+        legacy = (_LEGACY[digest],) if digest in _LEGACY else ()
+        return store.previous(kind, key, digest, legacy + older)
+    for old in older:
+        if got := store.get(kind, key, old):
+            return got
     # 渡す材料も変わって前の指紋が作れないときも、その章の最後の文を出す（Issue #274）
-    return got if got is not None else store.latest(kind, key)
+    return store.latest(kind, key)
 
 
 async def _ask(
@@ -806,6 +813,15 @@ def _first_sentence(text: str) -> str:
     return head + sep
 
 
+def _same_edition(head: dict[str, Any], other: dict[str, Any]) -> bool:
+    """現行同士、または同じ指示・世代で作った以前の文だけをつなぐ。"""
+    if not head.get("previous"):
+        return not other.get("previous")
+    return bool(other.get("previous")) and all(
+        head.get(k) == other.get(k) for k in ("scoped", "settings")
+    )
+
+
 def _saved_steps(
     chapter: Chapter,
     store: InsightStore,
@@ -819,20 +835,34 @@ def _saved_steps(
     assert chapter.entry is not None
     packs = chapter_parts(chapter, src, scopes, course_=c, code_map=code_map)
     sent = src is not None
-    saved = _shown(
-        store, "chapter", _key(repo, f"chapter:{chapter.entry}"), _digest(packs[0], sent)
-    )
+    current = packs[0]
+    key = _key(repo, f"chapter:{chapter.entry}")
+    saved = _shown(store, "chapter", key, _digest(current, sent))
+    # 認可の根拠で圧縮や分割の位置も変わる。先頭が見つからない場合は旧版の材料で照合する。
+    if (
+        not saved
+        and isinstance(store, incremental.ChapterStore)
+        and store.reading
+        and store.reading.old_context
+    ):
+        packs = chapter_parts(chapter, src, scopes, course_=c, code_map=code_map, schema8=True)
+        saved = store.previous("chapter", key, _digest(packs[0], sent))
     if not saved:
         return None
     # _shown は作り直し中に以前の文も返す。分割位置が変わっても番号を重ねない。
     nodes = {s.order: s.node_id for s in chapter.steps}
 
     def matching(part: dict[str, Any], payload: dict[str, Any]) -> list[dict[str, Any]]:
+        if not _same_edition(saved, payload):
+            return []
         wanted = set(part["asked"])
+        require_id = payload.get("scoped") or payload.get("previous")
         return [
             s
             for s in payload.get("steps", [])
-            if s["step"] in wanted and s.get("node_id", nodes[s["step"]]) == nodes[s["step"]]
+            if s.get("step") in wanted
+            and (not require_id or "node_id" in s)
+            and s.get("node_id", nodes[s["step"]]) == nodes[s["step"]]
         ]
 
     steps = matching(packs[0], saved)
@@ -840,13 +870,16 @@ def _saved_steps(
     unverified = list(saved.get("unverified", []))
     for more in packs[1:]:
         got = _shown(
-            store, "chapter_more", _more_key(repo, chapter.entry, more["part"]), _digest(more, sent)
+            store,
+            "chapter_more",
+            _more_key(repo, chapter.entry, more["part"]),
+            _digest(more, sent),
         )
         if got and (matched := matching(more, got)):
             steps.extend(matched)
             unverified.extend(got.get("unverified", []))
     result = {**saved, "steps": steps, "unverified": list(dict.fromkeys(unverified))}
-    route_access.apply(packs[0], result)
+    route_access.apply(current, result)
     return result
 
 
@@ -858,6 +891,8 @@ def _recaps(
     scopes: ScopeReader | None,
     c: Course,
     code_map: CodeMap | None = None,
+    *,
+    head: dict[str, Any],
 ) -> dict[int, str]:
     """ほかの章で説明したステップに、その章の要点（summary）を付ける（ステップの番号 → 文）。
 
@@ -882,7 +917,7 @@ def _recaps(
             if ref is None or ref.entry is None:
                 return texts[chapter_id]
             saved = _saved_steps(ref, store, repo, src, scopes, c, code_map)
-            if saved:
+            if saved and _same_edition(head, saved):
                 node_of = {x.order: x.node_id for x in ref.steps}
                 for t in saved.get("steps", []):
                     text = t.get("summary") or _first_sentence(t.get("what") or "")
@@ -927,6 +962,8 @@ def attach(
         if not saved:
             return view
         ai: dict[str, Any] = {k: saved.get(k) for k in _BOOK_PARTS[chapter.kind]}
+        if saved.get("previous"):
+            ai["previous"] = True
         if "data" in ai:
             rows = N.data_rows(saved)
             ai["data"] = [rows[cid] for cid in _required_classes(c) if cid in rows]
@@ -945,7 +982,7 @@ def attach(
     if not saved:
         return view
     texts = {s["step"]: s for s in saved.get("steps", [])}
-    recaps = _recaps(chapter, store, repo, src, scopes, c, code_map)
+    recaps = _recaps(chapter, store, repo, src, scopes, c, code_map, head=saved)
     steps = []
     for s in view["steps"]:
         t = texts.get(s["order"])
@@ -959,6 +996,8 @@ def attach(
         k: saved.get(k)
         for k in ("intro", "access", "prerequisites", "flow", "pitfalls", "questions")
     }
+    if saved.get("previous"):
+        ai["previous"] = True
     return {
         **view,
         "steps": steps,

@@ -147,7 +147,7 @@ function Toc({ course, read, onChapter }: { course: Course; read: string[]; onCh
           .map((p) => (
             <div key={p.id} className="course-part">
               <h3>
-                {p.name} {p.named_by === "llm" && <AiDot />}
+                {p.name} {p.named_by === "llm" && <AiDot />} {p.previous && <span className="pill warn">以前の解説</span>}
               </h3>
               {p.summary && <p className="small">{rich(p.summary)}</p>}
               <ul className="course-toc">
@@ -224,6 +224,7 @@ function ChapterPage({ mapId, course, id, read, onRead, onChapter, onOpen }: Pag
       <Status s={ch}>
         {(c) => (
           <>
+            {c.ai?.previous && <p className="small"><span className="pill warn">以前の解説</span> この章の解説は以前の指示で作成されました。</p>}
             <AiTop chapter={c} onChapter={onChapter} />
             {c.kind === "feature" ? (
               <Walk mapId={mapId} chapter={c} no={no} onChapter={onChapter} />
@@ -425,45 +426,38 @@ export function outline(s: CourseStep): { line: number; kind: string; depth: num
 }
 
 function StepBody({ s, no, onChapter }: { s: CourseStep; no: (id: string | null) => string; onChapter: (id: string | undefined) => void }) {
-  if (s.status === "explained")
+  if (s.status === "repeat") return <p className="small muted">前のステップに戻る呼び出しです。</p>;
+  const explanation = s.ai && (
+    <div className="walk-ai">
+      <p className="walk-text">
+        <AiDot /> {rich(s.ai.what ?? s.ai.recap)}
+      </p>
+      {s.ai.why && (
+        <p className="walk-text">
+          <strong className="small">なぜこう書くか</strong> {rich(s.ai.why)}
+        </p>
+      )}
+      {s.ai.tip && (
+        <p className="walk-tip small">
+          <strong>初めての人へ</strong> {rich(s.ai.tip)}
+        </p>
+      )}
+    </div>
+  );
+  if (s.status === "shared" || s.status === "explained") {
+    const shared = s.status === "shared";
     return (
       <div className="walk-recap">
-        {s.ai?.recap && (
-          <p className="walk-text">
-            <AiDot /> {rich(s.ai.recap)}
-          </p>
-        )}
-        <button className="linklike small" onClick={() => onChapter(s.ref ?? undefined)}>
-          {no(s.ref)}で説明済み
+        {explanation}
+        <button className="linklike small" onClick={() => onChapter(shared ? "shared" : s.ref ?? undefined)}>
+          {shared ? `共通の部品：${no("shared")}で説明` : `${no(s.ref)}で説明済み`}
         </button>
       </div>
     );
-  if (s.status === "shared")
-    return (
-      <button className="linklike small" onClick={() => onChapter("shared")}>
-        共通の部品：{no("shared")}で説明
-      </button>
-    );
-  if (s.status === "repeat") return <p className="small muted">前のステップに戻る呼び出しです。</p>;
+  }
   return (
     <div className="walk-body">
-      {s.ai && (
-        <div className="walk-ai">
-          <p className="walk-text">
-            <AiDot /> {rich(s.ai.what)}
-          </p>
-          {s.ai.why && (
-            <p className="walk-text">
-              <strong className="small">なぜこう書くか</strong> {rich(s.ai.why)}
-            </p>
-          )}
-          {s.ai.tip && (
-            <p className="walk-tip small">
-              <strong>初めての人へ</strong> {rich(s.ai.tip)}
-            </p>
-          )}
-        </div>
-      )}
+      {explanation}
       {((s.blocks?.length ?? 0) > 0 || (s.exits?.length ?? 0) > 0) && (
         <ul className="walk-outline small" aria-label="分かれ道と出口">
           {outline(s).map((r) => (
@@ -525,7 +519,7 @@ function Items({
           const p = names.get(i.node_id);
           return (
             <li key={i.node_id}>
-              <strong>{p?.name ?? i.label}</strong> {p?.named_by === "llm" && <AiDot />}
+              <strong>{p?.name ?? i.label}</strong> {p?.named_by === "llm" && <AiDot />} {p?.previous && <span className="pill warn">以前の解説</span>}
               {p?.summary && <p className="small">{rich(p.summary)}</p>}
               <p className="small muted">
                 入口 {i.metrics.entries}・章 {i.metrics.chapters}

@@ -406,6 +406,8 @@ def test_分割章の未確認名を後続の本文と一緒に返す(
 ) -> None:
     from tansaku.adapters.store.memory import MemoryInsightStore
     from tansaku.application.usecases import narrator
+    from tansaku.application.usecases.course import course
+    from tansaku.entrypoints.composition import index
 
     monkeypatch.setattr(narrator, "MAX_ASKED", 1)
     (tmp_path / "demo.py").write_text(
@@ -419,25 +421,36 @@ def test_分割章の未確認名を後続の本文と一緒に返す(
     mid = c.post("/api/maps", json={"source": repo}).json()["id"]
     chapters = c.get(f"/api/maps/{mid}/course").json()["chapters"]
     ch = next(ch for ch in chapters if ch["kind"] == "feature")
+    # 旧形式でも、対象の材料と関数を照合できる文だけを使う（ADR 0106）。
+    graph = index(tmp_path)
+    book = course(graph)
+    head, more = narrator.chapter_parts(
+        book.chapter(ch["id"]), None, None, course_=book, code_map=graph
+    )
     store.set_consent(repo, False)
     store.put(
         "chapter",
         narrator._key(repo, f"chapter:{ch['entry']}"),
-        "old",
+        narrator._digest(head, False),
         {"intro": "入口です。", "steps": [], "unverified": []},
     )
     store.put(
         "chapter_more",
         narrator._more_key(repo, ch["entry"], 2),
-        "old",
+        narrator._digest(more, False),
         {
-            "steps": [{"step": 2, "what": "後続です。", "why": "", "tip": ""}],
+            "steps": [
+                {"step": 2, "node_id": "demo.finish", "what": "後続です。", "why": "", "tip": ""}
+            ],
             "unverified": ["Later"],
         },
     )
     chapter = c.get(f"/api/maps/{mid}/course/{ch['id']}").json()
     assert chapter["steps"][1]["ai"]["what"] == "後続です。"
     assert chapter["ai"]["unverified"] == ["Later"]
+    assert chapter["ai"]["previous"]
+    store.set_consent(repo, True)
+    assert "ai" not in c.get(f"/api/maps/{mid}/course/{ch['id']}").json()
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
@@ -1133,3 +1146,129 @@ def test_除外専用の本文を道具にも渡さず分割章の不足だけ�
     result = c.get(api).json()
     assert result["steps"][5]["done"] == result["steps"][5]["total"] == 3
     assert result["steps"][6]["status"] == "done"
+
+
+def test_旧版の本文ありCodexを再起動後も読むだけで復元する(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    import duckdb
+
+    from tansaku.adapters.llm import codex
+    from tansaku.application.usecases import indexing, narrator, narrator_prompt
+
+    monkeypatch.setattr(indexing, "SCHEMA_VERSION", 8)
+    # 認可の根拠が加わる前の先頭は 8590 バイト。現行は 8697 で圧縮が必要。
+    monkeypatch.setattr(narrator_prompt, "PROMPT_LIMIT", 8650)
+
+    monkeypatch.setattr(narrator, "MAX_ASKED", 6)
+    monkeypatch.setattr(codex, "CodexModel", lambda _: model)
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": False})
+    fixtures = Path(SAMPLE).parent
+    with _client(tmp_path, secrets, model) as c:
+        mid = c.post("/api/maps", json={"source": str(fixtures / "chapter_parts")}).json()["id"]
+        url = f"/api/maps/{mid}"
+        c.put("/api/settings/provider", json={"provider": "codex"})
+        c.put(url + "/insights/consent", json={"provider": "codex", "allow": True})
+    # 1d0af3aa の FakeArchitect で作った行。環境ごとに違うリポジトリの鍵だけを置換する。
+    rows = json.loads((fixtures / "insights-1d0af3aa.json").read_text())
+    db = str(tmp_path / "maps.duckdb")
+    with duckdb.connect(db) as con:
+        ((repo,),) = con.execute("SELECT repo FROM sources").fetchall()
+        con.execute("UPDATE entry_points SET route_name = NULL")
+        con.executemany(
+            "INSERT INTO insights VALUES (?, ?, ?, ?)",
+            [
+                (kind, "codex:" + repo + "\0" + name, digest, json.dumps(payload))
+                for kind, name, digest, payload in rows
+            ],
+        )
+        before = con.execute("SELECT * FROM insights ORDER BY kind,key").fetchall()
+    for _ in range(2):
+        with _client(tmp_path, secrets, model) as c:
+            c.put("/api/settings/provider", json={"provider": "codex"})
+            body = c.get(url + "/insights").json()
+            assert body["progress"]["done"] == body["chapters"]["done"] == 0
+            assert body["overview"]["previous"] and body["modules"]["main"]["previous"]
+            assert c.get(url + "/course/intro").json()["ai"]["previous"]
+            chapter = c.get(url + "/course/f2").json()
+            assert chapter["ai"]["previous"] and "誰でも" not in chapter["ai"]["access"]
+            assert len(chapter["steps"]) == 18 and all(s["ai"]["what"] for s in chapter["steps"])
+            c.put("/api/settings/provider", json={"provider": "claude"})
+            assert not c.get(url + "/course/f2").json().get("ai")
+    assert model.calls == 0
+    with duckdb.connect(db) as con:
+        assert before == con.execute("SELECT * FROM insights ORDER BY kind,key").fetchall()
+        # 先頭の番号が同じでも、関数が異なる、または分からない文は結び付けない。
+        head = next(
+            payload
+            for kind, name, _, payload in rows
+            if kind == "chapter" and name.endswith("long_route")
+        )
+        head["steps"][0]["node_id"] = "main.short_route"
+        del head["steps"][1]["node_id"]
+        con.execute(
+            "UPDATE insights SET payload=? WHERE kind='chapter' AND ends_with(key,'long_route')",
+            [json.dumps(head)],
+        )
+        con.execute("DELETE FROM insights WHERE kind='chapter_more' AND ends_with(key,'#2')")
+        con.execute(
+            "UPDATE insights SET payload=?, digest='unknown' WHERE ends_with(key,'short_route')",
+            [json.dumps({"intro": "別の版の処理です。", "steps": []})],
+        )
+    with _client(tmp_path, secrets, model) as c:
+        c.put("/api/settings/provider", json={"provider": "codex"})
+        assert "ai" not in c.get(url + "/course/f1").json()
+        steps = c.get(url + "/course/f2").json()["steps"]
+        assert [s["order"] for s in steps if not s.get("ai")] == [1, 2, *range(7, 13)]
+        c.put(url + "/insights/consent", json={"provider": "codex", "allow": False})
+        assert not c.get(url + "/insights").json()["modules"]
+        assert "ai" not in c.get(url + "/course/f2").json()
+    assert model.calls == 0
+
+
+def test_指示更新後の共通処理と世代を分ける(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import duckdb
+
+    from tansaku.application.usecases import narrator_prompt
+
+    with _client(tmp_path, secrets, model) as c:
+        mid = c.post("/api/maps", json={"source": SAMPLE}).json()["id"]
+        url = f"/api/maps/{mid}"
+        c.put(url + "/insights/consent", json={"allow": True})
+        _wait(c)
+        course_url = url + "/course"
+        chapters = [
+            course_url + "/" + ch["id"]
+            for ch in c.get(course_url).json()["chapters"]
+            if ch["kind"] == "feature"
+        ]
+        before = [c.get(path).json()["steps"] for path in chapters]
+        assert any(s.get("ai", {}).get("recap") for steps in before for s in steps)
+    count = model.calls
+    monkeypatch.setattr(narrator_prompt, "SYSTEM", "別の指示")
+    with _client(tmp_path, secrets, model) as c:
+        for path, expected in zip(chapters, before, strict=True):
+            chapter = c.get(path).json()
+            assert chapter["ai"]["previous"]
+            assert chapter["steps"] == expected
+        assert model.calls == count
+    with duckdb.connect(str(tmp_path / "maps.duckdb")) as con:
+        ((repo,),) = con.execute("SELECT repo FROM sources").fetchall()
+        con.execute(
+            "INSERT INTO insights VALUES ('generation', ?, 'v1', ?)",
+            [repo + "\0generation", '{"id":"other"}'],
+        )
+    with _client(tmp_path, secrets, model) as c:
+        assert not c.get(url + "/insights").json()["modules"]
+        assert all("ai" not in c.get(path).json() for path in chapters)
+        assert model.calls == count

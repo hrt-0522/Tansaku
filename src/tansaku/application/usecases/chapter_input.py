@@ -73,13 +73,19 @@ class ChapterInput:
     def outline(self) -> dict[str, Any]:
         return chapter_context.outline(self.rows)
 
-    def parts(self, first: dict[str, str], limit: int) -> list[dict[str, Any]]:
+    def parts(
+        self, first: dict[str, str], limit: int, *, schema8: bool = False
+    ) -> list[dict[str, Any]]:
         targets = asked_steps(self.rows, self.chapter.id, first)
         out: list[dict[str, Any]] = []
 
         def add(asked: list[int]) -> None:
             pack = self._pack(asked, len(out) + 1)
             rules = P.chapter_rules(not out)
+            if schema8:
+                pack.pop("access_evidence", None)
+                if not out:
+                    rules = P.SCHEMA8_CHAPTER_RULES + "\n\n" + P.EXAMPLE_STEP
             if not asked or P.fits(rules, pack) or self._compact(pack, rules):
                 out.append(pack)
                 return
