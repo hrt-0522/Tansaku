@@ -1012,15 +1012,13 @@ def test_補助入口を外して戻しても保存した章を再送しない(
     c = _client(tmp_path, secrets, model)
     url = "/api/maps/" + c.post("/api/maps", json={"source": str(root)}).json()["id"]
     api = url + "/insights"
-    c.put(api + "/consent", json={"allow": True})
-    _wait(c)
-    assert not tasks
     assert c.post(api).status_code == 409
     choice = c.get(api).json()["scripts"]
-    assert choice["pending"] and len(choice["items"]) == 1
+    assert not choice["pending"] and len(choice["items"]) == 1
     script = choice["items"][0]["id"]
+    assert choice["excluded"] == [script] and choice["chapters"] == 1
     full = c.get(url + "/course").json()
-    assert choice["chapters"] == 2
+    assert len([ch for ch in full["chapters"] if ch["kind"] == "feature"]) == 2
     path = "scripts/build_docs_data.py"
     place = {"file": path, "scope": "", "offset": 1, "digest": "a" * 64}
     for key, value in [
@@ -1034,7 +1032,15 @@ def test_補助入口を外して戻しても保存した章を再送しない(
 
     def choose(excluded: list[str]) -> dict[str, Any]:
         tasks.clear()
-        assert c.put(api + "/scripts", json={"excluded": excluded}).status_code == 200
+        body = {"excluded": excluded}
+        assert c.put(api + "/scripts?preview=true", json=body).is_success
+        saved = c.put(api + "/scripts", json=body).json()
+        _wait(c)
+        assert not tasks
+        if saved["consent"] is None:
+            assert c.put(api + "/consent", json={"allow": True}).is_success
+        else:
+            assert c.post(api).is_success
         _wait(c)
         result: dict[str, Any] = c.get(api).json()
         assert result["status"] == "done"
@@ -1052,14 +1058,15 @@ def test_補助入口を外して戻しても保存した章を再送しない(
     assert less["generation"] == {"generated": 2, "reused": 2}
     for ch in full["chapters"]:
         if ch["kind"] == "feature":
-            assert c.get(url + "/course/" + ch["id"]).json()["title"] == ch["title"]
+            view = c.get(url + "/course/" + ch["id"]).json()
+            assert view["title"] == ch["title"] and view["ai"]["intro"]
     c = _client(tmp_path, secrets, model)
     tasks.clear()
     c.post("/api/maps", json={"source": str(root)})
     _wait(c)
     assert not tasks
     saved = c.get(api).json()["scripts"]
-    assert saved["pending"] and saved["excluded"] == [script]
+    assert not saved["pending"] and saved["excluded"] == [script]
     assert choose([script])["generation"] == {"generated": 0, "reused": 4}
     assert choose([])["generation"] == {"generated": 0, "reused": 6}
     assert not tasks
@@ -1079,13 +1086,16 @@ def test_資料のない補助入口だけでも保留して戻せる(
     (item,) = c.get(api).json()["scripts"]["items"]
     body = {"excluded": [item["id"]]}
     assert c.put(api + "/scripts?preview=true", json=body).json()["steps"] == 0
-    assert c.get(api).json()["scripts"]["pending"]
+    assert c.get(api).json()["scripts"]["empty"]
     assert c.put(api + "/scripts", json=body).json()["scripts"]["empty"]
     c.put(api + "/consent", json={"allow": False})
     _wait(c)
     assert model.calls == 0
     assert c.post(api + "?force=true").status_code == 409
     assert c.put(api + "/scripts", json={"excluded": []}).is_success
+    _wait(c)
+    assert model.calls == 0
+    assert c.post(api).is_success
     _wait(c)
     assert c.get(api).json()["chapters"] == {"done": 2, "total": 2}
 
@@ -1132,7 +1142,7 @@ def test_除外専用の本文を道具にも渡さず分割章の不足だけ�
     api = url + "/insights"
     (item,) = c.get(api).json()["scripts"]["items"]
     assert c.put(api + "/scripts", json={"excluded": ["product"]}).status_code == 409
-    assert c.put(api + "/scripts", json={"excluded": [item["id"]]}).is_success
+    assert c.get(api).json()["scripts"]["excluded"] == [item["id"]]
     assert not sent
     c.put(api + "/consent", json={"allow": True})
     _wait(c)
@@ -1271,4 +1281,138 @@ def test_指示更新後の共通処理と世代を分ける(
     with _client(tmp_path, secrets, model) as c:
         assert not c.get(url + "/insights").json()["modules"]
         assert all("ai" not in c.get(path).json() for path in chapters)
+        assert model.calls == count
+
+
+def test_旧版の全件を読みながら次の生成だけ補助入口を外す(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    import duckdb
+
+    from tansaku.adapters.llm import codex
+    from tansaku.application.usecases import indexing
+
+    monkeypatch.setattr(indexing, "SCHEMA_VERSION", 8)
+    monkeypatch.setattr(codex, "CodexModel", lambda _: model)
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": True})
+    root = tmp_path / "sample"
+    (root / "scripts").mkdir(parents=True)
+    (root / "product.py").write_text(
+        "def run():\n    return 1\n\nif __name__ == '__main__':\n    run()\n"
+    )
+    (root / "scripts/build_docs.py").write_text(
+        "def docs():\n    return 'DOCS_ONLY'\n\nif __name__ == '__main__':\n    docs()\n"
+    )
+    with _client(tmp_path, secrets, model) as c:
+        mid = c.post("/api/maps", json={"source": str(root)}).json()["id"]
+        c.put("/api/settings/provider", json={"provider": "codex"})
+    # 1d0af3aa の本文ありの偽 Codex が生成した全件の保存行。
+    rows = json.loads((Path(SAMPLE).parent / "scripts-1d0af3aa.json").read_text())
+    db = str(tmp_path / "maps.duckdb")
+    with duckdb.connect(db) as con:
+        ((repo,),) = con.execute("SELECT repo FROM sources").fetchall()
+        key = "codex:" + repo
+        con.execute("INSERT INTO source_consent VALUES (?,true)", [key])
+        con.executemany(
+            "INSERT INTO insights VALUES (?,?,?,?)",
+            [
+                (kind, key + "\0" + name, digest, json.dumps(payload))
+                for kind, name, digest, payload in rows
+            ],
+        )
+    with duckdb.connect(db) as con:
+        before = con.execute("SELECT * FROM insights ORDER BY kind, key").fetchall()
+    url = f"/api/maps/{mid}"
+    api = url + "/insights"
+    for _ in range(2):
+        with _client(tmp_path, secrets, model) as c:
+            data = c.get(api).json()
+            assert data["scripts"]["excluded"] == ["scripts.build_docs"]
+            assert data["chapters"] == {"done": 0, "total": 2}
+            assert data["progress"] == {"done": 0, "total": 2}
+            assert (
+                data["overview"]["previous"] and data["modules"]["scripts.build_docs"]["previous"]
+            )
+            assert c.get(url + "/course/intro").json()["ai"]["previous"]
+            chapters = [
+                ch for ch in c.get(url + "/course").json()["chapters"] if ch["kind"] == "feature"
+            ]
+            assert len(chapters) == 2
+            for ch in chapters:
+                view = c.get(url + "/course/" + ch["id"]).json()
+                assert view["ai"]["previous"] and all(s["ai"]["what"] for s in view["steps"])
+            assert c.post(api).status_code == 409
+            _wait(c)
+            assert model.calls == 0
+    with duckdb.connect(db) as con:
+        assert con.execute("SELECT * FROM insights ORDER BY kind, key").fetchall() == before
+    with _client(tmp_path, secrets, model) as c:
+        assert c.post(api + "?provider=codex&force=true").is_success
+        _wait(c)
+        assert c.get(api).json()["chapters"] == {"done": 2, "total": 2}
+        assert c.get(url + "/course/f2").json()["ai"]["previous"]
+        assert not c.get(url + "/course/f1").json()["ai"].get("previous")
+
+
+def test_v1で全件を含めても再取り込みで増えた補助入口は除外する(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    from tansaku.adapters.store.insight_duckdb import DuckDbInsightStore
+
+    root = tmp_path / "repo"
+    scripts = root / "scripts"
+    scripts.mkdir(parents=True)
+    source = "def run(): return 1\nif __name__ == '__main__': run()\n"
+    (scripts / "old.py").write_text(source)
+    with _client(tmp_path, secrets, model) as c:
+        mid = c.post("/api/maps", json={"source": str(root)}).json()["id"]
+    store = DuckDbInsightStore(tmp_path / "maps.duckdb")
+    store.put("scripts", str(root) + "\0scripts", "v1", {"excluded": []})
+    store.set_consent(str(root), True)
+    api = f"/api/maps/{mid}/insights"
+    with _client(tmp_path, secrets, model) as c:
+        assert c.get(api).json()["scripts"]["excluded"] == []
+        (scripts / "new.py").write_text(source)
+        assert c.post("/api/maps", json={"source": str(root)}).is_success
+        _wait(c)
+        assert c.get(api).json()["scripts"]["excluded"] == ["scripts.new"]
+    with _client(tmp_path, secrets, model) as c:
+        assert c.get(api).json()["scripts"]["excluded"] == ["scripts.new"]
+        assert model.calls == 0
+
+
+def test_部分生成で含めた章も次回の対象から外した後に読める(
+    tmp_path: Path, secrets: MemoryCredentialStore, model: FakeArchitect
+) -> None:
+    root = tmp_path / "repo"
+    (root / "tools").mkdir(parents=True)
+    for name in ["tools/a", "tools/b", "product"]:
+        (root / (name + ".py")).write_text(
+            "def run(): return 1\nif __name__ == '__main__': run()\n"
+        )
+    with _client(tmp_path, secrets, model) as c:
+        url = "/api/maps/" + c.post("/api/maps", json={"source": str(root)}).json()["id"]
+        api = url + "/insights"
+        assert c.put(api + "/scripts", json={"excluded": ["tools.b"]}).is_success
+        assert c.put(api + "/consent", json={"allow": True}).is_success
+        _wait(c)
+        chapter = next(
+            ch for ch in c.get(url + "/course").json()["chapters"] if ch["entry"] == "tools.a"
+        )
+        path = url + "/course/" + chapter["id"]
+        original = c.get(path).json()
+        assert original["ai"]
+        count = model.calls
+        assert c.put(api + "/scripts", json={"excluded": ["tools.a", "tools.b"]}).is_success
+        _wait(c)
+    with _client(tmp_path, secrets, model) as c:
+        assert c.get(path).json()["ai"] == original["ai"]
+        body = c.get(api).json()
+        assert body["overview"] and body["modules"]["tools.a"]
+        assert body["status"] == "idle" and body["scripts"]["chapters"] == 1
         assert model.calls == count

@@ -193,8 +193,8 @@ export function InsightsBar(props: BarProps) {
   const bar = <GenerationBar {...props} />;
   if (!d?.scripts || d.status === "running") return bar;
   return (
-    <ScriptSelection key={JSON.stringify([props.mapId, d.provider, d.scripts.pending, d.scripts.excluded])}
-      mapId={props.mapId} data={d} scope={d.scripts} onSave={props.state.set}>
+    <ScriptSelection key={JSON.stringify([props.mapId, d.provider, d.scripts.excluded])}
+      mapId={props.mapId} provider={d.provider ?? "claude"} scope={d.scripts} onSave={props.state.set}>
       {bar}
     </ScriptSelection>
   );
@@ -210,7 +210,7 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [noKey, setNoKey] = useState(false);
-  const idle = d && d.consent !== null && d.status === "idle" && (!d.overview || d.previous);
+  const idle = d && d.consent !== null && d.status === "idle" && (!d.overview || d.previous || !!d.scripts);
   useEffect(() => {
     if (!idle) return;
     api.llm().then(
@@ -268,7 +268,7 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
           <ul>
             <li>名前とつながりだけ（おすすめ）：送るのはモジュール名・関数名・つながりだけです。ソースの本文は送りません。</li>
             <li>コードの中身も読ませる：説明がくわしくなります。ソースが {destination} に送られます。</li>
-            <li>{d.scripts ? "次回も生成対象を確認してから作ります。" : "一度決めると、次からは開くたびに裏で作ります。"}</li>
+            <li>{d.scripts ? "次回も生成ボタンを押すまで送信しません。" : "一度決めると、次からは開くたびに裏で作ります。"}</li>
           </ul>
         </details>
         {err && <p className="error small">{err}</p>}
@@ -359,7 +359,7 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
           </>
         ) : (
           <>
-            {!d.previous && <span>AI の解説はまだありません。</span>}
+            {!d.previous && <span>{d.scripts ? "選択した範囲で解説を作れます。" : "AI の解説はまだありません。"}</span>}
             <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
               {d.previous ? "今の指示で作る" : "作る"}
             </button>

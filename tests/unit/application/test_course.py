@@ -505,3 +505,30 @@ def test_補助入口を外しても登録経路と認可の根拠を保つ(tmp_
         assert access and scope in access
         assert access == evidence(original, entry, read)
         assert evidence(selected, entry, None) == evidence(original, entry, None)
+
+
+def test_補助入口は明示したものだけ含め新しい候補と他のリポジトリは除外する() -> None:
+    from tansaku.adapters.store.memory import MemoryInsightStore
+
+    store = MemoryInsightStore()
+    load = script_selection.Selection.load
+
+    def graph(*names: str) -> CodeMap:
+        m = CodeMap()
+        for name in names:
+            m.nodes.extend([mod(name), fn(name + ".run")])
+            m.edges.append(call(name, name + ".run", 1))
+            m.entry_points.append(EntryPoint(name, "script", "main"))
+        return m
+
+    original = graph("scripts.a", "tools.b", "product")
+    assert load(original, store, "r").excluded == {"scripts.a", "tools.b"}
+    store.put("scripts", "r\0scripts", "v1", {"excluded": []})
+    all_scripts = load(original, store, "r")
+    assert not all_scripts.excluded
+    all_scripts.save(store, "r")
+    changed = graph("scripts.a", "tools.b", "scripts.new", "product")
+    assert load(changed, store, "r").excluded == {"scripts.new"}
+    assert load(changed, store, "other").excluded == {"scripts.a", "tools.b", "scripts.new"}
+    store.put("scripts", "other\0scripts", "v1", {"excluded": ["tools.b"]})
+    assert load(original, store, "other").excluded == {"tools.b"}

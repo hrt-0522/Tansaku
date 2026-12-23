@@ -53,4 +53,6 @@ uv run tansaku serve
 
 コードの送信には送信先ごとの同意が必要です。送る内容を確認し、外部に共有できる範囲で使ってください。
 
+補助スクリプトの入口は、初期設定では解説の生成から外れます。「詳細設定」で必要な入口を選んで保存できます。保存だけでは生成は始まりません。対象から外した章も、保存済みの解説は引き続き読めます。
+
 [文書の目次](docs/README.md) · [Web の開発手順](docs/design/clients/web.md) · [開発の約束](docs/development/contributing.md) · [MIT ライセンス](LICENSE)
