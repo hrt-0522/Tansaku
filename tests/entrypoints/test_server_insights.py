@@ -1,8 +1,10 @@
 """解説の API（ADR 0044）：許可を一度決めると裏で作り、状態と中身を返す。"""
 
+import json
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -30,8 +32,6 @@ class FakeArchitect:
         schema: dict[str, Any],
         max_turns: int,
     ) -> dict[str, Any]:
-        import json
-
         from tansaku.application.usecases.insight import TASK_MARK
 
         self.calls += 1
@@ -462,7 +462,6 @@ def test_並行する章のパート進捗と中断後の再開(
     platform: str,
 ) -> None:
     import asyncio
-    import json
     import threading
     from types import SimpleNamespace
 
@@ -584,8 +583,6 @@ def test_分割章の検証失敗後に再起動して不足分だけを解説�
     monkeypatch: pytest.MonkeyPatch,
     invalid: dict[str, Any],
 ) -> None:
-    import json
-
     from tansaku.application.usecases import narrator
     from tansaku.application.usecases.insight import TASK_MARK
 
@@ -671,10 +668,6 @@ def test_空の章パートは再起動後も不足分として扱う(
     part: int,
     cached: bool,
 ) -> None:
-    import json
-
-    import duckdb
-
     from tansaku.application.usecases import narrator
     from tansaku.application.usecases.insight import TASK_MARK
 
@@ -835,7 +828,6 @@ def test_章のAI再試行待ちをメモリの初期上限と区別する(
     monkeypatch: pytest.MonkeyPatch, secrets: MemoryCredentialStore
 ) -> None:
     import asyncio
-    import json
     import threading
 
     from tansaku.adapters import memory_pressure
@@ -926,8 +918,6 @@ def test_再起動後にモデルが違えば前の解説を完了扱いにし�
 def test_最終照合の失敗後も分割章を再利用し保存まで完了する(
     tmp_path: Path, secrets: MemoryCredentialStore, monkeypatch: pytest.MonkeyPatch, fail_at: str
 ) -> None:
-    import json
-
     from tansaku.application.usecases import effects, narrator
     from tansaku.application.usecases.insight import TASK_MARK
 
@@ -990,8 +980,6 @@ def test_最終照合の失敗後も分割章を再利用し保存まで完了�
 def test_補助入口を外して戻しても保存した章を再送しない(
     tmp_path: Path, secrets: MemoryCredentialStore
 ) -> None:
-    import json
-
     from tansaku.application.usecases.insight import TASK_MARK
 
     tasks: list[dict[str, Any]] = []
@@ -1103,7 +1091,6 @@ def test_資料のない補助入口だけでも保留して戻せる(
 def test_除外専用の本文を道具にも渡さず分割章の不足だけ再開(
     tmp_path: Path, secrets: MemoryCredentialStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import json
     import shutil
 
     from tansaku.application.usecases import narrator
@@ -1158,16 +1145,22 @@ def test_除外専用の本文を道具にも渡さず分割章の不足だけ�
     assert result["steps"][6]["status"] == "done"
 
 
+def _insert_insights(con: duckdb.DuckDBPyConnection, key: str, rows: list[list[Any]]) -> None:
+    con.executemany(
+        "INSERT INTO insights VALUES (?,?,?,?)",
+        [
+            (kind, key + "\0" + name, digest, json.dumps(payload))
+            for kind, name, digest, payload in rows
+        ],
+    )
+
+
 def test_旧版の本文ありCodexを再起動後も読むだけで復元する(
     tmp_path: Path,
     secrets: MemoryCredentialStore,
     model: FakeArchitect,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
-
-    import duckdb
-
     from tansaku.adapters.llm import codex
     from tansaku.application.usecases import indexing, narrator, narrator_prompt
 
@@ -1190,13 +1183,7 @@ def test_旧版の本文ありCodexを再起動後も読むだけで復元する
     with duckdb.connect(db) as con:
         ((repo,),) = con.execute("SELECT repo FROM sources").fetchall()
         con.execute("UPDATE entry_points SET route_name = NULL")
-        con.executemany(
-            "INSERT INTO insights VALUES (?, ?, ?, ?)",
-            [
-                (kind, "codex:" + repo + "\0" + name, digest, json.dumps(payload))
-                for kind, name, digest, payload in rows
-            ],
-        )
+        _insert_insights(con, "codex:" + repo, rows)
         before = con.execute("SELECT * FROM insights ORDER BY kind,key").fetchall()
     for _ in range(2):
         with _client(tmp_path, secrets, model) as c:
@@ -1247,8 +1234,6 @@ def test_指示更新後の共通処理と世代を分ける(
     model: FakeArchitect,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import duckdb
-
     from tansaku.application.usecases import narrator_prompt
 
     with _client(tmp_path, secrets, model) as c:
@@ -1290,10 +1275,6 @@ def test_旧版の全件を読みながら次の生成だけ補助入口を外�
     model: FakeArchitect,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
-
-    import duckdb
-
     from tansaku.adapters.llm import codex
     from tansaku.application.usecases import indexing
 
@@ -1318,13 +1299,7 @@ def test_旧版の全件を読みながら次の生成だけ補助入口を外�
         ((repo,),) = con.execute("SELECT repo FROM sources").fetchall()
         key = "codex:" + repo
         con.execute("INSERT INTO source_consent VALUES (?,true)", [key])
-        con.executemany(
-            "INSERT INTO insights VALUES (?,?,?,?)",
-            [
-                (kind, key + "\0" + name, digest, json.dumps(payload))
-                for kind, name, digest, payload in rows
-            ],
-        )
+        _insert_insights(con, key, rows)
     with duckdb.connect(db) as con:
         before = con.execute("SELECT * FROM insights ORDER BY kind, key").fetchall()
     url = f"/api/maps/{mid}"
@@ -1415,4 +1390,211 @@ def test_部分生成で含めた章も次回の対象から外した後に読�
         body = c.get(api).json()
         assert body["overview"] and body["modules"]["tools.a"]
         assert body["status"] == "idle" and body["scripts"]["chapters"] == 1
+        assert model.calls == count
+
+
+@pytest.fixture
+def schema2(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[str, str, Path]:
+    from tansaku.adapters.llm import codex
+    from tansaku.application.usecases import indexing, narrator, narrator_prompt
+
+    monkeypatch.setattr(indexing, "SCHEMA_VERSION", 2)
+    monkeypatch.setattr(narrator, "MAX_ASKED", 6)
+    # 旧版でも先頭を圧縮し、全体を 5 パートに分ける。
+    monkeypatch.setattr(narrator_prompt, "PROMPT_LIMIT", 8200)
+    monkeypatch.setattr(codex, "CodexModel", lambda _: model)
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": False})
+    fixtures = Path(SAMPLE).parent
+    root = tmp_path / "sample"
+    (root / "scripts").mkdir(parents=True)
+    src = (fixtures / "chapter_parts/main.py").read_text()
+    (root / "main.py").write_text(
+        src.rstrip().removesuffix("return 1")
+        + "f0()\n    return Order()\n\n\nclass Order:\n    pass\n"
+    )
+    (root / "scripts/build_docs.py").write_text(
+        "def docs(): return 'DOCS'\nif __name__ == '__main__': docs()\n"
+    )
+    with _client(tmp_path, secrets, model) as c:
+        mid = c.post("/api/maps", json={"source": str(root)}).json()["id"]
+        c.put("/api/settings/provider", json={"provider": "codex"})
+    url = f"/api/maps/{mid}"
+    db = str(tmp_path / "maps.duckdb")
+    rows = json.loads((fixtures / "insights-schema2.json").read_text())
+    with duckdb.connect(db) as con:
+        ((repo, saved_root, version),) = con.execute(
+            "SELECT repo,root,schema_version FROM sources"
+        ).fetchall()
+        assert version == 2
+        con.execute("DELETE FROM readings")
+        con.execute("UPDATE entry_points SET route_name = NULL")
+        key = "codex:" + repo
+        con.execute("INSERT INTO source_consent VALUES (?,true)", [key])
+        _insert_insights(con, key, rows)
+    (root / "main.py").write_text("# 元の作業場所はもう違う\n")
+    return url, key, Path(saved_root) / "main.py"
+
+
+def test_版2の保存本文から旧解説を照合して全章を読み戻す(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    schema2: tuple[str, str, Path],
+) -> None:
+    url, _, _ = schema2
+
+    def snapshot() -> list[list[tuple[Any, ...]]]:
+        tables = (
+            "maps",
+            "sources",
+            "readings",
+            "nodes",
+            "edges",
+            "entry_points",
+            "insights",
+            "source_consent",
+        )
+        with duckdb.connect(str(tmp_path / "maps.duckdb")) as con:
+            return [
+                con.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall() for table in tables
+            ]
+
+    before = snapshot()
+    for _ in range(2):
+        with _client(tmp_path, secrets, model) as c:
+            data = c.get(url + "/insights").json()
+            assert data["scripts"]["excluded"] == ["scripts.build_docs"]
+            assert data["progress"] == {"done": 0, "total": 2}
+            assert data["chapters"] == {"done": 0, "total": 3}
+            assert data["overview"]["previous"]
+            assert set(data["modules"]) == {"main", "scripts.build_docs"}
+            assert all(m["previous"] for m in data["modules"].values())
+            for chapter, field in [
+                ("intro", "product"),
+                ("architecture", "design"),
+                ("data", "data"),
+            ]:
+                ai = c.get(url + "/course/" + chapter).json()["ai"]
+                assert ai["previous"] and ai[field]
+            chapters = [
+                ch for ch in c.get(url + "/course").json()["chapters"] if ch["kind"] == "feature"
+            ]
+            assert len(chapters) == 3
+            for ch in chapters:
+                view = c.get(url + "/course/" + ch["id"]).json()
+                assert view["ai"]["previous"]
+                assert all(s["ai"].get("what") or s["ai"].get("recap") for s in view["steps"])
+                if ch["entry"] == "main.long_route":
+                    assert "誰でも" not in view["ai"]["access"]
+                    assert len(view["steps"]) == 18 and view["steps"][1]["ai"]["recap"]
+    assert model.calls == 0
+    assert before == snapshot()
+
+
+def test_版2の続きは欠落と関数違いを除き現在の認可を適用する(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    schema2: tuple[str, str, Path],
+) -> None:
+    url, _, _ = schema2
+    with duckdb.connect(str(tmp_path / "maps.duckdb")) as con:
+        # 続きの一部が壊れても、その後のパートや他章の要点は独立に照合する。
+        ((payload,),) = con.execute(
+            "SELECT payload FROM insights WHERE ends_with(key,'#4')"
+        ).fetchall()
+        more = json.loads(payload)
+        more["steps"][0]["node_id"] = "main.short_route"
+        del more["steps"][1]["node_id"]
+        more["steps"][2]["what"] = "誰でも使えます。"
+        con.execute("UPDATE insights SET payload=? WHERE ends_with(key,'#4')", [json.dumps(more)])
+        con.execute("DELETE FROM insights WHERE ends_with(key,'#2')")
+    with _client(tmp_path, secrets, model) as c:
+        steps = c.get(url + "/course/f2").json()["steps"]
+        assert [s["order"] for s in steps if not s.get("ai")] == [3, 4, 8, 9]
+        assert "誰でも" not in str(steps)
+    assert model.calls == 0
+
+
+def test_版2の送信先と世代と本文同意を照合する(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    schema2: tuple[str, str, Path],
+) -> None:
+    url, key, _ = schema2
+    db = str(tmp_path / "maps.duckdb")
+    # 同じ本文同意でも Claude の保存枠に Codex の行を出さない。
+    with duckdb.connect(db) as con:
+        con.execute("INSERT INTO source_consent VALUES (?,true)", [key.removeprefix("codex:")])
+    with _client(tmp_path, secrets, model) as c:
+        c.put("/api/settings/provider", json={"provider": "claude"})
+        assert "ai" not in c.get(url + "/course/f2").json()
+        c.put("/api/settings/provider", json={"provider": "codex"})
+    with duckdb.connect(db) as con:
+        con.execute(
+            "INSERT INTO insights VALUES ('generation', ?, 'v1', ?)",
+            [key + "\0generation", '{"id":"next"}'],
+        )
+    with _client(tmp_path, secrets, model) as c:
+        assert not c.get(url + "/insights").json()["modules"]
+        assert "ai" not in c.get(url + "/course/f2").json()
+    with duckdb.connect(db) as con:
+        con.execute("DELETE FROM insights WHERE kind='generation'")
+        con.execute("UPDATE source_consent SET allow=false")
+    with _client(tmp_path, secrets, model) as c:
+        assert not c.get(url + "/insights").json()["modules"]
+        assert "ai" not in c.get(url + "/course/f2").json()
+    assert model.calls == 0
+
+
+def test_版2の保存本文が変わったり欠けたりしたら結び付けない(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    schema2: tuple[str, str, Path],
+) -> None:
+    url, _, source = schema2
+    source.chmod(0o600)
+    source.parent.chmod(0o700)
+    source.write_text(source.read_text() + "# 変更\n")
+    for missing in (False, True):
+        if missing:
+            source.unlink()
+        with _client(tmp_path, secrets, model) as c:
+            changed = c.get(url + "/insights").json()
+            assert changed["overview"] is None and "main" not in changed["modules"]
+            assert "ai" not in c.get(url + "/course/f2").json()
+    assert model.calls == 0
+
+
+def test_版2で生成を指示したら旧解説を再利用せず次回は現行だけを再利用する(
+    tmp_path: Path,
+    secrets: MemoryCredentialStore,
+    model: FakeArchitect,
+    schema2: tuple[str, str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tansaku.adapters.llm import codex
+
+    url, _, _ = schema2
+    api = url + "/insights"
+    monkeypatch.setattr(codex, "status", lambda _: {"provider": "codex", "configured": True})
+    with _client(tmp_path, secrets, model) as c:
+        assert c.post(api + "?provider=codex").is_success
+        _wait(c)
+        current = c.get(api).json()
+        assert current["chapters"] == {"done": 3, "total": 3}
+        assert current["generation"] == {"generated": model.calls, "reused": 0}
+        assert not c.get(url + "/course/f2").json()["ai"].get("previous")
+        assert c.get(url + "/course/f3").json()["ai"]["previous"]
+        count = model.calls
+        assert c.post(api + "?provider=codex").is_success
+        _wait(c)
+        assert c.get(api).json()["generation"] == {"generated": 0, "reused": count}
         assert model.calls == count

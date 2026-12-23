@@ -167,7 +167,7 @@ def chapter_parts(
     code_map: CodeMap | None = None,
     roles: dict[str, str] | None = None,
     first: dict[str, str] | None = None,
-    schema8: bool = False,
+    pre_access: bool = False,
 ) -> list[dict[str, Any]]:
     """章とその続き。1 回の対象数と送信量の両方で分ける（ADR 0062・0076）。"""
     rows = (
@@ -178,7 +178,7 @@ def chapter_parts(
     if first is None:
         first = shared_first(course_) if course_ is not None else {}
     materials = chapter_input.ChapterInput(chapter, rows, read, part_name, code_map, roles)
-    return materials.parts(first, MAX_ASKED, schema8=schema8)
+    return materials.parts(first, MAX_ASKED, pre_access=pre_access)
 
 
 def book_pack(
@@ -845,7 +845,7 @@ def _saved_steps(
         and store.reading
         and store.reading.old_context
     ):
-        packs = chapter_parts(chapter, src, scopes, course_=c, code_map=code_map, schema8=True)
+        packs = chapter_parts(chapter, src, scopes, course_=c, code_map=code_map, pre_access=True)
         saved = store.previous("chapter", key, _digest(packs[0], sent))
     if not saved:
         return None

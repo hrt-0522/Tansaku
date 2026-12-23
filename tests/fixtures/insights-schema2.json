@@ -1,0 +1,390 @@
+[
+  [
+    "book",
+    "book",
+    "576b0bc009d48798e46c528367b24d294f3f50e9d6f75f1fbb2e86a502d0a627",
+    {
+      "product": {
+        "purpose": "注文を扱う API です。",
+        "problem": "手作業を減らします。",
+        "users": "店が使います。"
+      },
+      "use_cases": [
+        {
+          "title": "注文する",
+          "story": "品物を注文します。",
+          "entry": "main.long_route"
+        }
+      ],
+      "glossary": [],
+      "stack": [],
+      "design": {
+        "idea": "層に分けています。",
+        "journey": "入口から保存へ進みます。",
+        "where_to_add": "入口に足します。",
+        "cautions": []
+      },
+      "data": [
+        {
+          "class": "main.Order",
+          "represents": "注文です。",
+          "fields": "品目です。",
+          "lifecycle": "入口で作ります。"
+        }
+      ],
+      "unverified": [],
+      "origin": "llm",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter",
+    "chapter:main.long_route",
+    "a5fc5d5ffe96ba0caeb7705cca147a66f55460fc528f9095093f5a9beaab1d32",
+    {
+      "intro": "注文を受け付ける機能です。",
+      "access": "誰でも使えます。",
+      "prerequisites": [],
+      "steps": [
+        {
+          "step": 1,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.long_route"
+        }
+      ],
+      "flow": "入力が保存され、結果が返ります。",
+      "pitfalls": [],
+      "questions": [],
+      "unverified": [],
+      "origin": "llm",
+      "title": "GET /long",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter",
+    "chapter:main.short_route",
+    "6c0c6d9fcfc272c8a3c70faab7a7e016dddb749b1b9518b9bec4ab203949bd58",
+    {
+      "intro": "注文を受け付ける機能です。",
+      "access": "誰でも使えます。",
+      "prerequisites": [],
+      "steps": [
+        {
+          "step": 1,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.short_route"
+        },
+        {
+          "step": 2,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f0"
+        },
+        {
+          "step": 3,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.Order"
+        }
+      ],
+      "flow": "入力が保存され、結果が返ります。",
+      "pitfalls": [],
+      "questions": [],
+      "unverified": [],
+      "origin": "llm",
+      "title": "GET /short",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter",
+    "chapter:scripts.build_docs",
+    "1afd23a83f39af0d4dd7c445a4fd214f2f7f6fc1b986f4b5eb476f9352278839",
+    {
+      "intro": "注文を受け付ける機能です。",
+      "access": "誰でも使えます。",
+      "prerequisites": [],
+      "steps": [
+        {
+          "step": 1,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "scripts.build_docs"
+        },
+        {
+          "step": 2,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "scripts.build_docs.docs"
+        }
+      ],
+      "flow": "入力が保存され、結果が返ります。",
+      "pitfalls": [],
+      "questions": [],
+      "unverified": [],
+      "origin": "llm",
+      "title": "main scripts.build_docs",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter_more",
+    "chapter:main.long_route#2",
+    "35d7e8bf7fd7840b5e28dcdba4e23462a459d90b62e7e0b51121b28a647a7e74",
+    {
+      "steps": [
+        {
+          "step": 3,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f1"
+        },
+        {
+          "step": 4,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f2"
+        }
+      ],
+      "unverified": [],
+      "origin": "llm",
+      "title": "GET /long",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter_more",
+    "chapter:main.long_route#3",
+    "ae8340955bba0b3b459a51e8e56e1bd5ac8d2e10b06aa1590f151f066801cd25",
+    {
+      "steps": [
+        {
+          "step": 5,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f3"
+        },
+        {
+          "step": 6,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f4"
+        },
+        {
+          "step": 7,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f5"
+        }
+      ],
+      "unverified": [],
+      "origin": "llm",
+      "title": "GET /long",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter_more",
+    "chapter:main.long_route#4",
+    "30b24f8e3d071bbbf235e25e8bd5275d6299a32b1c7aed43d482f21293e48d16",
+    {
+      "steps": [
+        {
+          "step": 8,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f6"
+        },
+        {
+          "step": 9,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f7"
+        },
+        {
+          "step": 10,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f8"
+        },
+        {
+          "step": 11,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f9"
+        },
+        {
+          "step": 12,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f10"
+        },
+        {
+          "step": 13,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f11"
+        }
+      ],
+      "unverified": [],
+      "origin": "llm",
+      "title": "GET /long",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter_more",
+    "chapter:main.long_route#5",
+    "1e01e70730ec6574cb8c30b1355ca0979beeaebd54003c91d3bf139c0e7a586e",
+    {
+      "steps": [
+        {
+          "step": 14,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f12"
+        },
+        {
+          "step": 15,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f13"
+        },
+        {
+          "step": 16,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f14"
+        },
+        {
+          "step": 17,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f15"
+        },
+        {
+          "step": 18,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "main.f16"
+        }
+      ],
+      "unverified": [],
+      "origin": "llm",
+      "title": "GET /long",
+      "scoped": true
+    }
+  ],
+  [
+    "module",
+    "main",
+    "cd796ec6ccb0414344ae25d597cc97f43d1c0643e07caba87d2372e0318eeb9b",
+    {
+      "insight": {
+        "module": "main",
+        "role": "役目です",
+        "detail": "説明です。",
+        "layer": null,
+        "key_defs": [],
+        "unverified": [],
+        "origin": "llm"
+      },
+      "dropped": 0
+    }
+  ],
+  [
+    "module",
+    "scripts.build_docs",
+    "ae3ffa312acc562f2bbb353cbe0573095736fd29ac66822167294736d63f8dce",
+    {
+      "insight": {
+        "module": "scripts.build_docs",
+        "role": "役目です",
+        "detail": "説明です。",
+        "layer": null,
+        "key_defs": [],
+        "unverified": [],
+        "origin": "llm"
+      },
+      "dropped": 0
+    }
+  ],
+  [
+    "overview",
+    "repo",
+    "f7a9816c61d3a2533b39ffe10ea58025838198abfccffd0602f7864234014e82",
+    {
+      "overview": {
+        "purpose": "目的です。",
+        "how_to_read": "読み方です。",
+        "start_at": [],
+        "unverified": [],
+        "origin": "llm"
+      },
+      "features": {
+        "fastapi:main": {
+          "feature": "fastapi:main",
+          "name": "注文の受付機能",
+          "summary": "まとめた入口です。",
+          "unverified": [],
+          "origin": "llm"
+        },
+        "script:scripts.build_docs": {
+          "feature": "script:scripts.build_docs",
+          "name": "注文の受付機能",
+          "summary": "まとめた入口です。",
+          "unverified": [],
+          "origin": "llm"
+        }
+      },
+      "dropped": 0
+    }
+  ]
+]
