@@ -167,7 +167,7 @@ export type LayerGraph = {
   edges: { src: string; dst: string; count: number; direction: "down" | "skip" | "reverse" | "side" | "free"; examples: DepExample[] }[];
 };
 export type Progress = { items: Record<string, unknown>; updated_at: Record<string, string> };
-export type ModuleInsight = { role: string; detail: string; layer?: string | null; key_defs: string[]; unverified: string[]; origin: "llm" };
+export type ModuleInsight = { previous?: boolean; role: string; detail: string; layer?: string | null; key_defs: string[]; unverified: string[]; origin: "llm" };
 export type ScopeVar = {
   name: string;
   kind: string;
@@ -226,6 +226,7 @@ export type ScriptScope = {
   steps: number;
 };
 export type Insights = {
+  previous?: boolean;
   scripts?: ScriptScope;
   generation?: { reused: number; generated: number } | null;
   provider?: Provider;
@@ -240,7 +241,7 @@ export type Insights = {
   // 教科書の章の文がいくつできているか（本の前半を 1 と数える）。許可を決める前と作っている間は null
   chapters?: { done: number; total: number } | null;
   error: string | null;
-  overview: { purpose: string; how_to_read: string; start_at: string[]; unverified: string[]; origin: "llm" } | null;
+  overview: { previous?: boolean; purpose: string; how_to_read: string; start_at: string[]; unverified: string[]; origin: "llm" } | null;
   modules: Record<string, ModuleInsight>;
   features: Record<string, { name: string; summary: string; unverified: string[]; origin: "llm" }>;
   dropped: number;
@@ -268,6 +269,7 @@ export type ChatAnswer = {
 // 説明する歩は what・why・tip。ほかの章で説明した歩は、その章の説明の 1 文目（recap）だけ
 export type StepAi = { what?: string; why?: string; tip?: string; recap?: string };
 export type ChapterAi = {
+  previous?: boolean;
   unverified: string[];
   origin: "llm";
   // 機能の章
@@ -327,7 +329,7 @@ export type ChapterHead = {
   steps: number;
   metrics: Record<string, number>;
 };
-export type CoursePart = { id: string; name: string; named_by: string; summary?: string; chapters: string[]; same_shape: string[] };
+export type CoursePart = { previous?: boolean; id: string; name: string; named_by: string; summary?: string; chapters: string[]; same_shape: string[] };
 export type Course = {
   functions: number;
   reachable: number;

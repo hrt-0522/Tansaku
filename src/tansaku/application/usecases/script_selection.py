@@ -128,7 +128,10 @@ class SelectedStore:
         return self.store.has(kind, key) or self.store.has("selected:" + kind, key)
 
     def latest(self, kind: str, key: str) -> dict[str, Any] | None:
-        return None if self.partial else self.store.latest(kind, key)
+        if not self.partial:
+            return self.store.latest(kind, key)
+        row = self.store.latest("selected:" + kind, key)
+        return row if row and row.get("scope") else None
 
     def prune(self, kind: str, repo: str, keep: set[str]) -> int:
         return 0 if self.partial else self.store.prune(kind, repo, keep)

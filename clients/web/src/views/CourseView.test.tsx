@@ -301,3 +301,18 @@ test("「ステップ N を見る」は、ステップの頭を読む線の少�
   // 横に並ぶ形：見えている範囲の上から 3 分の 1 の少し上へ
   expect(jumpBy(view, null, 1500)).toBe(1500 - (readingLine(view, null) - 16));
 });
+
+test("以前の章でも共通処理の本文と他の章からの要点を読める", async () => {
+  vi.spyOn(api, "chapter").mockResolvedValue({
+    ...f2,
+    ai: { ...f2.ai!, previous: true },
+    steps: [
+      { ...f2.steps[2], order: 1, ai: { what: "共通処理の本文です。" } },
+      { ...f2.steps[2], order: 2, ai: { recap: "共通処理の要点です。" } },
+    ],
+  });
+  render(<CourseView mapId="m" chapter="f2" onChapter={() => {}} onOpen={() => {}} />);
+  expect(await screen.findByText("以前の解説")).toBeInTheDocument();
+  expect(screen.getByText("共通処理の本文です。")).toBeInTheDocument();
+  expect(screen.getByText("共通処理の要点です。")).toBeInTheDocument();
+});

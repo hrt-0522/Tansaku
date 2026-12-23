@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any
 from uuid import uuid4
@@ -28,6 +28,11 @@ class Inputs:
     owners: dict[str, str]
     settings: str
     evidence: effects.Evidence
+    scope: str
+
+    def display(self, kind: str, key: str) -> dict[str, str]:
+        """指示文が変わったときも保存した対象と範囲を照合できるようにする。"""
+        return {"scope": fingerprint(self.scope, kind, key), "settings": self.settings}
 
     def chapters(
         self, code_map: CodeMap, roles: dict[str, str], names: dict[str, str]
@@ -54,12 +59,14 @@ def inputs(
     *,
     files: dict[str, str] | None = None,
     force: bool = False,
+    schema8: bool = False,
 ) -> Inputs:
     key = repo + "\0generation"
     if force:
         store.put("generation", key, "v1", {"id": uuid4().hex})
+    generation = store.get("generation", key, "v1")
     settings = fingerprint(
-        store.get("generation", key, "v1"),
+        generation,
         model_id,
         read is not None,
         insight.PROMPT_VERSION,
@@ -72,7 +79,7 @@ def inputs(
         architect_prompt.OVERVIEW_SCHEMA,
         narrator_prompt.SYSTEM,
         narrator_prompt.BOOK_CACHE_RULES,
-        narrator_prompt.CHAPTER_RULES,
+        narrator_prompt.SCHEMA8_CHAPTER_RULES if schema8 else narrator_prompt.CHAPTER_RULES,
         narrator_prompt.MORE_RULES,
         narrator_prompt.EXAMPLE_STEP,
         narrator_prompt.book_schema(),
@@ -85,9 +92,12 @@ def inputs(
     facts: dict[str, list[object]] = defaultdict(list)
     targets: dict[str, set[str]] = defaultdict(set)
     for node in code_map.nodes:
-        facts[owners[node.id]].append(node)
+        # fingerprint の default=str が使った当時の dataclass 表現を復元する。
+        fact = str(node).rsplit(", class_shape=", 1)[0] + ")" if schema8 else node
+        facts[owners[node.id]].append(fact)
     for entry in code_map.entry_points:
-        facts[owners.get(entry.node_id, "")].append(entry)
+        item = str(entry).rsplit(", route_name=", 1)[0] + ")" if schema8 else entry
+        facts[owners.get(entry.node_id, "")].append(item)
     for edge in code_map.edges:
         src, dst = owners.get(edge.src, ""), owners.get(edge.dst or "", "")
         facts[src].append(edge)
@@ -105,12 +115,24 @@ def inputs(
             return files[path]
         return fingerprint(read(path)) if read is not None else None
 
+    sources = {n.id: source(n.path) for n in code_map.nodes if n.kind == NodeKind.MODULE}
+    scope = fingerprint(
+        repo,
+        generation,
+        model_id,
+        read is not None,
+        files,
+        sources,
+        code_map.nodes,
+        code_map.edges,
+        code_map.entry_points,
+    )
     local = {
         n.id: fingerprint(
             settings,
             layers.get(n.id),
             facts[n.id],
-            source(n.path),
+            sources[n.id],
         )
         for n in code_map.nodes
         if n.kind == NodeKind.MODULE
@@ -128,13 +150,50 @@ def inputs(
                 pending.extend(targets.get(current, ()))
         return fingerprint([(m, local.get(m)) for m in sorted(seen)])
 
-    return Inputs(dependencies, fingerprint(settings, local), owners, settings, evidence)
+    return Inputs(
+        dependencies,
+        fingerprint(settings, local),
+        owners,
+        settings,
+        evidence,
+        scope,
+    )
+
+
+@dataclass
+class Reading:
+    """閲覧だけで使う照合情報。現行の完了判定には context だけを使う。"""
+
+    context: dict[str, str] = field(default_factory=dict)
+    inputs: Inputs | None = None
+    old_context: dict[str, str] = field(default_factory=dict)
+
+    def previous(self, store: InsightStore, kind: str, key: str) -> dict[str, Any] | None:
+        row = store.latest(kind, key)
+        if (
+            row
+            and self.inputs
+            and row.get("scope") == self.inputs.display(kind, key)["scope"]
+            and row.get("settings")
+            and row["settings"] != self.inputs.settings
+        ):
+            return row
+        return None
 
 
 class ChapterStore:
     """既存の章・パートの材料指紋に、参照先と前段の生成結果を加える。"""
 
-    def __init__(self, store: InsightStore, context: dict[str, str]) -> None:
+    def __init__(
+        self,
+        store: InsightStore,
+        context: dict[str, str],
+        *,
+        inputs: Inputs | None = None,
+        reading: Reading | None = None,
+    ) -> None:
+        self.inputs = inputs
+        self.reading = reading
         self.store = store
         self.context = context
         self.has = store.has
@@ -153,7 +212,31 @@ class ChapterStore:
         return self.store.get(kind, key, self._digest(kind, key, digest))
 
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
-        self.store.put(kind, key, self._digest(kind, key, digest), {**payload, "scoped": True})
+        display = self.inputs.display(kind, key) if self.inputs else {}
+        self.store.put(
+            kind, key, self._digest(kind, key, digest), {**payload, "scoped": True, **display}
+        )
+
+    def previous(
+        self, kind: str, key: str, digest: str, older: tuple[str, ...] = ()
+    ) -> dict[str, Any] | None:
+        if not self.reading:
+            return None
+        row = self.reading.previous(self.store, kind, key)
+        if not row and self.reading.old_context:
+            old = ChapterStore(self.store, self.reading.old_context)
+            row = old.get(kind, key, digest)
+        if row and row.get("scoped"):
+            return {**row, "previous": True}
+        # ADR 0068 の旧形式でも鍵だけでは表示しない。送信条件と材料を照合する。
+        if self.latest(kind, key) and not self.has(
+            "generation", key.split("\0", 1)[0] + "\0generation"
+        ):
+            for candidate in (digest, *older):
+                row = self.store.get(kind, key, candidate)
+                if row and not row.get("scoped"):
+                    return {**row, "previous": True}
+        return None
 
     def latest(self, kind: str, key: str) -> dict[str, Any] | None:
         # ADR 0068 の旧形式のみ暫定表示する。新形式では指紋を迂回しない。

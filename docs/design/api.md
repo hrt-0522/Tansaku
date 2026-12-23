@@ -88,6 +88,10 @@ uv run tansaku engine --data-dir <置き場> --watch-stdin   # Desktop が子と
 - `summary` は `files`（モジュールの数）・`nodes`（種類ごと）・`calls`（状態ごと）・`entry_points`・`frameworks`（フレームワークごとの入口の数）・`unreached_functions`
 - 開いた地図の一覧も同じ DuckDB に残す。サーバーを立て直しても、`GET /api/maps` は残した記録を新しい順に返し（`updated_at` 付き）、`GET /api/maps/{id}` などはメモリに無ければ置き場から読み戻す（[ADR 0043](../adr/0043-data-dir-in-duckdb.md)）。`--no-cache` のときは残さない
 
+### 以前の解説を読む
+
+[ADR 0106](../adr/0106-previous-insights.md) により、保存済み解析の GET では現行の指紋と一致しない解説も、対象と条件を確認できた場合に返す。`insights.previous` は概要またはモジュールに以前の文を含むかを示す。個別には `overview.previous`、`modules[id].previous`、`course.parts[].previous`、章の `ai.previous` が true になる。章の印は各ステップと共通処理の要点にも適用する。未指定は現行扱い。以前の文だけがある場合、`status` は idle、現行の完了件数は 0 のまま。GET は生成を開始しない。
+
 ### ステップ 6 の章とパートの進捗
 
 `GET /api/maps/{id}/insights` の `steps` から `id` が `chapters` の要素を読む。[ADR 0077](../adr/0077-chapter-part-progress.md) に従い、従来の項目に `active_chapters` を加える。次は合成データで 2 章を同時に処理したときの応答から、この要素を抜き出した例。

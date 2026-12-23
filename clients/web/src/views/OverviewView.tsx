@@ -34,7 +34,7 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
       <section className="read-sec">
         <h2>① 何のためのものか</h2>
         {product && ai ? (
-          <AiNote title="このプロダクトについて" unverified={ai.unverified}>
+          <AiNote title="このプロダクトについて" previous={ai.previous} unverified={ai.unverified}>
             <dl className="product">
               <dt>目的</dt>
               <dd>{rich(product.purpose)}</dd>
@@ -77,7 +77,7 @@ export function OverviewView({ mapId, onOpen, onChapter }: Props) {
             )}
           </AiNote>
         ) : ov ? (
-          <AiNote title="このリポジトリのあらまし" unverified={ov.unverified}>
+          <AiNote title="このリポジトリのあらまし" previous={ov.previous} unverified={ov.unverified}>
             <p>{rich(ov.purpose)}</p>
           </AiNote>
         ) : (

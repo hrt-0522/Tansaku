@@ -1780,3 +1780,11 @@ def test_条件や型の参照が不確かなときは必要範囲を選ばな�
     deps.write_text(deps.read_text().replace(old, new))
     text = evidence(index(tmp_path), "catalog.history", lambda p: (tmp_path / p).read_text())
     assert text and "未確認" in text and "`admin`" not in text and "`read`" not in text
+
+
+def test_以前の章に異なる形式や指示の続きを混ぜない() -> None:
+    head = {"previous": True, "scoped": True}
+    assert uc._same_edition(head, head)
+    assert not uc._same_edition(head, {"previous": True})
+    assert not uc._same_edition(head, {**head, "settings": "別の指示"})
+    assert not uc._same_edition({"scoped": True}, head)

@@ -503,7 +503,11 @@ async def _build(
         dropped_all += dropped
         steps.set("verify", "running", note=verify_note())
         for k, m in enumerate(kept):
-            payload = {"insight": D.module_json(m), "dropped": dropped if k == 0 else 0}
+            payload = {
+                **inputs.display("module", _key(repo, m.module)),
+                "insight": D.module_json(m),
+                "dropped": dropped if k == 0 else 0,
+            }
             if used:
                 payload["tool_context"] = inputs.whole
             store.put("module", _key(repo, m.module), inputs.module(m.module), payload)
@@ -565,6 +569,7 @@ async def _build(
                 _key(repo, "repo"),
                 odigest,
                 {
+                    **inputs.display("overview", _key(repo, "repo")),
                     "overview": D.overview_json(result.overview),
                     "features": {f.feature: D.feature_json(f) for f in result.features},
                     "dropped": result.dropped,
@@ -600,7 +605,7 @@ async def _build(
     told = await narrator.narrate(
         code_map,
         model,
-        incremental.ChapterStore(store, inputs.chapters(code_map, roles, names)),
+        incremental.ChapterStore(store, inputs.chapters(code_map, roles, names), inputs=inputs),
         env,
         repo=repo,
         counted=counted,
@@ -642,6 +647,20 @@ async def _build(
     return out
 
 
+def _saved_overview(
+    code_map: CodeMap,
+    store: InsightStore,
+    repo: str,
+    planned: list[str],
+    inputs: incremental.Inputs,
+    src: Reader | None,
+) -> tuple[dict[str, Any], int, dict[str, str], dict[str, Any] | None]:
+    """同じ版のモジュールの役目だけから概要の指紋を組み直す。"""
+    modules, dropped = _saved_modules(store, repo, planned, inputs)
+    roles, _, digest = _overview_input(code_map, modules, src, inputs.whole)
+    return modules, dropped, roles, store.get("overview", _key(repo, "repo"), digest)
+
+
 def view(
     code_map: CodeMap,
     store: InsightStore,
@@ -651,7 +670,8 @@ def view(
     max_modules: int = MAX_MODULES,
     model_id: str = "",
     files: dict[str, str] | None = None,
-    chapter_context: dict[str, str] | None = None,
+    reading: incremental.Reading | None = None,
+    schema8: bool = False,
     status: str | None = None,
     error: str | None = None,
     steps: list[dict[str, Any]] | None = None,
@@ -671,9 +691,7 @@ def view(
     if consent is not None:
         src = _reader(store, repo, read)
         inputs = incremental.inputs(code_map, store, repo, model_id, src, files=files)
-        modules, dropped = _saved_modules(store, repo, planned, inputs)
-        roles, _, odigest = _overview_input(code_map, modules, src, inputs.whole)
-        ov = store.get("overview", _key(repo, "repo"), odigest)
+        modules, dropped, roles, ov = _saved_overview(code_map, store, repo, planned, inputs, src)
         if ov:
             overview, features = ov["overview"], ov["features"]
             dropped += int(ov.get("dropped", 0))
@@ -682,11 +700,12 @@ def view(
     if status is None:
         status = "done" if consent is not None and overview is not None else "idle"
     chapters = None
-    if consent is not None and (status != "running" or chapter_context is not None):
+    if consent is not None and (status != "running" or reading is not None):
         names = {k: v["name"] for k, v in features.items()}
         context = inputs.chapters(code_map, roles, names)
-        if chapter_context is not None:
-            chapter_context.update(context)
+        if reading is not None:
+            reading.context = context
+            reading.inputs = inputs
     if consent is not None and status != "running":
         chapters = narrator.written(
             code_map,
@@ -697,6 +716,36 @@ def view(
         )
         if status == "done" and chapters["done"] < chapters["total"]:
             status = "partial"
+    # 確定した現行の件数・状態・章の指紋には、ここから先の文を入れない。
+    previous = False
+    if consent is not None and (done < total or reading is not None):
+        shown = reading or incremental.Reading(inputs=inputs)
+        old_modules: dict[str, Any] = {}
+        old_ov = None
+        if schema8 and files:
+            old = incremental.inputs(
+                code_map, store, repo, model_id, src, files=files, schema8=True
+            )
+            old_modules, _, old_roles, old_ov = _saved_overview(
+                code_map, store, repo, planned, old, src
+            )
+            if reading is not None:
+                old_names = {k: v["name"] for k, v in (old_ov or {}).get("features", {}).items()}
+                reading.old_context = old.chapters(code_map, old_roles, old_names)
+        for m in planned:
+            if m in modules:
+                continue
+            row = shown.previous(store, "module", _key(repo, m))
+            item = row.get("insight") if row else old_modules.get(m)
+            if item and item.get("module") == m:
+                modules[m] = {**item, "previous": True}
+                previous = True
+        if not overview:
+            prior = shown.previous(store, "overview", _key(repo, "repo")) or old_ov
+            if prior and prior.get("overview"):
+                overview = {**prior["overview"], "previous": True}
+                features = prior.get("features", {})
+                previous = True
     if steps is None:
         steps = step_list("done" if status == "done" else "waiting")
     return {
@@ -712,6 +761,7 @@ def view(
         "features": features,
         "dropped": dropped,
         "omitted": omitted,
+        "previous": previous,
         "source_sent": consent is True,
         "prompt_version": D.PROMPT_VERSION,
     }

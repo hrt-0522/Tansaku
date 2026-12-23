@@ -210,7 +210,7 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [noKey, setNoKey] = useState(false);
-  const idle = d && d.consent !== null && d.status === "idle" && !d.overview;
+  const idle = d && d.consent !== null && d.status === "idle" && (!d.overview || d.previous);
   useEffect(() => {
     if (!idle) return;
     api.llm().then(
@@ -351,6 +351,7 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
   if (idle) {
     return (
       <div className="insights-bar" role="status">
+        {d.previous && <span>以前の解説を表示しています。今の指示で作り直すこともできます。</span>}
         {noKey ? (
           <>
             <span>AI の解説を作るには、設定で {destination} とつなぐことが要ります。</span>
@@ -358,9 +359,9 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
           </>
         ) : (
           <>
-            <span>AI の解説はまだありません。</span>
+            {!d.previous && <span>AI の解説はまだありません。</span>}
             <button className="secondary small" disabled={busy} onClick={() => run(() => api.startInsights(mapId, provider))}>
-              作る
+              {d.previous ? "今の指示で作る" : "作る"}
             </button>
           </>
         )}
@@ -372,12 +373,13 @@ function GenerationBar({ mapId, state, onSettings }: BarProps) {
 }
 
 // LLM が書いた解説の囲み。いつも印を付け、地図で確かめられなかった名前を出す。
-export function AiNote({ title, unverified = [], children }: { title: string; unverified?: string[]; children: ReactNode }) {
+export function AiNote({ title, previous, unverified = [], children }: { title: string; previous?: boolean; unverified?: string[]; children: ReactNode }) {
   return (
     <div className="ai-note">
       <div className="ai-note-head">
         <span className="pill point">ポイント</span>
         <strong className="small">{title}</strong>
+        {previous && <span className="pill warn">以前の解説</span>}
       </div>
       {children}
       {unverified.length > 0 && (

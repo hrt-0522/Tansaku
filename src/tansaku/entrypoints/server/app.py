@@ -105,6 +105,7 @@ class _Loaded:
     lease: object | None = None
     files: dict[str, str] | None = None
     scripts: script_selection.Selection | None = None
+    schema8: bool = False
 
 
 class MapRequest(BaseModel):
@@ -489,6 +490,7 @@ def create_app(
                 rec.updated_at,
                 hold(work_dir, Path(rec.root)),
                 rec.files,
+                schema8=rec.key.schema_version == 8,
             )
             with lock:
                 maps[map_id] = loaded
@@ -736,11 +738,14 @@ def create_app(
         loaded = get(map_id)
         out = ops.course_view(scripts(loaded).code_map)
         # 機能の名前は、設計読み役が書いたものがあれば使う（AI の印つき。Issue #145）
-        names = insight_view(loaded).get("features") or {}
+        insights_data = insight_view(loaded)
+        names = insights_data["features"]
         for p in out["parts"]:
             got = names.get(p["id"])
             if got:
                 p.update(name=got["name"], named_by="llm", summary=got["summary"])
+                if (insights_data["overview"] or {}).get("previous"):
+                    p["previous"] = True
         return out
 
     @app.get("/api/maps/{map_id}/course/{chapter_id}")
@@ -758,12 +763,12 @@ def create_app(
                     return ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
                 view = ops.course_chapter_view(m, chapter_id, read, scopes)
                 key = repo_key(loaded.repo)
-                context: dict[str, str] = {}
-                names = {k: v["name"] for k, v in _view(loaded, context)["features"].items()}
+                reading = incremental.Reading()
+                names = {k: v["name"] for k, v in _view(loaded, reading)["features"].items()}
             return narrator.attach(
                 view,
                 ch,
-                incremental.ChapterStore(selected_store(choice), context),
+                incremental.ChapterStore(selected_store(choice), reading.context, reading=reading),
                 repo=key,
                 read=read,
                 scopes=scopes,
@@ -925,7 +930,7 @@ def create_app(
         with switching:
             return _view(loaded)
 
-    def _view(loaded: _Loaded, chapter_context: dict[str, str] | None = None) -> dict[str, Any]:
+    def _view(loaded: _Loaded, reading: incremental.Reading | None = None) -> dict[str, Any]:
         st = jobs.state.get(loaded.id, {}).copy()
         choice = scripts(loaded)
         v = insights.view(
@@ -935,7 +940,8 @@ def create_app(
             read=reader(loaded),
             model_id=insight_model_id(),
             files=loaded.files,
-            chapter_context=chapter_context,
+            reading=reading,
+            schema8=loaded.schema8 and not choice.excluded,
             status=st["status"] if st else None,
             error=st["error"] if st else None,
             steps=st["steps"] if st else None,

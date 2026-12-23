@@ -782,3 +782,47 @@ def other(): return []
     assert not requested()
     rules.write_text('def allowed(req): return check(req, "write")')
     assert requested() == {"routes.items"}
+
+
+def test_指示文だけ変わった解説は閲覧専用(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tansaku.application.usecases import narrator_prompt
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    model = FakeArchitect()
+    original = _build(code_map, model, store)
+    monkeypatch.setattr(narrator_prompt, "SYSTEM", "新しい指示")
+    shown = uc.view(code_map, store, repo=REPO, read=_read)
+    assert shown["overview"]["previous"]
+    assert all(m["previous"] for m in shown["modules"].values())
+    assert shown["progress"]["done"] == shown["chapters"]["done"] == 0
+    assert shown["status"] == "idle"
+    assert uc.view(code_map, store, repo=REPO, read=lambda p: _read(p) + "#")["overview"] is None
+    store.set_consent(REPO, False)
+    assert not uc.view(code_map, store, repo=REPO, read=_read)["modules"]
+    store.set_consent(REPO, True)
+    rebuilt = _build(code_map, FakeArchitect(), store)
+    assert rebuilt["generation"] == original["generation"]
+    assert rebuilt["overview"] == original["overview"]
+
+
+def test_旧版は選択範囲と対象の鍵をまたがない(
+    code_map: CodeMap, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tansaku.application.usecases import narrator_prompt, script_selection
+
+    store = MemoryInsightStore()
+    store.set_consent(REPO, True)
+    partial = script_selection.SelectedStore(store, True)
+    asyncio.run(uc.build(code_map, FakeArchitect(), partial, _creds(), repo=REPO, read=_read))
+    monkeypatch.setattr(narrator_prompt, "SYSTEM", "次の版")
+    assert uc.view(code_map, store, repo=REPO, read=_read)["modules"] == {}
+    shown = uc.view(code_map, partial, repo=REPO, read=_read)
+    assert shown["overview"]["previous"]
+    first, second, *_ = shown["modules"]
+    other = store.latest("selected:module", f"{REPO}\0{second}")
+    assert other
+    store.put("selected:module", f"{REPO}\0{first}", "unrelated", other)
+    assert first not in uc.view(code_map, partial, repo=REPO, read=_read)["modules"]
