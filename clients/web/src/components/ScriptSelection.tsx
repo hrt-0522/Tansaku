@@ -1,20 +1,19 @@
 import { useState, type ReactNode } from "react";
-import { api, type Insights, type ScriptScope } from "../api";
+import { api, type Insights, type Provider, type ScriptScope } from "../api";
 
 type Props = {
   mapId: string;
-  data: Insights;
+  provider: Provider;
   scope: ScriptScope;
   onSave: (d: Insights) => void;
   children: ReactNode;
 };
 
-export function ScriptSelection({ mapId, data, scope, onSave, children }: Props) {
-  const [editing, setEditing] = useState(scope.pending);
+export function ScriptSelection({ mapId, provider, scope, onSave, children }: Props) {
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(scope);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const provider = data.provider ?? "claude";
 
   async function update(excluded?: string[]) {
     setBusy(true);
@@ -33,22 +32,26 @@ export function ScriptSelection({ mapId, data, scope, onSave, children }: Props)
     }
   }
 
+  const summary = (s: ScriptScope) =>
+    `補助スクリプト ${s.items.length} 件中 ${s.excluded.length} 件を除外 ・ ${s.chapters} 機能章・${s.steps.toLocaleString("ja-JP")} ステップ`;
+
   if (!editing) return (
     <>
       <div className="insights-bar small">
-        {scope.pending || scope.empty ? "生成を保留中" : `補助スクリプト ${scope.excluded.length} 件を除外中`}
+        <span>次回の生成　{summary(scope)}</span>
         <button className="secondary small" onClick={() => { setDraft(scope); setError(false); setEditing(true); }}>
-          生成対象を変更
+          詳細設定
         </button>
+        {scope.empty && <span>生成対象がありません。詳細設定で補助スクリプトを含めてください。</span>}
       </div>
-      {!scope.pending && !scope.empty && children}
+      {!scope.empty && children}
     </>
   );
 
   return (
     <section className="insights-bar ask" aria-label="解説の生成対象">
-      <strong>解説に含める補助スクリプトを選んでください</strong>
-      <p className="small">外した入口も処理の流れとコードを確認できます。共通処理を含むファイルは送信対象に残ります。あとで「生成対象を変更」から戻せます。</p>
+      <strong>次回の解説に含める補助スクリプト</strong>
+      <p className="small">設定を保存しても生成は始まりません。除外した入口の保存済み解説も読めます。共通処理を含むファイルは送信対象に残ります。</p>
       {scope.items.map(({ id, file, steps }) => (
         <label key={id} style={{ overflowWrap: "anywhere" }}>
           <input type="checkbox" disabled={busy} checked={!draft.excluded.includes(id)}
@@ -57,18 +60,15 @@ export function ScriptSelection({ mapId, data, scope, onSave, children }: Props)
         </label>
       ))}
       <div aria-live="polite">
-        {draft.empty ? "対象がないため生成を保留します" :
-          `対象は ${draft.chapters} 機能章・${draft.steps.toLocaleString("ja-JP")} ステップ（除外 ${draft.excluded.length} 件）`}
+        {summary(draft)}
+        {draft.empty && <p>生成対象がありません。生成するには入口を選んでください。</p>}
       </div>
-      {data.consent !== null && !draft.empty && (
-        <p className="small">{provider === "codex" ? "Codex" : "Claude"} に{data.consent ? "本文を含めて" : "名前とつながりだけを"}送ります。</p>
-      )}
       <div className="row">
         <button className="primary" disabled={busy} onClick={() => update()}>
-          {draft.empty ? "保存して保留" : data.consent === null ? "この範囲で次へ" : "この範囲で生成"}
+          設定を保存
         </button>
         <button className="linklike small" disabled={busy} onClick={() => setEditing(false)}>
-          {scope.pending ? "今は決めない" : "キャンセル"}
+          キャンセル
         </button>
       </div>
       {error && <p role="alert">生成対象を更新できませんでした。画面を読み直してください。</p>}

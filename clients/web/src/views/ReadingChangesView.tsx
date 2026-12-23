@@ -96,7 +96,7 @@ function Comparison({ data, ...props }: Props & { data: ReadingChanges }) {
         <section className="card">
           <p>「今回のみ」はファイルの先頭部分を {destination} に送ります。ファイル名と行番号を含めて最大 2,000 文字、200 行までです。</p>
           {!allowed && <>
-            <p>このリポジトリの本文送信を許可すると、概要や章の解説も今回と次回以降の読み込み時に自動で作ります。</p>
+            <p>本文送信を許可すると、概要や章の解説も作ります。補助スクリプトがある場合、次回の読み込みでは生成ボタンを押すまで送信しません。</p>
             <button className="secondary" disabled={granting} onClick={grant}>{destination} への本文送信を許可して自動解説を開始</button>
             {failed && <p className="error">許可を確認できませんでした。画面を開き直してください。</p>}
           </>}

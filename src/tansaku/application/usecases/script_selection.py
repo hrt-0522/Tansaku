@@ -1,6 +1,7 @@
-"""補助スクリプトの生成範囲と、選択を戻せる保存方法（ADR 0105）。"""
+"""補助スクリプトの生成範囲と、選択を戻せる保存方法（ADR 0105・0107）。"""
 
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,17 +72,44 @@ class Selection:
     items: dict[str, str]
     excluded: set[str]
     code_map: CodeMap
-    pending: bool = True
 
     @classmethod
     def load(cls, m: CodeMap, store: InsightStore, repo: str) -> "Selection":
         items = candidates(m)
-        saved = store.get("scripts", repo + "\0scripts", "v1") if items else None
-        excluded = set((saved or {}).get("excluded", [])) & items.keys()
-        return cls(items, excluded, select(m, excluded), bool(items))
+        excluded = set(items)
+        if items:
+            key = repo + "\0scripts"
+            saved = store.get("scripts", key, "v2")
+            if saved is not None:
+                excluded.difference_update(saved["included"])
+            elif (legacy := store.get("scripts", key, "v1")) is not None:
+                # 空の除外一覧は全件を含めるという明示設定。
+                excluded.intersection_update(legacy["excluded"])
+        return cls(items, excluded, select(m, excluded))
 
     def save(self, store: InsightStore, repo: str) -> None:
-        store.put("scripts", repo + "\0scripts", "v1", {"excluded": sorted(self.excluded)})
+        included = sorted(self.items.keys() - self.excluded)
+        store.put("scripts", repo + "\0scripts", "v2", {"included": included})
+
+    def remember_partial(self, store: InsightStore, repo: str) -> None:
+        if self.excluded:
+            store.put(
+                "selected:scope", repo + "\0scripts", "v1", {"excluded": sorted(self.excluded)}
+            )
+
+    def alternatives(
+        self, original: CodeMap, store: InsightStore, repo: str
+    ) -> Iterator["Selection"]:
+        """閲覧時だけ、前回の部分生成と全件の記録もそれぞれの地図で照合する。"""
+        if not self.items:
+            return
+        saved = store.get("selected:scope", repo + "\0scripts", "v1")
+        if saved:
+            previous = set(saved["excluded"])
+            if previous != self.excluded and previous <= self.items.keys():
+                yield Selection(self.items, previous, select(original, previous))
+        if self.excluded:
+            yield Selection(self.items, set(), original)
 
     @property
     def empty(self) -> bool:
@@ -91,7 +119,7 @@ class Selection:
         sizes = {ch.entry: len(ch.steps) for ch in course(original).chapters if ch.entry}
         chapters = [ch for ch in course(self.code_map).chapters if ch.entry]
         return {
-            "pending": self.pending,
+            "pending": False,  # 旧クライアントにも選択待ちを返さない。
             "empty": self.empty,
             "items": [
                 {"id": k, "file": p, "steps": sizes.get(k, 0)}
@@ -114,13 +142,15 @@ class SelectedStore:
         self.forget_repo = store.forget_repo
 
     def get(self, kind: str, key: str, digest: str) -> dict[str, Any] | None:
+        if kind == "generation" and not self.partial:
+            return self.store.get(kind, key, digest)
         first, second = kind, "selected:" + kind
         if self.partial:
             first, second = second, first
         return self.store.get(first, key, digest) or self.store.get(second, key, digest)
 
     def put(self, kind: str, key: str, digest: str, payload: dict[str, Any]) -> None:
-        if self.partial and kind != "generation":
+        if self.partial:
             kind = "selected:" + kind
         self.store.put(kind, key, digest, payload)
 

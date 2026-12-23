@@ -316,3 +316,36 @@ test("以前の章でも共通処理の本文と他の章からの要点を読�
   expect(screen.getByText("共通処理の本文です。")).toBeInTheDocument();
   expect(screen.getByText("共通処理の要点です。")).toBeInTheDocument();
 });
+
+test("旧版の全件を再度開くと、次回生成から外した補助入口の章と本文も読める", async () => {
+  const saved = { ...course.chapters[4], title: "main scripts.build_docs", entry: "scripts.build_docs" };
+  vi.mocked(api.course).mockResolvedValue({ ...course, chapters: [...course.chapters.slice(0, 4), saved] });
+  vi.mocked(api.chapter).mockResolvedValue({
+    ...f2, title: saved.title, entry: saved.entry, ai: { ...f2.ai!, previous: true },
+    steps: [step({ node_id: "scripts.build_docs.docs", ai: { what: "この関数の働きです。" } })],
+  });
+  vi.spyOn(api, "insights").mockResolvedValue({
+    provider: "codex", consent: true, status: "idle", previous: true, progress: { done: 0, total: 2 },
+    chapters: { done: 0, total: 2 }, error: null, overview: null, modules: {}, features: {},
+    dropped: 0, omitted: 0, source_sent: true,
+    scripts: {
+      items: [{ id: saved.entry, file: "scripts/build_docs.py", steps: 2 }], excluded: [saved.entry],
+      pending: false, empty: false, chapters: 1, steps: 2,
+    },
+  });
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: false, kind: null, last4: null });
+  const start = vi.spyOn(api, "startInsights");
+  const save = vi.spyOn(api, "saveScripts");
+  const onChapter = vi.fn();
+  const props = { mapId: "m", onChapter, onOpen: vi.fn() };
+  const { rerender } = render(<CourseView {...props} />);
+  expect(await screen.findByText(/次回の生成.*1 機能章/)).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: /main scripts.build_docs/ }));
+  expect(onChapter).toHaveBeenCalledWith(saved.id);
+  rerender(<CourseView {...props} chapter={saved.id} />);
+  expect(await screen.findByText("以前の解説")).toBeInTheDocument();
+  expect(screen.getByText("この関数の働きです。")).toBeInTheDocument();
+  expect(start).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+});

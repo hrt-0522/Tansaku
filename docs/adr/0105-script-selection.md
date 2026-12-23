@@ -1,6 +1,7 @@
 ---
 title: ADR 0105：補助スクリプトの入口を選んでから解説を作る
-status: accepted
+status: superseded
+superseded_by: "0107"
 date: 2026-12-22
 ---
 

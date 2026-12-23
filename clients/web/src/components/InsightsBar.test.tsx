@@ -493,34 +493,52 @@ test("再利用と新規生成の件数を示し明示的に全件を作り直�
   expect(start).toHaveBeenCalledWith("m", "claude", true);
 });
 
-test.each([null, true])("送信可否 %s でも生成前に対象を確認して戻せる", async consent => {
-  const scripts = {
-    items: [{ id: "docs", file: "scripts/build_docs_data.py", steps: 1907 }], excluded: [] as string[],
-    pending: true, empty: false, chapters: 2, steps: 4631,
-  };
-  vi.spyOn(api, "insights").mockResolvedValue({ ...base, consent, scripts });
-  const put = vi.spyOn(api, "insightsConsent");
-  const start = vi.spyOn(api, "startInsights");
-  const less = { ...scripts, excluded: ["docs"], chapters: 1, steps: 2724 };
-  vi.spyOn(api, "previewScripts").mockResolvedValueOnce(less).mockResolvedValueOnce(scripts);
-  const save = vi.spyOn(api, "saveScripts").mockResolvedValue({
-    ...base, consent, scripts: { ...less, pending: false }, status: consent ? "done" : "idle",
-  });
+const scripts = {
+  items: [{ id: "docs", file: "scripts/build_docs_data.py", steps: 1907 }],
+  excluded: ["docs"], pending: false, empty: false, chapters: 1, steps: 2724,
+};
+
+test.each([null, true])("送信可否 %s でも詳細設定を開かずに生成でき、設定保存では送信しない", async consent => {
+  const data: Insights = { ...base, provider: "codex", consent, scripts };
+  vi.spyOn(api, "insights").mockResolvedValue(data);
+  vi.spyOn(api, "llm").mockResolvedValue({ configured: true, kind: null, last4: null });
+  const put = vi.spyOn(api, "insightsConsent").mockResolvedValue(data);
+  const start = vi.spyOn(api, "startInsights").mockResolvedValue(data);
+  const all = { ...scripts, excluded: [], chapters: 2, steps: 4631 };
+  const preview = vi.spyOn(api, "previewScripts").mockResolvedValue(all);
+  const save = vi.spyOn(api, "saveScripts").mockResolvedValue({ ...data, scripts: all });
   render(<Harness />);
-  const box = await screen.findByRole("checkbox", { name: /build_docs_data/ });
-  expect(box).toBeChecked();
-  expect(box).toHaveAccessibleName(/1,907 ステップ/);
+  const details = await screen.findByRole("button", { name: "詳細設定" });
+  expect(screen.queryByText(/build_docs_data/)).not.toBeInTheDocument();
+  expect(screen.getByText(/2,724 ステップ/)).toBeInTheDocument();
+  const action = consent === null ? "名前とつながりだけで作る" : "作る";
+  expect(screen.getByRole("button", { name: action })).toBeEnabled();
+  await userEvent.click(details);
+  const box = screen.getByRole("checkbox", { name: /build_docs_data/ });
+  expect(box).not.toBeChecked();
   await userEvent.click(box);
-  expect(await screen.findByText(/2,724 ステップ/)).toBeInTheDocument();
+  expect(await screen.findByText(/4,631 ステップ/)).toBeInTheDocument();
+  expect(preview).toHaveBeenCalledWith("m", [], "codex");
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "設定を保存" }));
+  expect(save).toHaveBeenCalledWith("m", [], "codex");
+  await userEvent.click(await screen.findByRole("button", { name: "詳細設定" }));
+  expect(screen.getByRole("checkbox")).toBeChecked();
+  await userEvent.click(screen.getByRole("button", { name: "キャンセル" }));
   expect(put).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
-  expect(save).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: /この範囲/ }));
-  expect(save).toHaveBeenCalledWith("m", ["docs"], "claude");
-  if (consent === null) expect(await screen.findByText(/名前とつながりだけで作る/)).toBeInTheDocument();
-  await userEvent.click(await screen.findByRole("button", { name: "生成対象を変更" }));
-  await userEvent.click(screen.getByRole("checkbox"));
-  expect(await screen.findByText(/4,631 ステップ/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: action }));
+  if (consent === null) expect(put).toHaveBeenCalledWith("m", false, "codex");
+  else expect(start).toHaveBeenCalledWith("m", "codex");
+});
+
+test("補助入口だけのときは詳細設定から含め直せる", async () => {
+  vi.spyOn(api, "insights").mockResolvedValue({ ...base, scripts: { ...scripts, empty: true, chapters: 0, steps: 0 } });
+  render(<Harness />);
+  expect(await screen.findByText(/生成対象がありません/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /作る/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "詳細設定" }));
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
 });
 
 test("以前の解説を表示中は未生成と案内せず、自動で生成しない", async () => {

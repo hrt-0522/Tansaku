@@ -14,6 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -574,6 +575,14 @@ def create_app(
             )
             map_id = map_id_for_spec(spec)
             with locked(publication_lock(map_id)):
+                # v1 は以前の地図にあった候補だけを含める。地図を置き換える前に確定する。
+                if notes.get("scripts", ws.repo + "\0scripts", "v1") is not None:
+                    previous = load_record(cache_dir, map_id)
+                    if previous and previous[0].key.repo == ws.repo:
+                        with switching:
+                            script_selection.Selection.load(previous[1], notes, ws.repo).save(
+                                notes, ws.repo
+                            )
                 code_map, rec = index_and_remember(ws, cache_dir, map_id, ops.summary)
                 loaded = _Loaded(
                     map_id,
@@ -599,9 +608,9 @@ def create_app(
             raise ApiError(503, "git_unavailable", str(exc)) from None
         except StoreBusy as exc:
             raise ApiError(503, "cache_busy", str(exc)) from None
-        # 補助入口がある場合は以前の再開予約も止め、今回の範囲の確認を待つ。
+        # 補助入口がある場合は以前の再開予約も止め、明示的な生成操作を待つ。
         with switching:
-            if scripts(loaded).pending:
+            if scripts(loaded).items:
                 with jobs.lock:
                     jobs.cancel_resume(map_id)
                     if not jobs.running(map_id):
@@ -736,7 +745,7 @@ def create_app(
     @app.get("/api/maps/{map_id}/course")
     def get_course(map_id: str) -> dict[str, Any]:
         loaded = get(map_id)
-        out = ops.course_view(scripts(loaded).code_map)
+        out = ops.course_view(loaded.code_map)
         # 機能の名前は、設計読み役が書いたものがあれば使う（AI の印つき。Issue #145）
         insights_data = insight_view(loaded)
         names = insights_data["features"]
@@ -752,31 +761,41 @@ def create_app(
     def get_course_chapter(map_id: str, chapter_id: str) -> dict[str, Any]:
         loaded = get(map_id)
         read = reader(loaded)
-        try:
-            with switching:
-                choice = scripts(loaded)
-                m = choice.code_map
+
+        with switching:
+            choice = scripts(loaded)
+            key = repo_key(loaded.repo)
+            fallback = None
+            # 章ごとに一つの地図で照合する。異なる範囲のステップをつなぎ合わせない。
+            for scope in chain([choice], choice.alternatives(loaded.code_map, notes, key)):
+                m = scope.code_map
+                if scope.empty:
+                    continue
                 try:
                     ch = course(m).chapter(chapter_id)
                 except StopIteration:
-                    # 対象外の章もしおりから元のコードを開ける。
-                    return ops.course_chapter_view(loaded.code_map, chapter_id, read, scopes)
+                    continue
                 view = ops.course_chapter_view(m, chapter_id, read, scopes)
-                key = repo_key(loaded.repo)
                 reading = incremental.Reading()
-                names = {k: v["name"] for k, v in _view(loaded, reading)["features"].items()}
-            return narrator.attach(
-                view,
-                ch,
-                incremental.ChapterStore(selected_store(choice), reading.context, reading=reading),
-                repo=key,
-                read=read,
-                scopes=scopes,
-                code_map=m,
-                feature_names=names,
-            )
-        except KeyError:
-            raise ApiError(404, "chapter_not_found", f"教科書に無い章：{chapter_id}") from None
+                data = saved_insights(loaded, scope, reading=reading)
+                attached = narrator.attach(
+                    view,
+                    ch,
+                    incremental.ChapterStore(
+                        selected_store(scope), reading.context, reading=reading
+                    ),
+                    repo=key,
+                    read=read,
+                    scopes=scopes,
+                    code_map=m,
+                    feature_names={k: v["name"] for k, v in data["features"].items()},
+                )
+                if attached.get("ai"):
+                    return attached
+                fallback = view
+            if fallback is not None:
+                return fallback
+            raise ApiError(404, "chapter_not_found", f"教科書に無い章：{chapter_id}")
 
     @app.get("/api/maps/{map_id}/features")
     def get_features(map_id: str) -> dict[str, Any]:
@@ -893,7 +912,7 @@ def create_app(
     def start_insights(loaded: _Loaded, *, force: bool = False) -> None:
         key = repo_key(loaded.repo)
         choice = scripts(loaded)
-        if choice.pending or choice.empty:
+        if choice.empty:
             return
         use_codex = provider == "codex"
 
@@ -923,17 +942,19 @@ def create_app(
                 on_steps=steps,
                 scopes=scopes,
             )
+            choice.remember_partial(notes, key)
 
         jobs.start(loaded.id, work)
 
-    def insight_view(loaded: _Loaded) -> dict[str, Any]:
-        with switching:
-            return _view(loaded)
-
-    def _view(loaded: _Loaded, reading: incremental.Reading | None = None) -> dict[str, Any]:
-        st = jobs.state.get(loaded.id, {}).copy()
-        choice = scripts(loaded)
-        v = insights.view(
+    def saved_insights(
+        loaded: _Loaded,
+        choice: script_selection.Selection,
+        *,
+        reading: incremental.Reading | None = None,
+        job: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """範囲ごとに保存分を照合する。進捗を数えるのは次の生成範囲だけ。"""
+        return insights.view(
             choice.code_map,
             selected_store(choice),
             repo=repo_key(loaded.repo),
@@ -942,26 +963,43 @@ def create_app(
             files=loaded.files,
             reading=reading,
             schema8=loaded.schema8 and not choice.excluded,
-            status=st["status"] if st else None,
-            error=st["error"] if st else None,
-            steps=st["steps"] if st else None,
+            count_chapters=job is not None,
+            status=job.get("status") if job else None,
+            error=job.get("error") if job else None,
+            steps=job.get("steps") if job else None,
             scopes=scopes,
         )
-        if st and st["status"] == "running" and st["total"]:
-            v["progress"] = {"done": st["done"], "total": st["total"]}
-        if st.get("status") == "failed":
-            for field in ("failed_step", "error_code", "retryable"):
-                v[field] = st.get(field)
-        if choice.items:
-            v["scripts"] = choice.view(loaded.code_map)
-            if choice.empty:
-                v.update(
-                    status="idle",
-                    chapters={"done": 0, "total": 0},
-                    progress={"done": 0, "total": 0},
+
+    def insight_view(loaded: _Loaded) -> dict[str, Any]:
+        with switching:
+            st = jobs.state.get(loaded.id, {}).copy()
+            choice = scripts(loaded)
+            v = saved_insights(loaded, choice, job=st)
+            if choice.items and v["consent"] is not None:
+                for scope in choice.alternatives(loaded.code_map, notes, repo_key(loaded.repo)):
+                    other = saved_insights(loaded, scope)
+                    v["modules"] = other["modules"] | v["modules"]
+                    if not v["overview"]:
+                        v["overview"] = other["overview"]
+                        v["features"] = other["features"]
+                v["previous"] = bool((v["overview"] or {}).get("previous")) or any(
+                    m.get("previous") for m in v["modules"].values()
                 )
-        v["provider"] = provider
-        return v
+            if st and st["status"] == "running" and st["total"]:
+                v["progress"] = {"done": st["done"], "total": st["total"]}
+            if st.get("status") == "failed":
+                for field in ("failed_step", "error_code", "retryable"):
+                    v[field] = st.get(field)
+            if choice.items:
+                v["scripts"] = choice.view(loaded.code_map)
+                if choice.empty:
+                    v.update(
+                        status="idle",
+                        chapters={"done": 0, "total": 0},
+                        progress={"done": 0, "total": 0},
+                    )
+            v["provider"] = provider
+            return v
 
     @app.get("/api/maps/{map_id}/insights")
     def get_insights(map_id: str) -> dict[str, Any]:
@@ -978,7 +1016,7 @@ def create_app(
             if not items or excluded - items.keys():
                 raise ApiError(409, "scripts_changed", "生成対象を確認し直してください")
             choice = script_selection.Selection(
-                items, excluded, script_selection.select(loaded.code_map, excluded), False
+                items, excluded, script_selection.select(loaded.code_map, excluded)
             )
             if preview:
                 return choice.view(loaded.code_map)
@@ -989,8 +1027,6 @@ def create_app(
                 jobs.state.pop(map_id, None)
                 choice.save(notes, loaded.repo)
                 loaded.scripts = choice
-            if notes.consent(repo_key(loaded.repo)) is not None and status()["configured"]:
-                start_insights(loaded)
             return insight_view(loaded)
 
     @app.put("/api/maps/{map_id}/insights/consent")
@@ -1018,7 +1054,7 @@ def create_app(
             if not status()["configured"]:
                 raise ApiError(409, "no_credential", "設定で送信先の認証を確認してください")
             choice = scripts(loaded)
-            if choice.pending or choice.empty:
+            if choice.empty:
                 raise ApiError(409, "scripts_required", "生成対象を選んでください")
             if force and jobs.running(map_id):
                 raise ApiError(409, "llm_busy", "解説の完了を待ってください")

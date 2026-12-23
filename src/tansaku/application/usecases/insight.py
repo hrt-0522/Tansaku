@@ -672,6 +672,7 @@ def view(
     files: dict[str, str] | None = None,
     reading: incremental.Reading | None = None,
     schema8: bool = False,
+    count_chapters: bool = True,
     status: str | None = None,
     error: str | None = None,
     steps: list[dict[str, Any]] | None = None,
@@ -700,13 +701,14 @@ def view(
     if status is None:
         status = "done" if consent is not None and overview is not None else "idle"
     chapters = None
-    if consent is not None and (status != "running" or reading is not None):
+    counting = count_chapters and status != "running"
+    if consent is not None and (counting or reading is not None):
         names = {k: v["name"] for k, v in features.items()}
         context = inputs.chapters(code_map, roles, names)
         if reading is not None:
             reading.context = context
             reading.inputs = inputs
-    if consent is not None and status != "running":
+    if consent is not None and counting:
         chapters = narrator.written(
             code_map,
             incremental.ChapterStore(store, context),

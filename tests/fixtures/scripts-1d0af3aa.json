@@ -1,0 +1,168 @@
+[
+  [
+    "book",
+    "book",
+    "8c1e2a0ba47370c00f48a55ab4e312da144175c61f89a2b8bc8a574cd6de9cc8",
+    {
+      "product": {
+        "purpose": "注文を扱う API です。",
+        "problem": "手作業を減らします。",
+        "users": "店が使います。"
+      },
+      "use_cases": [
+        {
+          "title": "注文する",
+          "story": "品物を注文します。",
+          "entry": "product"
+        }
+      ],
+      "glossary": [],
+      "stack": [],
+      "design": {
+        "idea": "層に分けています。",
+        "journey": "入口から保存へ進みます。",
+        "where_to_add": "入口に足します。",
+        "cautions": []
+      },
+      "data": [],
+      "unverified": [],
+      "origin": "llm",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter",
+    "chapter:product",
+    "269d6f5ec0848c738100be2200b1f26ff5f701d3eb52c1c57211f518f2236c7b",
+    {
+      "intro": "注文を受け付ける機能です。",
+      "access": "誰でも使えます。",
+      "prerequisites": [],
+      "steps": [
+        {
+          "step": 1,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "product"
+        },
+        {
+          "step": 2,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "product.run"
+        }
+      ],
+      "flow": "入力が保存され、結果が返ります。",
+      "pitfalls": [],
+      "questions": [],
+      "unverified": [],
+      "origin": "llm",
+      "title": "main product",
+      "scoped": true
+    }
+  ],
+  [
+    "chapter",
+    "chapter:scripts.build_docs",
+    "a5ed692a5722fbaa18e38a9cce9a59a8599ee90edf3453bb9efbd83f4e17a5a7",
+    {
+      "intro": "注文を受け付ける機能です。",
+      "access": "誰でも使えます。",
+      "prerequisites": [],
+      "steps": [
+        {
+          "step": 1,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "scripts.build_docs"
+        },
+        {
+          "step": 2,
+          "summary": "この関数の要点です。",
+          "what": "この関数の働きです。",
+          "why": "",
+          "tip": "",
+          "node_id": "scripts.build_docs.docs"
+        }
+      ],
+      "flow": "入力が保存され、結果が返ります。",
+      "pitfalls": [],
+      "questions": [],
+      "unverified": [],
+      "origin": "llm",
+      "title": "main scripts.build_docs",
+      "scoped": true
+    }
+  ],
+  [
+    "module",
+    "product",
+    "333a9d46f70fdb1a0783a888633b1a34a17569ae6054dad710758e970071c075",
+    {
+      "insight": {
+        "module": "product",
+        "role": "役目です",
+        "detail": "説明です。",
+        "layer": null,
+        "key_defs": [],
+        "unverified": [],
+        "origin": "llm"
+      },
+      "dropped": 0
+    }
+  ],
+  [
+    "module",
+    "scripts.build_docs",
+    "1f01383cf14b4404dc4581a3abb0c7e9d8941b2db51f7dafbfa78ef7269de8ca",
+    {
+      "insight": {
+        "module": "scripts.build_docs",
+        "role": "役目です",
+        "detail": "説明です。",
+        "layer": null,
+        "key_defs": [],
+        "unverified": [],
+        "origin": "llm"
+      },
+      "dropped": 0
+    }
+  ],
+  [
+    "overview",
+    "repo",
+    "e134b93188da1250f5261007d25c3be2750d611508ddceda384c048ac402bca2",
+    {
+      "overview": {
+        "purpose": "目的です。",
+        "how_to_read": "読み方です。",
+        "start_at": [],
+        "unverified": [],
+        "origin": "llm"
+      },
+      "features": {
+        "script:product": {
+          "feature": "script:product",
+          "name": "注文の受付機能",
+          "summary": "まとめた入口です。",
+          "unverified": [],
+          "origin": "llm"
+        },
+        "script:scripts.build_docs": {
+          "feature": "script:scripts.build_docs",
+          "name": "注文の受付機能",
+          "summary": "まとめた入口です。",
+          "unverified": [],
+          "origin": "llm"
+        }
+      },
+      "dropped": 0
+    }
+  ]
+]
